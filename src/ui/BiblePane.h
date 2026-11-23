@@ -144,6 +144,7 @@ public:
     void refreshDailyReadingPlanBar();
 
 protected:
+    int handle(int event) override;
     void resize(int X, int Y, int W, int H) override;
 
 private:
@@ -171,6 +172,7 @@ private:
     Fl_Button* morphToggleButton_;
     Fl_Button* footnotesToggleButton_;
     Fl_Button* crossRefsToggleButton_;
+    Fl_Button* highlightToggleButton_ = nullptr;
     Fl_Menu_Button* displayOptionsMenuButton_;
     Fl_Box* crossRefsRightSeparator_;
     Fl_Box* navSpacer_;
@@ -207,11 +209,20 @@ private:
     std::vector<std::string> parallelModules_;
     std::vector<ParallelHeaderColumn> parallelHeaderColumns_;
 
+    // Hidden chooser opened from the module names in interlinear view.
+    Fl_Choice* interlinearModuleChoice_ = nullptr;
+    int interlinearChoiceIndex_ = -1;
+
     // Display mode: false = verse-per-line (default), true = paragraph style
     bool paragraphMode_ = false;
 
     /// Build the navigation bar
     void buildNavBar();
+
+    /// Move through the active module, stopping at its first and last verse.
+    void navigateBook(int direction);
+    void moveVerse(int direction);
+    void navigateChapter(int direction, bool selectLastVerse = false);
 
     /// Update the chapter text display
     void updateDisplay();
@@ -219,13 +230,19 @@ private:
     void syncVerseSelectionInPlace(int oldVerse, int newVerse);
     void ensureCurrentVerseSelectionStyle();
     void normalizeParallelModules();
+    void placeParallelModuleAt(int index, const std::string& module);
+    void seedParallelCompanions();
+    void syncMainModuleFromParallel();
     std::vector<std::string> effectiveInterlinearModules() const;
+    void showInterlinearModuleChooser(int index);
     void syncParallelHeader();
     void clearParallelHeader();
     void layoutParallelHeader();
     void populateParallelChoice(Fl_Choice* choice);
     void applyModuleChoiceValue(Fl_Choice* choice, const std::string& module) const;
     int parallelColumnIndexForWidget(Fl_Widget* w) const;
+    bool canAddParallelModule() const;
+    void syncParallelAddButton();
     void addParallelModule();
     void removeParallelModuleAt(int index);
     void setParallelModuleAt(int index, const std::string& module);
@@ -265,9 +282,11 @@ private:
     static void onMorphToggle(Fl_Widget* w, void* data);
     static void onFootnotesToggle(Fl_Widget* w, void* data);
     static void onCrossRefsToggle(Fl_Widget* w, void* data);
+    static void onHighlightTagsToggle(Fl_Widget* w, void* data);
     static void onParallelAdd(Fl_Widget* w, void* data);
     static void onParallelRemove(Fl_Widget* w, void* data);
     static void onParallelModuleChange(Fl_Widget* w, void* data);
+    static void onInterlinearModuleChoice(Fl_Widget* w, void* data);
     static void onDailyReadingComplete(Fl_Widget* w, void* data);
     static void onDailyReadingPlanButton(Fl_Widget* w, void* data);
 

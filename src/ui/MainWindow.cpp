@@ -3,6 +3,8 @@
 #include "app/VerdadApp.h"
 #include "import/ImportedModuleManager.h"
 #include "ui/LeftPane.h"
+#include "ui/TagColors.h"
+#include "ui/TagPanel.h"
 #include "ui/BiblePane.h"
 #include "ui/FilterableChoiceWidget.h"
 #include "ui/HtmlWidget.h"
@@ -826,12 +828,48 @@ std::string sqliteContentStamp(const fs::path& path,
     return out.str();
 }
 
+/// A color setting row: swatch, name, and a button that opens the tag color picker.
+struct ColorSettingControl {
+    std::string color;
+    tag_colors::PickerOptions options;
+    Fl_Box* swatch = nullptr;
+    Fl_Box* name = nullptr;
+
+    void sync() {
+        tag_colors::Rgb rgb;
+        if (tag_colors::parseHex(color, rgb)) {
+            swatch->box(FL_BORDER_BOX);
+            swatch->color(tag_colors::toFlColor(rgb));
+            name->copy_label(color.c_str());
+        } else {
+            swatch->box(FL_BORDER_FRAME);
+            swatch->color(FL_DARK3);
+            name->copy_label(options.emptyChoiceLabel.empty()
+                                 ? "None"
+                                 : options.emptyChoiceLabel.c_str());
+        }
+        swatch->redraw();
+        name->redraw();
+    }
+
+    static void onChoose(Fl_Widget* /*w*/, void* data) {
+        auto* self = static_cast<ColorSettingControl*>(data);
+        if (!self) return;
+        std::string chosen = self->color;
+        if (tag_colors::chooseColor(chosen, self->options)) {
+            self->color = chosen;
+            self->sync();
+        }
+    }
+};
+
 std::string tagsDbContentStamp(const fs::path& path) {
     return sqliteContentStamp(path, {
         "SELECT name, color FROM tags ORDER BY name;",
         "SELECT resource_kind, module_name, source_key, selection_text, tag_name "
         "FROM tag_items ORDER BY resource_kind, module_name, source_key, selection_text, tag_name;",
         "SELECT verse_key, tag_name FROM verse_tags ORDER BY verse_key, tag_name;",
+        "SELECT tag_name, parent_name FROM tag_tree ORDER BY tag_name;",
     });
 }
 
@@ -2420,10 +2458,8 @@ void MainWindow::applyPendingWordInfo() {
     if (pendingWordInfo_.tabIndex != activeStudyTab_) return;
 
     std::string strongNum = pendingWordInfo_.strong;
-    if (strongNum.empty() && pendingWordInfo_.href.find("strongs:") == 0) {
-        strongNum = pendingWordInfo_.href.substr(8);
-    } else if (strongNum.empty() && pendingWordInfo_.href.find("strong:") == 0) {
-        strongNum = pendingWordInfo_.href.substr(7);
+    if (strongNum.empty()) {
+        strongNum = SwordManager::strongsNumberFromLink(pendingWordInfo_.href);
     }
     while (!strongNum.empty() &&
            (strongNum.front() == '/' ||
@@ -2516,10 +2552,10 @@ void MainWindow::applyPendingWordInfo() {
         html << "<span class=\"mag-line mag-label\">Strong's "
              << htmlEscape(tok) << "</span>";
         std::string def = app_->swordManager().getStrongsDefinition(
-            tok, preferredPreviewLexicons(app_, tok));
+            tok, preferredPreviewLexicons(app_, tok), true);
         if (!def.empty()) {
             hasDefinition = true;
-            appendEscapedTextLines(html, def, "mag-defline");
+            html << "<div class=\"mag-defline\">" << def << "</div>";
             html << "<span class=\"mag-line mag-gap\"></span>";
         }
     }
@@ -2591,12 +2627,35 @@ void MainWindow::applyBibleSettings() {
     }
 }
 
+void MainWindow::refreshTagDecorations(bool refreshTagPanel) {
+    for (size_t i = 0; i < studyTabs_.size(); ++i) {
+        if (static_cast<int>(i) == activeStudyTab_) continue;
+        studyTabs_[i].bibleBuffer = HtmlDocBuffer{};
+        studyTabs_[i].hasBibleBuffer = false;
+    }
+
+    if (biblePane_) {
+        const int scroll = biblePane_->scrollY();
+        biblePane_->refresh();
+        biblePane_->setScrollY(scroll);
+    }
+    if (refreshTagPanel && leftPane_ && leftPane_->tagPanel()) {
+        leftPane_->tagPanel()->refresh();
+    }
+}
+
 void MainWindow::applyAppearanceSettings(Fl_Font appFont,
                                          int appFontSize,
                                          const std::string& textCssOverride) {
     const int clampedSize = std::clamp(appFontSize, 8, 36);
     const bool cssChanged =
         appearanceApplied_ && (textCssOverride != lastAppliedTextCss_);
+    const bool darkTheme = app_ && app_->isDarkTheme();
+    // Tag marker and highlight colors are blended against the theme's
+    // background when the chapter HTML is built, so a theme change needs a
+    // re-render rather than just new CSS.
+    const bool themeChanged =
+        appearanceApplied_ && darkTheme != lastAppliedDarkTheme_;
     const bool uiFontChanged =
         appearanceApplied_ &&
         (appFont != lastAppliedAppFont_ ||
@@ -2654,7 +2713,11 @@ void MainWindow::applyAppearanceSettings(Fl_Font appFont,
     lastAppliedAppFont_ = appFont;
     lastAppliedAppFontSize_ = clampedSize;
     lastAppliedTextCss_ = textCssOverride;
+    lastAppliedDarkTheme_ = darkTheme;
     appearanceApplied_ = true;
+    if (themeChanged) {
+        refreshTagDecorations();
+    }
 
     if (searchHelpWindow_) {
         searchHelpWindow_->redraw();
@@ -3105,6 +3168,7 @@ void MainWindow::applyUserDataSyncChanges() {
         if (!app_->tagManager().load((userDataDir / "tags.db").string())) {
             showTransientStatus("Failed to reload synced tags.", 8.0);
         }
+        refreshTagDecorations();
     }
     if (readingPlansChanged) {
         if (!app_->readingPlanManager().load((userDataDir / "reading_plans.db").string())) {
@@ -3689,7 +3753,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     constexpr int spinnerW = 90;
 
     int appearanceRowCount = 8;
-    int bibleRowCount = 7;
+    int bibleRowCount = 11;
     int dictionaryRowCount = 7 + static_cast<int>(languageCodes.size());
     int searchRowCount = 15;
     int editorRowCount = 2;
@@ -3804,100 +3868,82 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     rowY = groupY + groupPadY;
     auto* bibleHelp = new Fl_Box(
         labelX, rowY, groupW - (groupPadX * 2), 24,
-        "The current Bible stays first; choose companion modules below.");
+        "The toolbar Bible stays first; companions are added in this order.");
     bibleHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     rowY += rowStep;
 
-    auto* defaultParallelLabel = new Fl_Box(
-        labelX, rowY, labelW, 24, "Default parallel:");
-    defaultParallelLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    auto* defaultParallelBrowser = new Fl_Check_Browser(
-        fieldX, rowY, fieldW, (rowStep * 3) - 8);
-    defaultParallelBrowser->tooltip(
-        "Select up to six defaults. Parallel view supports seven columns including the main Bible.");
-    for (size_t i = 0; i < bibleModules.size(); ++i) {
-        const bool selected =
-            std::find(currentBible.defaultParallelModules.begin(),
-                      currentBible.defaultParallelModules.end(),
-                      bibleModules[i].name) !=
-            currentBible.defaultParallelModules.end();
-        defaultParallelBrowser->add(
-            module_choice::formatLabel(bibleModules[i]).c_str(), selected ? 1 : 0);
+    std::vector<std::string> parallelChoiceModules;
+    parallelChoiceModules.reserve(bibleModules.size() + 1);
+    parallelChoiceModules.push_back("");
+    for (const auto& module : bibleModules) {
+        parallelChoiceModules.push_back(module.name);
     }
 
-    struct LimitedBrowserState {
-        Fl_Check_Browser* browser = nullptr;
-        int maximum = 0;
-    };
-    LimitedBrowserState parallelBrowserState{
-        defaultParallelBrowser,
-        static_cast<int>(VerdadApp::BibleSettings::kMaxDefaultParallelCompanions)};
-    defaultParallelBrowser->when(FL_WHEN_CHANGED);
-    defaultParallelBrowser->callback(
-        [](Fl_Widget*, void* data) {
-            auto* state = static_cast<LimitedBrowserState*>(data);
-            if (!state || !state->browser) return;
-
-            if (state->browser->nchecked() <= state->maximum) return;
-
-            const int changedLine = state->browser->value();
-            if (changedLine > 0) state->browser->checked(changedLine, 0);
-            fl_beep(FL_BEEP_ERROR);
-        },
-        &parallelBrowserState);
-    rowY += rowStep * 3;
-
-    std::vector<std::string> interlinearChoiceModules;
-    interlinearChoiceModules.reserve(bibleModules.size() + 1);
-    interlinearChoiceModules.push_back("");
-
-    auto populateInterlinearChoice = [&](Fl_Choice* choice) {
+    std::vector<Fl_Choice*> defaultParallelChoices;
+    const size_t maxDefaultParallel =
+        VerdadApp::BibleSettings::kMaxDefaultParallelCompanions;
+    for (size_t i = 0; i < maxDefaultParallel; ++i) {
+        auto* label = new Fl_Box(labelX, rowY, labelW, 24);
+        label->copy_label(("Parallel " + std::to_string(i + 2) + ":").c_str());
+        label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        auto* choice = new WrappingChoice(fieldX, rowY, fieldW, 24);
         choice->add("(None)");
         for (const auto& module : bibleModules) {
-            std::string label = module_choice::formatLabel(module);
-            choice->add(module_choice::escapeMenuLabel(label).c_str());
-            if (interlinearChoiceModules.size() < bibleModules.size() + 1) {
-                interlinearChoiceModules.push_back(module.name);
-            }
+            choice->add(module_choice::escapeMenuLabel(
+                module_choice::formatLabel(module)).c_str());
         }
         choice->value(0);
-    };
-
-    auto applyInterlinearChoice = [&](Fl_Choice* choice,
-                                      const std::string& moduleName) {
-        auto it = std::find(interlinearChoiceModules.begin(),
-                            interlinearChoiceModules.end(), moduleName);
-        if (it != interlinearChoiceModules.end()) {
-            choice->value(static_cast<int>(it - interlinearChoiceModules.begin()));
+        if (i < currentBible.defaultParallelModules.size()) {
+            auto it = std::find(parallelChoiceModules.begin(),
+                                parallelChoiceModules.end(),
+                                currentBible.defaultParallelModules[i]);
+            if (it != parallelChoiceModules.end()) {
+                choice->value(static_cast<int>(it - parallelChoiceModules.begin()));
+            }
         }
-    };
-
-    auto* interlinearOneLabel = new Fl_Box(
-        labelX, rowY, labelW, 24, "Interlinear module 1:");
-    interlinearOneLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    auto* interlinearOneChoice = new WrappingChoice(fieldX, rowY, fieldW, 24);
-    populateInterlinearChoice(interlinearOneChoice);
-    if (!currentBible.interlinearModules.empty()) {
-        applyInterlinearChoice(interlinearOneChoice,
-                               currentBible.interlinearModules[0]);
+        choice->tooltip(i < VerdadApp::BibleSettings::kMaxInterlinearCompanions
+                            ? "Default companion for parallel and interlinear views"
+                            : "Default companion for parallel view");
+        defaultParallelChoices.push_back(choice);
+        rowY += rowStep;
     }
-    rowY += rowStep;
-
-    auto* interlinearTwoLabel = new Fl_Box(
-        labelX, rowY, labelW, 24, "Interlinear module 2:");
-    interlinearTwoLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    auto* interlinearTwoChoice = new WrappingChoice(fieldX, rowY, fieldW, 24);
-    populateInterlinearChoice(interlinearTwoChoice);
-    if (currentBible.interlinearModules.size() > 1) {
-        applyInterlinearChoice(interlinearTwoChoice,
-                               currentBible.interlinearModules[1]);
-    }
-    rowY += rowStep;
 
     auto* interlinearHelp = new Fl_Box(
         labelX, rowY, groupW - (groupPadX * 2), 24,
-        "Interlinear view stacks each selected module beneath the main verse.");
+        "Interlinear view uses the toolbar Bible and parallels 2 through 4.");
     interlinearHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    rowY += rowStep;
+
+    const auto& currentOptions = self->app_->optionDisplaySettings();
+    ColorSettingControl defaultTagColorControl;
+    defaultTagColorControl.color = currentOptions.defaultTagColor;
+    defaultTagColorControl.options.title = "Default Tag Color";
+    ColorSettingControl defaultHighlightControl;
+    defaultHighlightControl.color = currentOptions.defaultTagHighlightColor;
+    defaultHighlightControl.options.title = "Default Highlight Color";
+    defaultHighlightControl.options.emptyChoiceLabel = "None";
+
+    auto addColorRow = [&](const char* labelText, ColorSettingControl& control,
+                           const char* tooltip) {
+        auto* label = new Fl_Box(labelX, rowY, labelW, 24, labelText);
+        label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        control.swatch = new Fl_Box(fieldX, rowY + 2, 36, 20);
+        auto* button = new Fl_Button(fieldX + 44, rowY, 90, 24, "Choose...");
+        button->callback(ColorSettingControl::onChoose, &control);
+        button->tooltip(tooltip);
+        control.name = new Fl_Box(fieldX + 142, rowY, 160, 24);
+        control.name->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        control.sync();
+        rowY += rowStep;
+    };
+    addColorRow("Default tag color:", defaultTagColorControl,
+                "Marker color for tags whose color is set to Default");
+    addColorRow("Default highlight:", defaultHighlightControl,
+                "Highlight color for tags whose color is set to Default");
+    auto* tagColorHelp = new Fl_Box(
+        labelX, rowY, groupW - (groupPadX * 2), 24,
+        "Tag defaults apply to every tag whose color is set to Default.");
+    tagColorHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
     bibleTab->end();
 
@@ -4698,29 +4744,19 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         }
 
         updatedBible.defaultParallelModules.clear();
-        for (size_t i = 0; i < bibleModules.size(); ++i) {
-            if (defaultParallelBrowser->checked(static_cast<int>(i) + 1)) {
-                updatedBible.defaultParallelModules.push_back(bibleModules[i].name);
+        for (Fl_Choice* choice : defaultParallelChoices) {
+            const int index = choice ? choice->value() : -1;
+            if (index <= 0 ||
+                index >= static_cast<int>(parallelChoiceModules.size())) {
+                continue;
+            }
+            const std::string& module = parallelChoiceModules[index];
+            if (std::find(updatedBible.defaultParallelModules.begin(),
+                          updatedBible.defaultParallelModules.end(), module) ==
+                updatedBible.defaultParallelModules.end()) {
+                updatedBible.defaultParallelModules.push_back(module);
             }
         }
-
-        updatedBible.interlinearModules.clear();
-        auto appendInterlinearChoice = [&](Fl_Choice* choice) {
-            if (!choice) return;
-            const int index = choice->value();
-            if (index <= 0 ||
-                index >= static_cast<int>(interlinearChoiceModules.size())) {
-                return;
-            }
-            const std::string& module = interlinearChoiceModules[index];
-            if (std::find(updatedBible.interlinearModules.begin(),
-                          updatedBible.interlinearModules.end(), module) ==
-                updatedBible.interlinearModules.end()) {
-                updatedBible.interlinearModules.push_back(module);
-            }
-        };
-        appendInterlinearChoice(interlinearOneChoice);
-        appendInterlinearChoice(interlinearTwoChoice);
 
         const Fl_Menu_Item* greekDictItem = greekDictChoice->mvalue();
         if (hasGreekPreviewDictionaries && greekDictItem && greekDictItem->label()) {
@@ -4809,6 +4845,20 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         self->app_->setPreviewDictionarySettings(updatedPreview);
         self->app_->setOfflineTranslationSettings(updatedOfflineTranslation);
         self->app_->setBibleSettings(updatedBible);
+
+        auto updatedOptions = self->app_->optionDisplaySettings();
+        const std::string newTagColor =
+            tag_colors::normalizeHex(defaultTagColorControl.color);
+        const std::string newHighlightColor =
+            tag_colors::normalizeHex(defaultHighlightControl.color);
+        if (!newTagColor.empty() &&
+            (newTagColor != updatedOptions.defaultTagColor ||
+             newHighlightColor != updatedOptions.defaultTagHighlightColor)) {
+            updatedOptions.defaultTagColor = newTagColor;
+            updatedOptions.defaultTagHighlightColor = newHighlightColor;
+            self->app_->setOptionDisplaySettings(updatedOptions);
+            self->refreshTagDecorations();
+        }
         self->app_->setSearchSettings(updatedSearch);
         self->app_->setAppearanceSettings(updated);
         self->app_->savePreferences();

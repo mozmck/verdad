@@ -110,14 +110,23 @@ public:
         bool showMorphMarkers = false;
         bool showFootnoteMarkers = true;
         bool showCrossReferenceMarkers = true;
+        /// Highlight tagged verses with their tag's highlight color.
+        bool highlightTaggedVerses = false;
+        /// Marker color for tags left on the default color ("#rrggbb").
+        std::string defaultTagColor = "#4a86c8";
+        /// Highlight color for tags left on the default color; "" = none.
+        std::string defaultTagHighlightColor;
     };
 
     struct BibleSettings {
         static constexpr std::size_t kMaxDefaultParallelCompanions = 6;
-        static constexpr std::size_t kMaxInterlinearCompanions = 2;
+        /// Interlinear view shows the first parallel modules: the main Bible
+        /// plus up to this many companions.
+        static constexpr std::size_t kMaxInterlinearCompanions = 3;
 
+        /// Ordered companion modules added after the main Bible when a tab
+        /// first enters parallel or interlinear view.
         std::vector<std::string> defaultParallelModules;
-        std::vector<std::string> interlinearModules;
     };
 
     struct ModuleManagerSettings {

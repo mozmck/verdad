@@ -1,5 +1,6 @@
 #include "app/VerdadApp.h"
 #include "app/PlatformPaths.h"
+#include "app/PerfTrace.h"
 #include "import/ImportedModuleManager.h"
 #include "reading/ReadingPlanManager.h"
 #include "sword/SwordManager.h"
@@ -7,6 +8,7 @@
 #include "search/SemanticSearch.h"
 #include "tags/TagManager.h"
 #include "ui/MainWindow.h"
+#include "ui/TagColors.h"
 #include "ui/BiblePane.h"
 #include "ui/LeftPane.h"
 
@@ -748,11 +750,18 @@ VerdadApp::~VerdadApp() {
 bool VerdadApp::initialize(int argc, char* argv[]) {
     (void)argc;
     (void)argv;
+    perf::ScopeTimer timer("VerdadApp::initialize");
+    perf::StepTimer step;
+    auto logStep = [&step](const char* label) {
+        perf::logf("VerdadApp::initialize %s: %.3f ms", label, step.elapsedMs());
+        step.reset();
+    };
 
     // Ensure config directory exists
     ensureConfigDir();
     loadUserDataDirPreference();
     ensureUserDataDir();
+    logStep("config dirs");
 
     // Initialize SWORD
     if (!swordMgr_->initialize()) {
@@ -760,33 +769,43 @@ bool VerdadApp::initialize(int argc, char* argv[]) {
                  "Please ensure SWORD modules are installed.");
         // Continue anyway - app can still run without modules
     }
+    logStep("swordMgr_->initialize");
 
     // Load tags from the SQLite tag database.
     tagMgr_->load(joinPath(getUserDataDir(), "tags.db"));
+    logStep("tagMgr_->load");
     readingPlanMgr_->load(joinPath(getUserDataDir(), "reading_plans.db"));
+    logStep("readingPlanMgr_->load");
     importedModuleMgr_->load(joinPath(getConfigDir(), "imports.db"),
                              joinPath(getConfigDir(), "imports"));
+    logStep("importedModuleMgr_->load");
     swordMgr_->setImportedModuleManager(importedModuleMgr_.get());
     refreshModuleLanguageCache();
+    logStep("refreshModuleLanguageCache");
 
     // Initialize FTS5 index database (separate from tags/settings data).
     searchIndexer_ = std::make_unique<SearchIndexer>(
         joinPath(getConfigDir(), "module_index.db"),
         importedModuleMgr_.get());
+    logStep("SearchIndexer");
     semanticSearch_ = std::make_unique<SemanticSearchService>(
         joinPath(getConfigDir(), "semantic_search"));
     searchIndexer_->setSemanticSearchService(semanticSearch_.get());
+    logStep("SemanticSearchService");
 
     // Set up FLTK
     applyThemePalette(appearanceSettings_.themeMode);
     Fl_File_Icon::load_system_icons();
     Fl::set_fonts("-*");
+    logStep("FLTK setup");
 
     // Create main window
     mainWindow_ = std::make_unique<MainWindow>(this, 1200, 800, "Verdad Bible Study");
+    logStep("MainWindow");
 
     // Load user preferences
     bool loadedPreferences = loadPreferences();
+    logStep("loadPreferences");
 
     // Enumerate system fonts lazily when the settings dialog needs them.
     if (!loadedPreferences) {
@@ -810,6 +829,7 @@ int VerdadApp::run() {
         auto* app = static_cast<VerdadApp*>(data);
         if (!app) return;
 
+        perf::ScopeTimer timer("VerdadApp::run deferred refreshSearchIndexCatalog");
         app->refreshSearchIndexCatalog(true);
 
         MainWindow* window = app->mainWindow();
@@ -1128,14 +1148,27 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
     importedOptions.showCrossReferenceMarkers =
         parseBoolOr(lookup("show_cross_reference_markers"),
                     importedOptions.showCrossReferenceMarkers);
+    importedOptions.highlightTaggedVerses =
+        parseBoolOr(lookup("highlight_tagged_verses"),
+                    importedOptions.highlightTaggedVerses);
+    if (prefs.find("default_tag_color") != prefs.end()) {
+        std::string color = tag_colors::normalizeHex(lookup("default_tag_color"));
+        if (!color.empty()) importedOptions.defaultTagColor = color;
+    }
+    if (prefs.find("default_tag_highlight_color") != prefs.end()) {
+        importedOptions.defaultTagHighlightColor =
+            tag_colors::normalizeHex(lookup("default_tag_highlight_color"));
+    }
 
     BibleSettings importedBible = bibleSettings_;
     if (prefs.find("default_parallel_modules") != prefs.end()) {
         importedBible.defaultParallelModules =
             splitCsv(lookup("default_parallel_modules"));
     }
-    if (prefs.find("interlinear_modules") != prefs.end()) {
-        importedBible.interlinearModules =
+    if (importedBible.defaultParallelModules.empty() &&
+        prefs.find("interlinear_modules") != prefs.end()) {
+        // Older builds kept separate interlinear defaults.
+        importedBible.defaultParallelModules =
             splitCsv(lookup("interlinear_modules"));
     }
 
@@ -1308,10 +1341,11 @@ void VerdadApp::savePreferences() {
         file << "show_morph_markers=" << (optionDisplaySettings_.showMorphMarkers ? 1 : 0) << "\n";
         file << "show_footnote_markers=" << (optionDisplaySettings_.showFootnoteMarkers ? 1 : 0) << "\n";
         file << "show_cross_reference_markers=" << (optionDisplaySettings_.showCrossReferenceMarkers ? 1 : 0) << "\n";
+        file << "highlight_tagged_verses=" << (optionDisplaySettings_.highlightTaggedVerses ? 1 : 0) << "\n";
+        file << "default_tag_color=" << optionDisplaySettings_.defaultTagColor << "\n";
+        file << "default_tag_highlight_color=" << optionDisplaySettings_.defaultTagHighlightColor << "\n";
         file << "default_parallel_modules="
              << joinCsv(bibleSettings_.defaultParallelModules) << "\n";
-        file << "interlinear_modules="
-             << joinCsv(bibleSettings_.interlinearModules) << "\n";
         const int searchModeLevel = static_cast<int>(searchSettings_.assistanceMode);
         file << "search_assistance_mode="
              << searchAssistanceModeToken(searchSettings_.assistanceMode) << "\n";
@@ -1592,9 +1626,6 @@ void VerdadApp::setBibleSettings(const BibleSettings& settings) {
     bibleSettings_.defaultParallelModules = normalizeModules(
         settings.defaultParallelModules,
         BibleSettings::kMaxDefaultParallelCompanions);
-    bibleSettings_.interlinearModules = normalizeModules(
-        settings.interlinearModules,
-        BibleSettings::kMaxInterlinearCompanions);
 
     if (mainWindow_) {
         mainWindow_->applyBibleSettings();
@@ -1939,6 +1970,7 @@ std::string VerdadApp::textStyleOverrideCss() const {
             << "  border-bottom-color: " << cssHex(palette.border) << " !important;\n"
             << "}\n"
             << "span.interlinear-module,\n"
+            << "a.interlinear-module-link,\n"
             << "i.interlinear-missing {\n"
             << "  color: " << cssHex(palette.mutedForeground) << " !important;\n"
             << "}\n"
@@ -1947,15 +1979,13 @@ std::string VerdadApp::textStyleOverrideCss() const {
             << "  border-top-color: " << cssHex(palette.border) << " !important;\n"
             << "}\n"
             << "div.commentary-verse.commentary-selected > div.commentary-gutter > a.versenum-link > span.commentary-versenum,\n"
-            << "a.verse-tag,\n"
-            << "a.verse-tag-marker {\n"
+            << "a.verse-tag {\n"
             << "  background-color: " << cssHex(palette.tagBackground) << " !important;\n"
             << "  border-color: " << cssHex(palette.tagBorder) << " !important;\n"
             << "  color: " << cssHex(palette.link) << " !important;\n"
             << "}\n"
             << "div.commentary-verse.commentary-selected > div.commentary-gutter > a.versenum-link:hover > span.commentary-versenum,\n"
-            << "a.verse-tag:hover,\n"
-            << "a.verse-tag-marker:hover {\n"
+            << "a.verse-tag:hover {\n"
             << "  background-color: " << cssHex(palette.tagHoverBackground) << " !important;\n"
             << "}\n"
             << "div.general-book-toc,\n"

@@ -1,6 +1,7 @@
 #include "ui/VerseContext.h"
 #include "app/VerdadApp.h"
 #include "ui/MainWindow.h"
+#include "ui/ModuleChoiceUtils.h"
 #include "ui/BiblePane.h"
 #include "ui/LeftPane.h"
 #include "ui/TagPanel.h"
@@ -376,6 +377,8 @@ void VerseContext::show(const std::string& word, const std::string& href,
             addCopyMenuItem(menu, "Copy Verse: Ref last",
                             CopyActionKind::Verse, false, startVerse, endVerse);
         }
+        menu.add(startVerse != endVerse ? "Tag Verses..." : "Add Tag...",
+                 0, onAddTag, this);
     } else {
         addCopyMenuItem(menu, "Copy Verse: Ref first",
                         CopyActionKind::Verse, true, currentVerse_, currentVerse_);
@@ -383,15 +386,17 @@ void VerseContext::show(const std::string& word, const std::string& href,
                         CopyActionKind::Verse, false, currentVerse_, currentVerse_);
 
         if (!currentWord_.empty()) {
-            std::string searchLabel = "Search for word: " + currentWord_;
+            std::string searchLabel = module_choice::previewMenuLabel(
+                "Search for word: ", currentWord_);
             menu.add(searchLabel.c_str(), 0, onSearchWord, this);
             if (!currentDictionaryLookupKey_.empty()) {
-                std::string dictLabel = "Look up in Dictionary: " + currentWord_;
+                std::string dictLabel = module_choice::previewMenuLabel(
+                    "Look up in Dictionary: ", currentWord_);
                 menu.add(dictLabel.c_str(), 0, onLookupDictionary, this);
             }
         } else if (!currentDictionaryLookupKey_.empty()) {
-            std::string dictLabel =
-                "Look up in Dictionary: " + currentDictionaryLookupKey_;
+            std::string dictLabel = module_choice::previewMenuLabel(
+                "Look up in Dictionary: ", currentDictionaryLookupKey_);
             menu.add(dictLabel.c_str(), 0, onLookupDictionary, this);
         }
 
@@ -610,8 +615,17 @@ void VerseContext::onAddTag(Fl_Widget* /*w*/, void* data) {
         return;
     }
 
-    self->app_->mainWindow()->leftPane()->tagPanel()->showAddTagDialog(
-        self->currentVerseKey());
+    std::string key = self->currentVerseKey();
+    if (self->currentSelection_.hasSelection &&
+        self->currentSelection_.startVerse > 0) {
+        const int startVerse = self->currentSelection_.startVerse;
+        const int endVerse = std::max(startVerse, self->currentSelection_.endVerse);
+        key = self->verseKeyForNumber(startVerse);
+        if (!key.empty() && endVerse != startVerse) {
+            key += "-" + std::to_string(endVerse);
+        }
+    }
+    self->app_->mainWindow()->leftPane()->tagPanel()->showAddTagDialog(key);
 }
 
 void VerseContext::onCopyAction(Fl_Widget* /*w*/, void* data) {
