@@ -324,6 +324,15 @@ span.interlinear-module {
     color: #666;
 }
 
+a.interlinear-module-link {
+    color: #666;
+    text-decoration: none;
+}
+
+a.interlinear-module-link:hover {
+    text-decoration: underline;
+}
+
 span.interlinear-text {
     display: table-cell;
     vertical-align: top;
@@ -733,6 +742,13 @@ a.verse-tag-marker:hover {
 
 a.verse-tag-marker {
     font-weight: bold;
+}
+
+/* Marker on verses inside a tagged range that started on an earlier verse. */
+a.verse-tag-marker.verse-tag-continued {
+    font-weight: normal;
+    background-color: #f2f5f8;
+    border-style: dashed;
 }
 
 span.verdad-inline-marker {

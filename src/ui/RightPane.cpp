@@ -1479,6 +1479,13 @@ int parseGeneralBookLoadedEdge(const std::string& html, bool wantLast) {
     return sawDigit ? value : -1;
 }
 
+bool isSingleWord(const std::string& text) {
+    return !text.empty() &&
+           std::none_of(text.begin(), text.end(), [](char c) {
+               return std::isspace(static_cast<unsigned char>(c));
+           });
+}
+
 } // namespace
 
 RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
@@ -1602,7 +1609,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                      tileW - 4,
                                      panelH - choiceH - 6);
     commentaryHtml_->setLinkCallback(
-        [this](const std::string& url) { onHtmlLink(url, true); });
+        [this](const std::string& url) { onHtmlLink(url, HtmlSource::Commentary); });
     commentaryHtml_->setHoverCallback(
         [this](const std::string& word, const std::string& href,
                const std::string& strong, const std::string& morph,
@@ -1661,7 +1668,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                       tileW - 4,
                                       panelH - (choiceH * 2) - 8);
     generalBookHtml_->setLinkCallback(
-        [this](const std::string& url) { onHtmlLink(url, false); });
+        [this](const std::string& url) { onHtmlLink(url, HtmlSource::GeneralBook); });
     generalBookHtml_->setHoverCallback(
         [this](const std::string& word, const std::string& href,
                const std::string& strong, const std::string& morph,
@@ -1983,7 +1990,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                      dictRowW,
                                      (tileH - tabsInitH) - choiceH - 6);
     dictionaryHtml_->setLinkCallback(
-        [this](const std::string& url) { onHtmlLink(url, false); });
+        [this](const std::string& url) { onHtmlLink(url, HtmlSource::Dictionary); });
     dictionaryPaneGroup_->end();
     dictionaryPaneGroup_->resizable(dictionaryHtml_);
 
@@ -5679,12 +5686,17 @@ void RightPane::showDocumentReference(const std::string& reference) {
         previewModule, refs, "(linked verses)");
 }
 
-void RightPane::onHtmlLink(const std::string& url, bool commentarySource) {
+void RightPane::onHtmlLink(const std::string& url, HtmlSource source) {
     if (!app_ || !app_->mainWindow()) return;
 
-    HtmlWidget* sourceWidget = commentarySource ? commentaryHtml_ : generalBookHtml_;
-    std::string sourceModule = commentarySource ? currentCommentary_ : currentGeneralBook_;
-    std::string sourceKey = commentarySource ? currentCommentaryRef_ : currentGeneralBookKey_;
+    const bool commentarySource = source == HtmlSource::Commentary;
+    const bool dictionarySource = source == HtmlSource::Dictionary;
+    HtmlWidget* sourceWidget = commentarySource ? commentaryHtml_
+        : dictionarySource ? dictionaryHtml_ : generalBookHtml_;
+    std::string sourceModule = commentarySource ? currentCommentary_
+        : dictionarySource ? currentDictionary_ : currentGeneralBook_;
+    std::string sourceKey = commentarySource ? currentCommentaryRef_
+        : dictionarySource ? currentDictKey_ : currentGeneralBookKey_;
     BiblePane* biblePane = app_->mainWindow()->biblePane();
 
     if (!url.empty() && url[0] == '#') {
@@ -5692,8 +5704,25 @@ void RightPane::onHtmlLink(const std::string& url, bool commentarySource) {
         return;
     }
 
-    if (url.rfind("strongs:", 0) == 0 || url.rfind("strong:", 0) == 0) {
-        app_->mainWindow()->showWordInfoNow("", url, "", "");
+    std::string dictionaryModule, dictionaryKey;
+    if (app_->swordManager().dictionaryEntryFromLink(
+            url, dictionaryModule, dictionaryKey)) {
+        showDictionaryEntry(dictionaryModule, dictionaryKey);
+        return;
+    }
+
+    const std::string strongsNumber = SwordManager::strongsNumberFromLink(url);
+    if (!strongsNumber.empty()) {
+        if (dictionarySource) {
+            const auto lexicons = app_->strongsDictionaryModules(strongsNumber.front());
+            if (std::find(lexicons.begin(), lexicons.end(), sourceModule) != lexicons.end()) {
+                showDictionaryEntry(sourceModule, strongsNumber);
+            } else {
+                showDictionaryEntry(strongsNumber);
+            }
+        } else {
+            app_->mainWindow()->showWordInfoNow("", url, "", "");
+        }
         return;
     }
     if (url.rfind("morph:", 0) == 0) {
@@ -5810,13 +5839,19 @@ void RightPane::onCommentaryContextMenu(const std::string& word,
     ui_font::applyCurrentAppMenuFont(&menu);
 
     if (!commentaryContextQuery_.empty()) {
-        std::string searchLabel = "Search for word: " + commentaryContextQuery_;
+        bool singleWord = isSingleWord(commentaryContextQuery_);
+        std::string searchLabel = module_choice::previewMenuLabel(
+            singleWord ? "Search for word: " : "Search for: ", commentaryContextQuery_);
         menu.add(searchLabel.c_str(), 0, onCommentarySearchWord, this);
 
-        std::string dictLabel = "Look up in Dictionary: " + commentaryContextQuery_;
-        menu.add(dictLabel.c_str(), 0, onCommentaryLookupDictionary, this);
+        if (singleWord) {
+            std::string dictLabel = module_choice::previewMenuLabel(
+                "Look up in Dictionary: ", commentaryContextQuery_);
+            menu.add(dictLabel.c_str(), 0, onCommentaryLookupDictionary, this);
+        }
     } else if (!commentaryContextWord_.empty()) {
-        std::string dictLabel = "Look up in Dictionary: " + commentaryContextWord_;
+        std::string dictLabel = module_choice::previewMenuLabel(
+            "Look up in Dictionary: ", commentaryContextWord_);
         menu.add(dictLabel.c_str(), 0, onCommentaryLookupDictionary, this);
     }
 
@@ -5880,13 +5915,19 @@ void RightPane::onGeneralBookContextMenu(const std::string& word,
     ui_font::applyCurrentAppMenuFont(&menu);
 
     if (!generalBookContextQuery_.empty()) {
-        std::string searchLabel = "Search for word: " + generalBookContextQuery_;
+        bool singleWord = isSingleWord(generalBookContextQuery_);
+        std::string searchLabel = module_choice::previewMenuLabel(
+            singleWord ? "Search for word: " : "Search for: ", generalBookContextQuery_);
         menu.add(searchLabel.c_str(), 0, onGeneralBookSearchWord, this);
 
-        std::string dictLabel = "Look up in Dictionary: " + generalBookContextQuery_;
-        menu.add(dictLabel.c_str(), 0, onGeneralBookLookupDictionary, this);
+        if (singleWord) {
+            std::string dictLabel = module_choice::previewMenuLabel(
+                "Look up in Dictionary: ", generalBookContextQuery_);
+            menu.add(dictLabel.c_str(), 0, onGeneralBookLookupDictionary, this);
+        }
     } else if (!generalBookContextWord_.empty()) {
-        std::string dictLabel = "Look up in Dictionary: " + generalBookContextWord_;
+        std::string dictLabel = module_choice::previewMenuLabel(
+            "Look up in Dictionary: ", generalBookContextWord_);
         menu.add(dictLabel.c_str(), 0, onGeneralBookLookupDictionary, this);
     }
 

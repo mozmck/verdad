@@ -179,6 +179,7 @@ set(SOURCES
     src/ui/RightPane.cpp
     src/ui/SearchPanel.cpp
     src/ui/ModulePanel.cpp
+    src/ui/TagColors.cpp
     src/ui/TagPanel.cpp
     src/ui/VerseContext.cpp
 )
@@ -192,6 +193,7 @@ set(HEADERS
     src/sword/ScriptureReference.h
     src/sword/SwordManager.h
     src/sword/SwordPaths.h
+    src/sword/SwordText.h
     src/search/SearchIndexer.h
     src/search/SearchSnippet.h
     src/search/SemanticSearch.h
@@ -223,6 +225,7 @@ set(HEADERS
     src/ui/RightPane.h
     src/ui/SearchPanel.h
     src/ui/ModulePanel.h
+    src/ui/TagColors.h
     src/ui/TagPanel.h
     src/ui/ChoicePopupUtils.h
     src/ui/UiFontUtils.h
@@ -298,6 +301,18 @@ target_link_libraries(verdad-bench PRIVATE
 target_compile_definitions(verdad-bench PRIVATE VERDAD_NO_APP_FONT_LOOKUP)
 
 if(BUILD_TESTING)
+    add_executable(verdad-sword-text-tests tests/SwordTextTests.cpp)
+    target_include_directories(verdad-sword-text-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${SWORD_INCLUDE_DIRS}
+    )
+    target_link_libraries(verdad-sword-text-tests PRIVATE ${SWORD_LIBRARIES})
+    add_test(NAME sword-text-compatibility COMMAND verdad-sword-text-tests)
+
+    add_executable(verdad-html-layout-tests tests/HtmlLayoutTests.cpp)
+    target_link_libraries(verdad-html-layout-tests PRIVATE litehtml)
+    add_test(NAME html-layout COMMAND verdad-html-layout-tests)
+
     find_package(Threads REQUIRED)
     if(UNIX)
         add_executable(verdad-fake-semantic-worker
@@ -383,6 +398,21 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-morphology-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME morphology-provider COMMAND verdad-morphology-tests)
+
+    add_executable(verdad-tag-tests
+        tests/TagManagerTests.cpp
+        src/tags/TagManager.cpp
+    )
+    target_include_directories(verdad-tag-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    target_link_libraries(verdad-tag-tests PRIVATE
+        SQLite::SQLite3
+    )
+    if(WIN32)
+        target_compile_definitions(verdad-tag-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME tag-manager COMMAND verdad-tag-tests)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

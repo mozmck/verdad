@@ -8,6 +8,7 @@
 #include "ui/BiblePane.h"
 #include "ui/StyledTabs.h"
 #include "sword/SwordManager.h"
+#include "search/SemanticSearch.h"
 
 #include <FL/Fl.H>
 #include <FL/fl_ask.H>
@@ -19,6 +20,28 @@
 namespace verdad {
 
 namespace {
+
+/// Search input that starts the deferred semantic worker as soon as the user
+/// begins a search, so the model loads while they type instead of at startup.
+class SearchInput : public Fl_Input {
+public:
+    SearchInput(VerdadApp* app, int X, int Y, int W, int H)
+        : Fl_Input(X, Y, W, H), app_(app) {}
+
+    int handle(int event) override {
+        // FL_FOCUS alone is not a user action: the window focuses this input on show.
+        if ((event == FL_PUSH || event == FL_KEYBOARD) && app_ &&
+            app_->searchSettings().assistanceMode == SearchAssistanceMode::Smart) {
+            if (SemanticSearchService* semantic = app_->semanticSearch()) {
+                semantic->warmUpAsync();
+            }
+        }
+        return Fl_Input::handle(event);
+    }
+
+private:
+    VerdadApp* app_;
+};
 
 void layoutTabPanels(Fl_Tabs* tabs,
                      ModulePanel* modulePanel,
@@ -118,7 +141,7 @@ LeftPane::LeftPane(VerdadApp* app, int X, int Y, int W, int H)
                                 W - 2 * padding, searchH);
     searchGroup_->begin();
 
-    searchInput_ = new Fl_Input(X + padding, Y + padding,
+    searchInput_ = new SearchInput(app_, X + padding, Y + padding,
                                  W - 2 * padding - buttonW - 2, searchH);
     searchInput_->box(FL_DOWN_BOX);
     searchInput_->color(FL_BACKGROUND2_COLOR);
@@ -418,7 +441,8 @@ void LeftPane::setVersePreviewText(const std::string& html,
     if (!previewWidget_) return;
 
     std::string label = trimCopy(verseKey);
-    if (app_) {
+    // SWORD's short form drops the end of a range, so keep ranges as given.
+    if (app_ && label.find('-') == std::string::npos) {
         std::string shortRef =
             trimCopy(app_->swordManager().getShortReference(verseModule, verseKey));
         if (!shortRef.empty()) label = shortRef;
@@ -549,9 +573,18 @@ void LeftPane::onPreviewLink(const std::string& url) {
         activeBibleModule = app_->mainWindow()->biblePane()->currentModule();
     }
 
-    if (url.rfind("strongs:", 0) == 0 || url.rfind("strong:", 0) == 0 ||
+    if (!SwordManager::strongsNumberFromLink(url).empty() ||
         url.rfind("morph:", 0) == 0) {
         app_->mainWindow()->showWordInfoNow("", url, "", "");
+        return;
+    }
+
+    std::string dictionaryModule, dictionaryKey;
+    if (app_->swordManager().dictionaryEntryFromLink(
+            url, dictionaryModule, dictionaryKey)) {
+        setPreviewText(app_->swordManager().getDictionaryEntry(
+                           dictionaryModule, dictionaryKey),
+                       dictionaryModule, dictionaryKey);
         return;
     }
 
