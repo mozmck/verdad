@@ -158,6 +158,10 @@ public:
     /// Get active right pane
     RightPane* rightPane() { return rightPane_; }
 
+    /// Give keyboard focus to the active Bible text, the default home for
+    /// keys after navigation and toolbar use.
+    void focusBiblePane();
+
     /// Refresh all panes
     void refresh();
 

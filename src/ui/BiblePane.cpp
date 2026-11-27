@@ -1,6 +1,7 @@
 #include "ui/BiblePane.h"
 #include "app/VerdadApp.h"
 #include "ui/BibleBookChoice.h"
+#include "ui/FocusUtils.h"
 #include "ui/HtmlWidget.h"
 #include "ui/MainWindow.h"
 #include "ui/LeftPane.h"
@@ -769,6 +770,10 @@ BiblePane::BiblePane(VerdadApp* app, int X, int Y, int W, int H)
     end();
     resizable(htmlWidget_);
 
+    // Toolbar controls never keep focus; the Bible text does.
+    ui_focus::clearChromeFocus(this);
+    historyChoice_->menubutton()->clear_visible_focus();
+
     if (parallelAddButton_) {
         parallelAddButton_->hide();
     }
@@ -784,6 +789,15 @@ BiblePane::~BiblePane() {
 }
 
 int BiblePane::handle(int event) {
+    // Escape in the location entry discards the typed text.
+    if (event == FL_KEYBOARD && historyChoice_ &&
+        Fl::focus() == historyChoice_->input() &&
+        Fl::event_key() == FL_Escape) {
+        syncReferenceInput();
+        focusText();
+        return 1;
+    }
+
     // Keep these keys local to the Bible text, leaving toolbar inputs and
     // modified shortcuts to their normal handlers.
     if (event == FL_KEYBOARD && Fl::focus() == htmlWidget_ &&
@@ -996,16 +1010,16 @@ void BiblePane::layoutNavBarControls() {
     navSpacer_->resize(cx, cy, spacerW, nh);
 }
 
-void BiblePane::navigateTo(const std::string& book, int chapter, int verse) {
-    if (moduleName_.empty()) return;
+bool BiblePane::navigateTo(const std::string& book, int chapter, int verse) {
+    if (moduleName_.empty()) return false;
     const std::string canonicalBook = app_
         ? scripture::canonicalBookLabelForModule(app_->swordManager(), moduleName_, book)
         : module_choice::trimCopy(book);
-    if (canonicalBook.empty()) return;
+    if (canonicalBook.empty()) return false;
 
     if (canonicalBook == currentBook_ && chapter == currentChapter_) {
         selectVerse(verse);
-        return;
+        return true;
     }
 
     currentBook_ = canonicalBook;
@@ -1037,15 +1051,26 @@ void BiblePane::navigateTo(const std::string& book, int chapter, int verse) {
                           ":" + std::to_string(currentVerse_);
         app_->mainWindow()->showCommentary(ref);
     }
+    return true;
 }
 
-void BiblePane::navigateToReference(const std::string& reference) {
+bool BiblePane::navigateToReference(const std::string& reference) {
     auto ref = SwordManager::parseVerseRef(reference);
-    if (!ref.book.empty()) {
-        int chapter = ref.chapter > 0 ? ref.chapter : 1;
-        int verse = ref.verse > 0 ? ref.verse : 1;
-        navigateTo(ref.book, chapter, verse);
-    }
+    if (ref.book.empty()) return false;
+
+    int chapter = ref.chapter > 0 ? ref.chapter : 1;
+    int verse = ref.verse > 0 ? ref.verse : 1;
+    return navigateTo(ref.book, chapter, verse);
+}
+
+void BiblePane::focusText() {
+    // Focus can't move while a popup holds the grab, and a modal dialog
+    // keeps it until it closes.
+    if (!htmlWidget_ || Fl::grab()) return;
+    Fl_Window* top = htmlWidget_->top_window();
+    if (!top || !top->shown()) return;
+    if (Fl::modal() && Fl::modal() != top) return;
+    htmlWidget_->take_focus();
 }
 
 void BiblePane::setModule(const std::string& moduleName) {
@@ -1706,6 +1731,7 @@ void BiblePane::buildNavBar() {
     historyChoice_->callback(onHistoryChoice, this);
     historyChoice_->when(FL_WHEN_CHANGED | FL_WHEN_RELEASE);
     historyChoice_->input()->when(FL_WHEN_ENTER_KEY_ALWAYS);
+    historyChoice_->input()->callback(onHistoryInput, this);
     historyChoice_->tooltip("Type a reference and press Enter, or pick from this tab's history");
     historyChoice_->input()->tooltip("Type a reference and press Enter, or pick from this tab's history");
     cx += kHistoryChoiceWidth + 2;
@@ -2181,6 +2207,7 @@ void BiblePane::syncParallelHeader() {
         col.removeButton->tooltip("Remove this parallel Bible");
 
         col.group->end();
+        ui_focus::clearChromeFocus(col.group);
         parallelHeader_->end();
         parallelHeaderColumns_.push_back(col);
     }
@@ -2491,22 +2518,32 @@ void BiblePane::notifyContextChanged() {
 void BiblePane::onPrev(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     self->prevChapter();
+    self->focusText();
 }
 
 void BiblePane::onNext(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     self->nextChapter();
+    self->focusText();
 }
 
 void BiblePane::onHistoryBack(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     if (!self || !self->app_ || !self->app_->mainWindow()) return;
     self->app_->mainWindow()->navigateHistoryBack();
+    self->focusText();
 }
 
 void BiblePane::onHistoryChoice(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     if (!self || !self->historyChoice_) return;
+
+    // Picking the entry that is already shown changes nothing.
+    if (Fl::callback_reason() == FL_REASON_RESELECTED) {
+        historyInputChoice(self->historyChoice_)->consumeMenuSelectionCallback();
+        self->focusText();
+        return;
+    }
 
     if (historyInputChoice(self->historyChoice_)->consumeMenuSelectionCallback() ||
         self->historyChoice_->menubutton()->changed()) {
@@ -2524,12 +2561,41 @@ void BiblePane::onHistoryChoice(Fl_Widget* /*w*/, void* data) {
     self->historyChoice_->clear_changed();
     self->historyChoice_->input()->clear_changed();
     self->historyChoice_->menubutton()->clear_changed();
+    self->focusText();
+}
+
+void BiblePane::onHistoryInput(Fl_Widget* /*w*/, void* data) {
+    auto* self = static_cast<BiblePane*>(data);
+    if (!self || !self->historyChoice_) return;
+
+    Fl_Input* input = self->historyChoice_->input();
+    const std::string ref = module_choice::trimCopy(
+        self->historyChoice_->value() ? self->historyChoice_->value() : "");
+    input->clear_changed();
+
+    if (ref.empty()) {
+        self->syncReferenceInput();
+        self->focusText();
+        return;
+    }
+
+    if (self->navigateToReference(ref)) {
+        self->focusText();
+        return;
+    }
+
+    // Keep the entry focused with the text selected so it can be corrected.
+    input->insert_position(input->size(), 0);
+    if (self->app_ && self->app_->mainWindow()) {
+        self->app_->mainWindow()->showTransientStatus("Reference not found: " + ref, 3.0);
+    }
 }
 
 void BiblePane::onHistoryForward(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     if (!self || !self->app_ || !self->app_->mainWindow()) return;
     self->app_->mainWindow()->navigateHistoryForward();
+    self->focusText();
 }
 
 void BiblePane::onBookChange(Fl_Widget* /*w*/, void* data) {
@@ -2538,6 +2604,7 @@ void BiblePane::onBookChange(Fl_Widget* /*w*/, void* data) {
     if (item && item->label()) {
         self->navigateTo(item->label(), 1);
     }
+    self->focusText();
 }
 
 void BiblePane::onChapterChange(Fl_Widget* /*w*/, void* data) {
@@ -2546,6 +2613,7 @@ void BiblePane::onChapterChange(Fl_Widget* /*w*/, void* data) {
     if (idx >= 0) {
         self->navigateTo(self->currentBook_, idx + 1);
     }
+    self->focusText();
 }
 
 void BiblePane::onModuleChange(Fl_Widget* /*w*/, void* data) {
@@ -2553,21 +2621,25 @@ void BiblePane::onModuleChange(Fl_Widget* /*w*/, void* data) {
     std::string module = module_choice::selectedModuleName(
         self->moduleChoice_, self->bibleChoiceModules_);
     if (!module.empty()) self->setModule(module);
+    self->focusText();
 }
 
 void BiblePane::onParallel(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     self->toggleParallel();
+    self->focusText();
 }
 
 void BiblePane::onInterlinear(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     self->toggleInterlinear();
+    self->focusText();
 }
 
 void BiblePane::onParagraphToggle(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     self->toggleParagraphMode();
+    self->focusText();
 }
 
 void BiblePane::onRedWordsToggle(Fl_Widget* /*w*/, void* data) {
@@ -2578,6 +2650,7 @@ void BiblePane::onRedWordsToggle(Fl_Widget* /*w*/, void* data) {
     options.showWordsOfChristRed = !options.showWordsOfChristRed;
     self->app_->setOptionDisplaySettings(options);
     self->syncOptionButtons();
+    self->focusText();
 }
 
 void BiblePane::onStrongsToggle(Fl_Widget* /*w*/, void* data) {
@@ -2588,6 +2661,7 @@ void BiblePane::onStrongsToggle(Fl_Widget* /*w*/, void* data) {
     options.showStrongsMarkers = !options.showStrongsMarkers;
     self->app_->setOptionDisplaySettings(options);
     self->syncOptionButtons();
+    self->focusText();
 }
 
 void BiblePane::onMorphToggle(Fl_Widget* /*w*/, void* data) {
@@ -2598,6 +2672,7 @@ void BiblePane::onMorphToggle(Fl_Widget* /*w*/, void* data) {
     options.showMorphMarkers = !options.showMorphMarkers;
     self->app_->setOptionDisplaySettings(options);
     self->syncOptionButtons();
+    self->focusText();
 }
 
 void BiblePane::onFootnotesToggle(Fl_Widget* /*w*/, void* data) {
@@ -2608,6 +2683,7 @@ void BiblePane::onFootnotesToggle(Fl_Widget* /*w*/, void* data) {
     options.showFootnoteMarkers = !options.showFootnoteMarkers;
     self->app_->setOptionDisplaySettings(options);
     self->syncOptionButtons();
+    self->focusText();
 }
 
 void BiblePane::onCrossRefsToggle(Fl_Widget* /*w*/, void* data) {
@@ -2618,6 +2694,7 @@ void BiblePane::onCrossRefsToggle(Fl_Widget* /*w*/, void* data) {
     options.showCrossReferenceMarkers = !options.showCrossReferenceMarkers;
     self->app_->setOptionDisplaySettings(options);
     self->syncOptionButtons();
+    self->focusText();
 }
 
 void BiblePane::onHighlightTagsToggle(Fl_Widget* /*w*/, void* data) {
@@ -2631,20 +2708,22 @@ void BiblePane::onHighlightTagsToggle(Fl_Widget* /*w*/, void* data) {
     if (self->app_->mainWindow()) {
         self->app_->mainWindow()->refreshTagDecorations();
     }
+    self->focusText();
 }
 
 void BiblePane::onParallelAdd(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     if (!self) return;
     self->addParallelModule();
+    self->focusText();
 }
 
 void BiblePane::onParallelRemove(Fl_Widget* w, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     if (!self) return;
     const int index = self->parallelColumnIndexForWidget(w);
-    if (index < 0) return;
-    self->removeParallelModuleAt(index);
+    if (index >= 0) self->removeParallelModuleAt(index);
+    self->focusText();
 }
 
 void BiblePane::onParallelModuleChange(Fl_Widget* w, void* data) {
@@ -2658,6 +2737,7 @@ void BiblePane::onParallelModuleChange(Fl_Widget* w, void* data) {
     std::string module = module_choice::selectedModuleName(
         choice, self->bibleChoiceModules_);
     if (!module.empty()) self->setParallelModuleAt(index, module);
+    self->focusText();
 }
 
 void BiblePane::onInterlinearModuleChoice(Fl_Widget* /*w*/, void* data) {
@@ -2665,23 +2745,26 @@ void BiblePane::onInterlinearModuleChoice(Fl_Widget* /*w*/, void* data) {
     if (!self || !self->interlinearModuleChoice_) return;
     const int index = self->interlinearChoiceIndex_;
     self->interlinearChoiceIndex_ = -1;
-    if (!self->interlinearMode_ || index < 0) return;
-
-    std::string module = module_choice::selectedModuleName(
-        self->interlinearModuleChoice_, self->bibleChoiceModules_);
-    if (!module.empty()) self->setParallelModuleAt(index, module);
+    if (self->interlinearMode_ && index >= 0) {
+        std::string module = module_choice::selectedModuleName(
+            self->interlinearModuleChoice_, self->bibleChoiceModules_);
+        if (!module.empty()) self->setParallelModuleAt(index, module);
+    }
+    self->focusText();
 }
 
 void BiblePane::onDailyReadingComplete(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     if (!self || !self->dailyReadingCompleteButton_) return;
     self->updateDailyReadingPlanCompleted(self->dailyReadingCompleteButton_->value() != 0);
+    self->focusText();
 }
 
 void BiblePane::onDailyReadingPlanButton(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     if (!self) return;
     self->openDailyReadingPlanWorkspace();
+    self->focusText();
 }
 
 void BiblePane::onLinkClicked(const std::string& url) {

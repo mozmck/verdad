@@ -6,6 +6,7 @@
 #include "ui/HtmlWidget.h"
 #include "ui/MainWindow.h"
 #include "ui/BiblePane.h"
+#include "ui/FocusUtils.h"
 #include "ui/StyledTabs.h"
 #include "sword/SwordManager.h"
 #include "search/SemanticSearch.h"
@@ -229,6 +230,15 @@ LeftPane::LeftPane(VerdadApp* app, int X, int Y, int W, int H)
     tabs_->resizable(modulePanel_);
     tabs_->value(modulePanel_); // Default to modules tab
     tabs_->callback(onTabChanged, this);
+    // Switching panels leaves focus where it was, or returns it to the Bible
+    // text when that widget is now hidden.
+    static_cast<StyledTabs*>(tabs_)->setTabClickFocusHandler([this](Fl_Widget* previousFocus) {
+        if (previousFocus && previousFocus != tabs_ &&
+            previousFocus->visible_r() && previousFocus->take_focus()) {
+            return;
+        }
+        if (app_ && app_->mainWindow()) app_->mainWindow()->focusBiblePane();
+    });
     layoutTabPanels(tabs_, modulePanel_, searchPanel_, tagPanel_);
     syncTabPanelVisibility();
 
@@ -255,6 +265,10 @@ LeftPane::LeftPane(VerdadApp* app, int X, int Y, int W, int H)
 
     end();
     resizable(contentTile_);
+
+    // Buttons, drop-downs, and tabs leave focus where the user is working,
+    // such as the search entry or the Bible text.
+    ui_focus::clearChromeFocus(this);
 }
 
 LeftPane::~LeftPane() = default;

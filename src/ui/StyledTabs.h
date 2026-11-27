@@ -24,8 +24,16 @@ public:
     /// The argument is the Fl_Group* of the tab being closed.
     void setCloseCallback(std::function<void(Fl_Widget*)> cb) { closeCb_ = std::move(cb); }
 
-    /// Set the callback invoked when the selected tab changes.
+    /// Set the callback invoked when the selected tab changes or the user
+    /// clicks the tab that is already selected.
     void setSelectionCallback(std::function<void(Fl_Widget*)> cb) { selectionCb_ = std::move(cb); }
+
+    /// Decide where keyboard focus goes after the user clicks a tab, instead
+    /// of FLTK's default of focusing the tab strip. The handler receives the
+    /// widget that had focus before the click, or nullptr.
+    void setTabClickFocusHandler(std::function<void(Fl_Widget*)> handler) {
+        tabClickFocusHandler_ = std::move(handler);
+    }
 
     /// Update close-button visibility based on the number of children.
     void updateCloseButtons();
@@ -64,6 +72,7 @@ private:
 
     std::function<void(Fl_Widget*)> closeCb_;
     std::function<void(Fl_Widget*)> selectionCb_;
+    std::function<void(Fl_Widget*)> tabClickFocusHandler_;
 };
 
 } // namespace verdad

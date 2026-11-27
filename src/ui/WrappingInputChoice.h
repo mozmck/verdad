@@ -46,6 +46,7 @@ private:
     std::vector<std::vector<int>> popupColumnEntries_;
     std::vector<Fl_Hold_Browser*> popupBrowsers_;
     Fl_Double_Window* popupWindow_ = nullptr;
+    int activeColumn_ = 0;
 
     void destroyPopup();
     bool eventInMenuButton() const;
@@ -58,8 +59,9 @@ private:
     int selectedMenuIndex() const;
     int currentPopupColumn() const;
     int selectedLineForColumn(int columnIndex) const;
-    void focusColumn(int columnIndex, int preferredLine = 0);
-    void moveFocus(int deltaColumns);
+    void focusColumn(int columnIndex, int preferredLine = 0, bool reveal = true);
+    void noteColumnPressed(int columnIndex);
+    bool handlePopupKey(int key);
     void selectBrowserLine(Fl_Hold_Browser* browser, int line);
     int columnIndexForBrowser(const Fl_Hold_Browser* browser) const;
 

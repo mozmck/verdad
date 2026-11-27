@@ -1,6 +1,7 @@
 #include "ui/StyledTabs.h"
 
 #include <algorithm>
+#include <optional>
 
 #include <FL/Fl.H>
 #include <FL/Enumerations.H>
@@ -50,6 +51,10 @@ void StyledTabs::resize(int X, int Y, int W, int H) {
 
 int StyledTabs::handle(int event) {
     Fl_Widget* beforeSelected = value();
+    std::optional<Fl_Widget_Tracker> focusBeforeClick;
+    if (event == FL_RELEASE && tabClickFocusHandler_) {
+        focusBeforeClick.emplace(Fl::focus());
+    }
 
     if (event == FL_RELEASE && showClose_ && children() > 1) {
         Fl_Widget* selected = value();
@@ -90,9 +95,17 @@ int StyledTabs::handle(int event) {
         (event == FL_PUSH || event == FL_RELEASE ||
          event == FL_KEYBOARD || event == FL_SHORTCUT)) {
         Fl_Widget* afterSelected = value();
-        if (afterSelected && afterSelected != beforeSelected) {
+        const bool changed = afterSelected && afterSelected != beforeSelected;
+        const bool clickedSelected =
+            event == FL_RELEASE && afterSelected &&
+            which(Fl::event_x(), Fl::event_y()) == afterSelected;
+        if (changed || clickedSelected) {
             selectionCb_(afterSelected);
         }
+    }
+
+    if (handled && focusBeforeClick && which(Fl::event_x(), Fl::event_y())) {
+        tabClickFocusHandler_(focusBeforeClick->widget());
     }
 
     return handled;
