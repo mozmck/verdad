@@ -293,6 +293,8 @@ void run(const std::filesystem::path& dir) {
     const auto forgivenessHits = topics.search("forgiveness");
     require(forgivenessHits.size() == 3 && forgivenessHits.front().exactTopic,
             "exact Nave topic merges duplicate normalized titles and references");
+    require(!topics.search("enemies").empty() && topics.search("enemies", 0, false).empty(),
+            "title-only topic lookup ignores description matches");
     require(topics.databaseBytes() > 0 && topics.databaseBytes() < 15ULL * 1024ULL * 1024ULL,
             "topic index stays separate and below the size ceiling");
 
@@ -385,6 +387,21 @@ void run(const std::filesystem::path& dir) {
     expect(indexer.searchSmart(request, "faiht"), {"J"}, "unknown transposed word");
     expect(indexer.searchSmart(request, "what does the Bible say about faith?"),
            {"J", "K"}, "natural-language wrapper terms are soft");
+    expect(indexer.searchSmart(request, "rail accusation"), {"B"},
+           "a synonym group with a prefix still requires every word");
+
+    // Each assistance level must add something the one below it lacks.
+    const verdad::SearchIndexer::SmartSearchOptions spellingLevel(true, false, false, false);
+    const verdad::SearchIndexer::SmartSearchOptions synonymsLevel(true, true, true, false);
+    expect(indexer.searchSmart(request, "holy spirit", "en", 0, false, spellingLevel), {"L"},
+           "Spelling level adds no synonyms");
+    expect(indexer.searchSmart(request, "holy spirit", "en", 0, false, synonymsLevel),
+           {"L", "M"}, "Synonyms level adds synonyms");
+    expect(indexer.searchSmart(request, "rail", "en", 0, false, spellingLevel), {"A"},
+           "Spelling level adds no partial words");
+    expect(indexer.searchSmart(request, "what does the Bible say about faith?", "en", 0,
+                               false, synonymsLevel),
+           {}, "only Smart treats question wording as optional");
 
     verdad::SearchIndexer::SmartSearchOptions exact;
     exact.spellingCorrection = false;
@@ -473,6 +490,30 @@ void run(const std::filesystem::path& dir) {
         canonicalLists, 0, 60.0, {{"later", 10}, {"earlier", 2}});
     require(canonical.size() == 2 && canonical.front() == "earlier",
             "equal non-lexical RRF scores use canonical Scripture order");
+    std::vector<verdad::smart_search::WeightedRankList> tieredLists{
+        {RetrievalSource::OriginalTerms, 1.0, {"strict-a", "strict-b"}, 0, 2},
+        {RetrievalSource::RelaxedTerms, 5.0, {"relaxed"}, 0, 3},
+        {RetrievalSource::Semantic, 5.0, {"semantic-only", "strict-b"}, 0, 1, true}
+    };
+    const auto tiered = verdad::smart_search::fuseRankedResults(tieredLists);
+    require(tiered == std::vector<std::string>{"strict-b", "strict-a", "relaxed"},
+            "boost lists reorder within a tier but never add results or lift tiers");
+    tieredLists.push_back(
+        {RetrievalSource::NaveExactTopic, 0.01, {"strict-a", "topic-only"}, 0, 2, true, true});
+    const auto promoted = verdad::smart_search::fuseRankedResults(tieredLists);
+    require(promoted == std::vector<std::string>{"strict-a", "strict-b", "relaxed"},
+            "named-topic members sort first within their tier");
+
+    const auto synonymsPlan = verdad::smart_search::buildSmartQueryPlan(
+        "what does the Bible say about faith?", "en", {},
+        {true, true, true, false});
+    require(synonymsPlan.softTerms.empty() && synonymsPlan.coreTerms.size() == 7,
+            "below Smart every typed word is required");
+    const auto relaxedPlan = verdad::smart_search::buildSmartQueryPlan(
+        "do not worry about tomorrow", "en");
+    require(relaxedPlan.coreTerms.size() == 3 && relaxedPlan.relaxedSources.size() == 3 &&
+                relaxedPlan.phrase == "not worry about tomorrow",
+            "Smart plans one relaxed query per droppable core term");
 
     const auto queryPlan = verdad::smart_search::buildSmartQueryPlan(
         "what does the Bible say about faith?", "en");

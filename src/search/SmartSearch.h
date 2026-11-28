@@ -49,6 +49,10 @@ struct QueryExpansionOptions {
     bool includeSpelling = true;
     bool includeSynonyms = true;
     bool includePartialWords = true;
+    /// Smart level only: treat question/wrapper words ("what does the Bible
+    /// say about") as optional and plan relaxed fallback queries.  The lower
+    /// levels require every word the user typed, like Exact does.
+    bool naturalLanguage = true;
 };
 
 enum class RetrievalSource {
@@ -60,13 +64,19 @@ enum class RetrievalSource {
     Spelling,
     NaveExpandedTopic,
     AutomaticPrefix,
-    TskCorroboration
+    TskCorroboration,
+    CombinedExpansions,
+    RelaxedTerms
 };
 
 struct SmartQuerySource {
     RetrievalSource source = RetrievalSource::OriginalTerms;
     std::string ftsQuery;
     double weight = 1.0;
+    int tier = 2;
+    /// The one strict source that is a superset of all the others.  Only it
+    /// must be read in full; the rest contribute ranking and tiers.
+    bool complete = false;
 };
 
 /// A decomposed Smart query.  Each source is retrieved and ranked separately,
@@ -78,7 +88,15 @@ struct SmartQueryPlan {
     std::vector<std::string> softTerms;
     std::vector<std::string> quotedTerms;
     std::vector<std::string> excludedTerms;
+    /// Original wording with leading/trailing soft words trimmed.  Used for
+    /// the exact-phrase boost and for Nave topic title lookups.
+    std::string phrase;
+    /// Every source here requires all core terms (directly or via an
+    /// enabled expansion), so their union is the precise result set.
     std::vector<SmartQuerySource> lexicalSources;
+    /// Smart only: each query drops one core term.  Used as a fallback when
+    /// the strict sources find little.
+    std::vector<SmartQuerySource> relaxedSources;
 };
 
 struct WeightedRankList {
@@ -86,11 +104,22 @@ struct WeightedRankList {
     double weight = 1.0;
     std::vector<std::string> resultIds;
     size_t originalTermCoverage = 0;
+    /// Lower tiers always sort first; RRF only orders results within a tier.
+    /// A candidate takes the best tier of the candidate lists containing it.
+    int tier = 1;
+    /// Boost lists reorder candidates found by other lists but never add
+    /// results of their own.
+    bool boostOnly = false;
+    /// Members sort ahead of non-members of the same tier.  Used for the Nave
+    /// topic the query names exactly: its verses are curated for that topic.
+    bool promote = false;
 };
 
 struct RankedCandidate {
     std::string id;
     double fusedScore = 0.0;
+    int tier = INT32_MAX;
+    bool promoted = false;
     size_t originalTermCoverage = 0;
     size_t bestLexicalRank = static_cast<size_t>(-1);
     size_t semanticRank = static_cast<size_t>(-1);
@@ -104,8 +133,9 @@ SmartQueryPlan buildSmartQueryPlan(
     const std::unordered_map<std::string, std::vector<std::string>>& spellingAlternatives = {},
     QueryExpansionOptions options = {});
 
-/// Weighted reciprocal-rank fusion.  Returned IDs are ordered best first;
-/// ties are resolved by best source rank and then stable lexical ID order.
+/// Tiered, weighted reciprocal-rank fusion.  Returned IDs are ordered by tier,
+/// then fused score; ties are resolved by best source rank, canonical order,
+/// and then stable lexical ID order.
 std::vector<std::string> fuseRankedResults(
     const std::vector<WeightedRankList>& rankedLists,
     size_t maxResults = 0,
@@ -119,6 +149,14 @@ std::vector<std::string> fuseRankedResults(
 std::vector<std::string> queryTerms(const std::string& query,
                                   const std::string& language = "en",
                                   bool includeSynonyms = false);
+
+/// The positive terms a query requires: queryTerms() minus the optional
+/// wrapper words Smart ignores ("what does the Bible say about").  Used for
+/// highlighting so optional words are not marked in every snippet.
+std::vector<std::string> coreQueryTerms(const std::string& query,
+                                        const std::string& language,
+                                        bool includeSynonyms,
+                                        bool naturalLanguage);
 
 /// Build an FTS5 query using synonyms and vocabulary-validated corrections.
 /// Each query term is expanded with enabled alternatives, then

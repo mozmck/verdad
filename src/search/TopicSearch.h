@@ -32,8 +32,12 @@ public:
     bool rebuild(const std::string& moduleSignature,
                  const std::vector<TopicDocument>& documents,
                  std::string& errorOut);
+    /// Exact topic-title match (following Nave "See X" redirects) first.
+    /// With includeDescriptionMatches, a query that names no topic falls back
+    /// to full-text matching over topic titles and descriptions.
     std::vector<TopicHit> search(const std::string& query,
-                                 size_t maxResults = 250) const;
+                                 size_t maxResults = 250,
+                                 bool includeDescriptionMatches = true) const;
     std::uint64_t databaseBytes() const;
 
     static TopicDocument documentFromSwordEntry(const std::string& title,

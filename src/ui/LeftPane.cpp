@@ -188,7 +188,9 @@ LeftPane::LeftPane(VerdadApp* app, int X, int Y, int W, int H)
     synonymsSearchModeButton_ = makeModeButton(
         2, "Synonyms", "Search spelling corrections, synonyms, and partial words");
     smartSearchModeButton_ = makeModeButton(
-        3, "Smart", "Search spelling corrections, synonyms, and fuzzy matches");
+        3, "Smart",
+        "Synonyms plus questions in plain words, Nave topics, and the optional "
+        "semantic model");
 
     searchModeGroup_->end();
     syncSearchAssistanceButtons();
