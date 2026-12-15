@@ -229,7 +229,7 @@ const std::vector<SynonymGroup>& englishSynonyms() {
         {{"believe", "faith", "trust", "confidence"}},
         {{"love", "charity", "affection"}},
         {{"hate", "hatred", "abhor", "detest", "loathe", "despise"}},
-        {{"fear", "dread", "terror", "trembling", "awe", "reverence"}},
+        {{"fear", "afraid", "dread", "terror", "trembling", "awe", "reverence"}},
         {{"rejoice", "joy", "gladness", "delight", "happiness", "mirth", "jubilation"}},
         {{"weep", "cry", "mourn", "lament", "wail", "grieve", "sorrow"}},
         {{"heal", "cure", "restore", "mend", "recover"}},
@@ -305,8 +305,9 @@ const std::vector<SynonymGroup>& englishSynonyms() {
         {{"poor", "needy", "destitute", "impoverished"}},
         {{"proud", "pride", "arrogant", "arrogance", "haughty", "vain"}},
         {{"faithful", "faithful", "loyal", "steadfast", "devoted", "true"}},
-        {{"wrath", "anger", "fury", "rage", "indignation"}},
-        {{"patience", "endurance", "perseverance", "longsuffering", "forbearance"}},
+        {{"wrath", "anger", "angry", "fury", "rage", "indignation"}},
+        {{"patience", "patient", "endurance", "perseverance", "longsuffering",
+          "suffereth long", "forbearance"}},
         {{"temptation", "test", "trial", "enticement", "allurement"}},
         {{"armor", "armour"}},
 
@@ -353,6 +354,19 @@ const std::vector<SynonymGroup>& englishSynonyms() {
         {{"concupiscence", "lust"}},
         {{"lasciviousness", "lewdness", "licentiousness"}},
         {{"emulation", "jealousy", "envy"}},
+
+        // Modern words for which the KJV uses a different word.
+        {{"worry", "worried", "anxious", "anxiety", "careful"}},
+        {{"tomorrow", "to morrow", "morrow"}},
+        {{"gossip", "gossips", "talebearer", "talebearers", "tattler", "tattlers",
+          "whisperer", "whisperers", "busybody", "busybodies"}},
+        {{"enemies", "foes", "adversaries"}},
+        {{"comfort", "consolation", "console"}},
+        {{"humble", "humility", "meek", "meekness", "lowly", "lowliness"}},
+        {{"greed", "greedy", "covetous", "covetousness"}},
+        {{"money", "mammon", "lucre"}},
+        {{"generous", "liberal", "bountiful"}},
+        {{"marriage", "marry", "married", "wedding"}},
 
         // Misc archaic/modern equivalents
         {{"behold", "look", "see", "observe", "lo"}},
@@ -1389,10 +1403,12 @@ bool isSoftQueryTerm(const std::string& rawTerm, const std::string& language) {
     if (rawTerm.empty() || rawTerm.back() == '*') return false;
 
     static const std::unordered_map<std::string, std::unordered_set<std::string>> softByLanguage = {
-        {"en", {"a", "about", "an", "are", "bible", "can", "could", "do", "does",
-                "for", "from", "give", "how", "i", "in", "is", "me", "my", "of",
-                "please", "say", "scripture", "scriptures", "should", "show", "tell",
-                "the", "to", "verse", "verses", "we", "what", "where", "which", "who",
+        {"en", {"a", "about", "an", "and", "are", "as", "at", "be", "bible", "by",
+                "can", "could", "do", "does", "for", "from", "give", "how",
+                "i", "in", "is", "it", "me", "my", "of", "on", "or", "please", "say",
+                "says", "scripture", "scriptures", "should", "show", "tell", "that",
+                "the", "these", "they", "this", "those", "to", "verse", "verses",
+                "was", "we", "were", "what", "when", "where", "which", "who", "whom",
                 "why", "with"}},
         {"es", {"acerca", "biblia", "como", "cual", "cuales", "de", "dime", "el", "en",
                 "es", "la", "las", "los", "me", "que", "sobre", "un", "una", "versiculo",
@@ -1459,20 +1475,24 @@ std::string buildTermGroupQuery(
         if (unique.empty()) return "";
 
         const bool grouped = unique.size() > 1;
+        const bool prefix =
+            explicitPrefix || (automaticPrefix && !protectedTerm && term.size() >= 4 &&
+                               term.find(' ') == std::string::npos);
+        // FTS5 binds AND tighter than OR, so the whole group, prefix
+        // included, must be parenthesized to keep every word required.
         if (grouped) out << "(";
         for (size_t alt = 0; alt < unique.size(); ++alt) {
             if (alt) out << " OR ";
             out << quoteFtsToken(unique[alt]);
         }
-        if (grouped) out << ")";
-        if (explicitPrefix || (automaticPrefix && !protectedTerm && term.size() >= 4 &&
-                               term.find(' ') == std::string::npos)) {
+        if (prefix) {
             if (grouped) {
                 out << " OR " << quoteFtsToken(term) << "*";
             } else {
                 out << "*";
             }
         }
+        if (grouped) out << ")";
     }
     appendExcludedTerms(out, excludedTerms);
     out << ")";
@@ -1502,7 +1522,7 @@ SmartQueryPlan buildSmartQueryPlan(
                               excludedPhrases.begin(), excludedPhrases.end());
 
     for (const auto& term : plan.originalTerms) {
-        if (isSoftQueryTerm(term, language)) {
+        if (options.naturalLanguage && isSoftQueryTerm(term, language)) {
             plan.softTerms.push_back(term);
         } else {
             plan.coreTerms.push_back(term);
@@ -1513,59 +1533,132 @@ SmartQueryPlan buildSmartQueryPlan(
         plan.softTerms.clear();
     }
 
-    const bool explicitPrefix = containsExplicitPrefix(plan.coreTerms);
-    auto add = [&](RetrievalSource source, double weight, std::string ftsQuery) {
-        if (!ftsQuery.empty()) {
-            plan.lexicalSources.push_back({source, std::move(ftsQuery), weight});
+    auto joinTerms = [](std::vector<std::string>::const_iterator first,
+                        std::vector<std::string>::const_iterator last) {
+        std::ostringstream joined;
+        for (auto it = first; it != last; ++it) {
+            if (it != first) joined << ' ';
+            joined << *it;
         }
+        return joined.str();
+    };
+    const std::string fullPhrase =
+        joinTerms(plan.originalTerms.begin(), plan.originalTerms.end());
+    {
+        // Trim wrapper words only at the edges so interior words such as the
+        // "is" in "God is love" stay part of the phrase.
+        auto first = plan.originalTerms.begin();
+        auto last = plan.originalTerms.end();
+        if (options.naturalLanguage && !plan.softTerms.empty()) {
+            while (first != last && isSoftQueryTerm(*first, language)) ++first;
+            while (last != first && isSoftQueryTerm(*(last - 1), language)) --last;
+        }
+        plan.phrase = first == last ? fullPhrase : joinTerms(first, last);
+    }
+
+    const bool explicitPrefix = containsExplicitPrefix(plan.coreTerms);
+    std::vector<std::string> seenQueries;
+    auto add = [&](std::vector<SmartQuerySource>& sources, RetrievalSource source,
+                   double weight, int tier, std::string ftsQuery) {
+        if (ftsQuery.empty() ||
+            std::find(seenQueries.begin(), seenQueries.end(), ftsQuery) !=
+                seenQueries.end()) {
+            return;
+        }
+        seenQueries.push_back(ftsQuery);
+        sources.push_back({source, std::move(ftsQuery), weight, tier});
+    };
+    auto phraseQuery = [&](const std::string& phrase) {
+        std::ostringstream exactQuery;
+        exactQuery << "{title content}:(" << quoteFtsToken(phrase);
+        appendExcludedTerms(exactQuery, plan.excludedTerms);
+        exactQuery << ')';
+        return exactQuery.str();
     };
 
     if (!explicitPrefix &&
-        (plan.coreTerms.size() > 1 || !plan.quotedTerms.empty())) {
-        std::ostringstream phrase;
-        for (size_t i = 0; i < plan.coreTerms.size(); ++i) {
-            if (i) phrase << ' ';
-            phrase << plan.coreTerms[i];
+        (plan.originalTerms.size() > 1 || !plan.quotedTerms.empty())) {
+        // Tier 0: the user's own wording, contiguous.  With soft terms the
+        // full wording ("it is finished") and the trimmed wording ("love of
+        // God" from "what does the Bible say about the love of God") both
+        // count as exact phrases.
+        add(plan.lexicalSources, RetrievalSource::ExactPhrase, 3.0, 0,
+            phraseQuery(fullPhrase));
+        if (plan.phrase != fullPhrase &&
+            plan.phrase.find(' ') != std::string::npos) {
+            add(plan.lexicalSources, RetrievalSource::ExactPhrase, 3.0, 0,
+                phraseQuery(plan.phrase));
         }
-        std::ostringstream exactQuery;
-        exactQuery << "{title content}:(" << quoteFtsToken(phrase.str());
-        appendExcludedTerms(exactQuery, plan.excludedTerms);
-        exactQuery << ')';
-        add(RetrievalSource::ExactPhrase, 3.0,
-            exactQuery.str());
     }
+
+    if (!plan.softTerms.empty()) {
+        // Tier 1: every typed word, wrapper words included.
+        add(plan.lexicalSources, RetrievalSource::OriginalTerms, 2.5, 1,
+            buildTermGroupQuery(plan.originalTerms, language, spellingAlternatives,
+                                false, false, false, plan.quotedTerms,
+                                plan.excludedTerms));
+    }
+
+    auto markComplete = [&](const std::string& ftsQuery) {
+        for (auto& source : plan.lexicalSources) {
+            source.complete = source.ftsQuery == ftsQuery;
+        }
+    };
 
     const std::string originalQuery = buildTermGroupQuery(
         plan.coreTerms, language, spellingAlternatives, false, false, false,
         plan.quotedTerms, plan.excludedTerms);
-    add(RetrievalSource::OriginalTerms, 2.5, originalQuery);
-    if (explicitPrefix) return plan;
+    add(plan.lexicalSources, RetrievalSource::OriginalTerms, 2.5, 2, originalQuery);
+    if (explicitPrefix) {
+        markComplete(originalQuery);
+        return plan;
+    }
 
-    if (options.includeSynonyms) {
-        std::string expanded = buildTermGroupQuery(
-            plan.coreTerms, language, spellingAlternatives, true, false, false,
-            plan.quotedTerms, plan.excludedTerms);
-        if (expanded != originalQuery) {
-            add(RetrievalSource::Synonyms, 1.25, std::move(expanded));
-        }
+    const bool spelling = options.includeSpelling && !spellingAlternatives.empty();
+    if (spelling) {
+        add(plan.lexicalSources, RetrievalSource::Spelling, 1.0, 2,
+            buildTermGroupQuery(plan.coreTerms, language, spellingAlternatives,
+                                false, true, false, plan.quotedTerms,
+                                plan.excludedTerms));
     }
-    if (options.includeSpelling && !spellingAlternatives.empty()) {
-        std::string corrected = buildTermGroupQuery(
-            plan.coreTerms, language, spellingAlternatives, false, true, false,
-            plan.quotedTerms, plan.excludedTerms);
-        if (corrected != originalQuery) {
-            add(RetrievalSource::Spelling, 1.0, std::move(corrected));
-        }
-    }
-    if (options.includePartialWords) {
-        std::string relaxed = buildTermGroupQuery(
-            plan.coreTerms, language, spellingAlternatives, false, false, true,
-            plan.quotedTerms, plan.excludedTerms);
-        if (relaxed != originalQuery) {
-            add(RetrievalSource::AutomaticPrefix, 0.6, std::move(relaxed));
+    // Every enabled expansion at once, so one word may match via a synonym
+    // and another via a correction or prefix.  This keeps the full recall of
+    // the single combined query used before ranked sources were introduced.
+    const std::string combinedQuery = buildTermGroupQuery(
+        plan.coreTerms, language, spellingAlternatives, options.includeSynonyms,
+        spelling, options.includePartialWords, plan.quotedTerms, plan.excludedTerms);
+    add(plan.lexicalSources, RetrievalSource::CombinedExpansions, 1.25, 2, combinedQuery);
+    // If an identical source was already added, that one is the superset.
+    markComplete(combinedQuery);
+
+    if (options.naturalLanguage && plan.coreTerms.size() >= 3) {
+        // Fallback for long questions: tolerate one missing concept.  Quoted
+        // terms are never dropped.
+        for (size_t drop = 0; drop < plan.coreTerms.size(); ++drop) {
+            if (containsTerm(plan.quotedTerms, plan.coreTerms[drop])) continue;
+            std::vector<std::string> subset;
+            subset.reserve(plan.coreTerms.size() - 1);
+            for (size_t i = 0; i < plan.coreTerms.size(); ++i) {
+                if (i != drop) subset.push_back(plan.coreTerms[i]);
+            }
+            add(plan.relaxedSources, RetrievalSource::RelaxedTerms, 0.5, 3,
+                buildTermGroupQuery(subset, language, spellingAlternatives,
+                                    options.includeSynonyms, spelling,
+                                    options.includePartialWords, plan.quotedTerms,
+                                    plan.excludedTerms));
         }
     }
     return plan;
+}
+
+std::vector<std::string> coreQueryTerms(const std::string& query,
+                                        const std::string& language,
+                                        bool includeSynonyms,
+                                        bool naturalLanguage) {
+    QueryExpansionOptions options;
+    options.includeSynonyms = includeSynonyms;
+    options.naturalLanguage = naturalLanguage;
+    return buildSmartQueryPlan(query, language, {}, options).coreTerms;
 }
 
 std::vector<std::string> fuseRankedResults(
@@ -1574,23 +1667,30 @@ std::vector<std::string> fuseRankedResults(
     double rankConstant,
     const std::unordered_map<std::string, std::int64_t>& canonicalOrders) {
     std::unordered_map<std::string, RankedCandidate> scores;
-    for (const auto& list : rankedLists) {
-        std::unordered_set<std::string> seen;
-        for (size_t index = 0; index < list.resultIds.size(); ++index) {
-            const std::string& id = list.resultIds[index];
-            if (id.empty() || !seen.insert(id).second) continue;
-            RankedCandidate& score = scores[id];
-            score.id = id;
-            const size_t rank = index + 1;
-            score.fusedScore += list.weight / (rankConstant + static_cast<double>(rank));
-            score.originalTermCoverage = std::max(score.originalTermCoverage,
-                                                  list.originalTermCoverage);
-            if (list.source == RetrievalSource::Semantic) {
-                score.semanticRank = std::min(score.semanticRank, rank);
-            } else if (list.source != RetrievalSource::NaveExactTopic &&
-                       list.source != RetrievalSource::NaveExpandedTopic &&
-                       list.source != RetrievalSource::TskCorroboration) {
-                score.bestLexicalRank = std::min(score.bestLexicalRank, rank);
+    // Candidate lists first so boost lists can tell which IDs already exist.
+    for (int pass = 0; pass < 2; ++pass) {
+        for (const auto& list : rankedLists) {
+            if (list.boostOnly != (pass == 1)) continue;
+            std::unordered_set<std::string> seen;
+            for (size_t index = 0; index < list.resultIds.size(); ++index) {
+                const std::string& id = list.resultIds[index];
+                if (id.empty() || !seen.insert(id).second) continue;
+                if (list.boostOnly && scores.find(id) == scores.end()) continue;
+                RankedCandidate& score = scores[id];
+                score.id = id;
+                const size_t rank = index + 1;
+                score.fusedScore += list.weight / (rankConstant + static_cast<double>(rank));
+                if (!list.boostOnly) score.tier = std::min(score.tier, list.tier);
+                score.promoted = score.promoted || list.promote;
+                score.originalTermCoverage = std::max(score.originalTermCoverage,
+                                                      list.originalTermCoverage);
+                if (list.source == RetrievalSource::Semantic) {
+                    score.semanticRank = std::min(score.semanticRank, rank);
+                } else if (list.source != RetrievalSource::NaveExactTopic &&
+                           list.source != RetrievalSource::NaveExpandedTopic &&
+                           list.source != RetrievalSource::TskCorroboration) {
+                    score.bestLexicalRank = std::min(score.bestLexicalRank, rank);
+                }
             }
         }
     }
@@ -1603,6 +1703,8 @@ std::vector<std::string> fuseRankedResults(
         ordered.push_back(std::move(score));
     }
     std::sort(ordered.begin(), ordered.end(), [](const auto& lhs, const auto& rhs) {
+        if (lhs.tier != rhs.tier) return lhs.tier < rhs.tier;
+        if (lhs.promoted != rhs.promoted) return lhs.promoted;
         if (lhs.fusedScore != rhs.fusedScore) {
             return lhs.fusedScore > rhs.fusedScore;
         }

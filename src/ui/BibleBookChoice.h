@@ -36,6 +36,7 @@ private:
     Fl_Hold_Browser* oldTestamentBrowser_ = nullptr;
     Fl_Hold_Browser* newTestamentBrowser_ = nullptr;
     int browserLineSpacing_ = 0;
+    int activeColumn_ = 0;
 
     void destroyPopup();
     void ensurePopupCreated();
@@ -45,7 +46,9 @@ private:
     bool showPopup(int preferredColumn = -1);
     void hidePopup();
     bool popupVisible() const;
-    void focusColumn(int columnIndex, int preferredLine = 0);
+    void focusColumn(int columnIndex, int preferredLine = 0, bool reveal = true);
+    void noteColumnPressed(int columnIndex);
+    bool handlePopupKey(int key);
     bool popupContainsRootPoint(int rootX, int rootY) const;
     int currentPopupColumn() const;
     void selectBrowserLine(Fl_Hold_Browser* browser, int line);

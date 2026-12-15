@@ -130,7 +130,8 @@ bool ensureTopicSchema(sqlite3* db) {
 
 std::vector<std::pair<sqlite3_int64, bool>> matchingTopics(
     sqlite3* db,
-    const std::string& query) {
+    const std::string& query,
+    bool includeDescriptionMatches) {
     std::vector<std::pair<sqlite3_int64, bool>> topics;
     const std::string normalized = normalizeTopic(query);
     sqlite3_stmt* exact = nullptr;
@@ -143,7 +144,7 @@ std::vector<std::pair<sqlite3_int64, bool>> matchingTopics(
         }
     }
     if (exact) sqlite3_finalize(exact);
-    if (!topics.empty()) return topics;
+    if (!topics.empty() || !includeDescriptionMatches) return topics;
 
     const std::string fts = topicFtsQuery(query);
     if (fts.empty()) return topics;
@@ -361,7 +362,8 @@ bool TopicSearchProvider::rebuild(
 
 std::vector<TopicHit> TopicSearchProvider::search(
     const std::string& query,
-    size_t maxResults) const {
+    size_t maxResults,
+    bool includeDescriptionMatches) const {
     std::lock_guard<std::mutex> lock(mutex_);
     sqlite3* db = nullptr;
     if (sqlite3_open_v2(dbPath_.c_str(), &db, SQLITE_OPEN_READONLY, nullptr) != SQLITE_OK || !db) {
@@ -370,7 +372,7 @@ std::vector<TopicHit> TopicSearchProvider::search(
     }
     std::vector<TopicHit> hits;
     std::unordered_set<std::string> seenReferences;
-    for (auto [topicId, exact] : matchingTopics(db, query)) {
+    for (auto [topicId, exact] : matchingTopics(db, query, includeDescriptionMatches)) {
         bool redirected = false;
         topicId = resolveRedirect(db, topicId, redirected);
         std::string title;

@@ -1386,6 +1386,7 @@ MainWindow::MainWindow(VerdadApp* app, int W, int H, const char* title)
                                        newTabButtonW, 21, "+");
     newStudyTabButton_->callback(onViewNewStudyTab, this);
     newStudyTabButton_->tooltip("Duplicate current study tab");
+    newStudyTabButton_->clear_visible_focus();
 
     studyTabsWidget_ = new StyledTabs(
         studyX + newTabButtonW + (tabButtonPad * 2),
@@ -1394,8 +1395,11 @@ MainWindow::MainWindow(VerdadApp* app, int W, int H, const char* title)
         tabsHeaderH);
     //studyTabsWidget_->box(FL_FLAT_BOX);
     studyTabsWidget_->selection_color(studyTabsWidget_->color());
+    // Picking a study tab, even the current one, sends keys to its Bible text.
+    studyTabsWidget_->clear_visible_focus();
     studyTabsWidget_->setSelectionCallback([this](Fl_Widget* /*w*/) {
         syncStudyTabSelection();
+        focusBiblePane();
     });
     studyTabsWidget_->setCloseCallback([this](Fl_Widget* w) {
         closeStudyTab(w);
@@ -1679,6 +1683,7 @@ void MainWindow::activateStudyTab(int index) {
         syncBibleHistoryUi();
         updateActiveStudyTabLabel();
         updateStatusBar();
+        focusBiblePane();
         return;
     }
 
@@ -1720,6 +1725,11 @@ void MainWindow::activateStudyTab(int index) {
     perf::logf("activateStudyTab from=%d to=%d layoutStudyTabHeader: %.3f ms",
                from, index, step.elapsedMs());
     updateStatusBar();
+    focusBiblePane();
+}
+
+void MainWindow::focusBiblePane() {
+    if (biblePane_) biblePane_->focusText();
 }
 
 void MainWindow::ensureDefaultStudyTab() {
@@ -2274,6 +2284,7 @@ void MainWindow::navigateTo(const std::string& reference) {
         if (!module.empty() && !ref.empty()) {
             showTransientStatus("Opened " + buildModuleRefLabel(app_, module, ref), 2.2);
         }
+        focusBiblePane();
     }
 }
 
@@ -2302,6 +2313,7 @@ void MainWindow::navigateTo(const std::string& module, const std::string& refere
         if (!mod.empty() && !ref.empty()) {
             showTransientStatus("Opened " + buildModuleRefLabel(app_, mod, ref), 2.2);
         }
+        focusBiblePane();
     }
 }
 
@@ -3332,6 +3344,9 @@ void MainWindow::restoreDeferredDocumentSession() {
 
     pendingDocumentRestorePath_.clear();
     pendingDocumentsTabActive_ = false;
+
+    // Restoring a studypad focuses its editor; startup still begins in the Bible.
+    focusBiblePane();
 }
 
 void MainWindow::onStudyTabChange(Fl_Widget* /*w*/, void* data) {

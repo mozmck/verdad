@@ -823,6 +823,7 @@ bool VerdadApp::initialize(int argc, char* argv[]) {
 int VerdadApp::run() {
     if (mainWindow_) {
         mainWindow_->show();
+        mainWindow_->focusBiblePane();
     }
 
     Fl::add_timeout(0.05, [](void* data) {

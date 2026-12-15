@@ -74,13 +74,11 @@ public:
                 return 1;
             }
 
-            if (event == FL_KEYBOARD || event == FL_SHORTCUT) {
-                const int key = Fl::event_key();
-                if (key == FL_Escape || key == FL_Tab) {
-                    owner_->hidePopup();
-                    owner_->takeOwnedFocus();
-                    return 1;
-                }
+            // The popup's grab keeps focus off the column browsers, so every
+            // key reaches this window first and is handled here.
+            if ((event == FL_KEYBOARD || event == FL_SHORTCUT) &&
+                owner_->handlePopupKey(Fl::event_key())) {
+                return 1;
             }
         }
 
@@ -122,28 +120,9 @@ public:
     }
 
     int handle(int event) override {
-        if (owner_ && (event == FL_KEYBOARD || event == FL_SHORTCUT)) {
-            switch (Fl::event_key()) {
-            case FL_Left:
-                owner_->moveFocus(-1);
-                return 1;
-            case FL_Right:
-                owner_->moveFocus(1);
-                return 1;
-            case FL_Enter:
-            case FL_KP_Enter:
-                owner_->selectBrowserLine(this, value());
-                return 1;
-            case FL_Escape:
-            case FL_Tab:
-                owner_->hidePopup();
-                owner_->takeOwnedFocus();
-                return 1;
-            default:
-                break;
-            }
+        if (event == FL_PUSH && owner_) {
+            owner_->noteColumnPressed(columnIndex_);
         }
-
         return Fl_Hold_Browser::handle(event);
     }
 
@@ -168,8 +147,11 @@ int WrappingChoice::handle(int event) {
         return Fl_Choice::handle(event);
     }
 
+    // Only open from the keyboard when this choice has focus; unhandled keys
+    // elsewhere in the window also arrive here as FL_SHORTCUT.
     const bool keyboardOpen =
         (event == FL_KEYBOARD || event == FL_SHORTCUT) &&
+        Fl::focus() == this &&
         (Fl::event_key() == ' ' || Fl::event_key() == FL_Down || Fl::event_key() == FL_Up) &&
         !(Fl::event_state() & (FL_SHIFT | FL_CTRL | FL_ALT | FL_META));
 
@@ -464,7 +446,9 @@ bool WrappingChoice::showPopup() {
     // Grab before show so FLTK maps the popup like a menu, not a normal window.
     Fl::grab(popupWindow_);
     popupWindow_->show();
-    focusColumn(currentPopupColumn());
+    // buildPopup() already scrolled each column to its selection; scrolling
+    // again before the first draw would use stale scrollbar layout.
+    focusColumn(currentPopupColumn(), 0, false);
     popupWindow_->redraw();
     redraw();
     return true;
@@ -537,7 +521,7 @@ int WrappingChoice::selectedLineForColumn(int columnIndex) const {
     return entries.empty() ? 0 : 1;
 }
 
-void WrappingChoice::focusColumn(int columnIndex, int preferredLine) {
+void WrappingChoice::focusColumn(int columnIndex, int preferredLine, bool reveal) {
     if (!popupVisible() || popupBrowsers_.empty()) return;
 
     columnIndex = std::clamp(columnIndex, 0, static_cast<int>(popupBrowsers_.size()) - 1);
@@ -559,33 +543,51 @@ void WrappingChoice::focusColumn(int columnIndex, int preferredLine) {
         }
     }
 
+    activeColumn_ = columnIndex;
     target->value(line);
-    choice_popup::positionBrowserForOpen(target, line);
-    target->take_focus();
+    if (reveal) choice_popup::revealBrowserLine(target, line);
 }
 
-void WrappingChoice::moveFocus(int deltaColumns) {
-    if (!popupVisible() || popupBrowsers_.empty() || deltaColumns == 0) return;
+void WrappingChoice::noteColumnPressed(int columnIndex) {
+    if (columnIndex < 0 || columnIndex >= static_cast<int>(popupBrowsers_.size())) return;
 
-    int currentColumn = currentPopupColumn();
-    Fl_Widget* focus = Fl::focus();
+    activeColumn_ = columnIndex;
     for (size_t i = 0; i < popupBrowsers_.size(); ++i) {
-        if (popupBrowsers_[i] == focus) {
-            currentColumn = static_cast<int>(i);
-            break;
+        if (static_cast<int>(i) != columnIndex && popupBrowsers_[i]) {
+            popupBrowsers_[i]->deselect();
         }
     }
+}
 
-    const int currentLine =
-        (currentColumn >= 0 &&
-         currentColumn < static_cast<int>(popupBrowsers_.size()) &&
-         popupBrowsers_[static_cast<size_t>(currentColumn)])
-            ? popupBrowsers_[static_cast<size_t>(currentColumn)]->value()
-            : 0;
-    const int targetColumn = std::clamp(currentColumn + deltaColumns,
-                                        0,
-                                        static_cast<int>(popupBrowsers_.size()) - 1);
-    focusColumn(targetColumn, currentLine);
+bool WrappingChoice::handlePopupKey(int key) {
+    if (!popupVisible() || popupBrowsers_.empty()) return false;
+
+    const bool columnValid =
+        activeColumn_ >= 0 && activeColumn_ < static_cast<int>(popupBrowsers_.size());
+    Fl_Hold_Browser* active =
+        columnValid ? popupBrowsers_[static_cast<size_t>(activeColumn_)] : nullptr;
+
+    switch (key) {
+    case FL_Enter:
+    case FL_KP_Enter:
+        if (active) selectBrowserLine(active, active->value());
+        return true;
+    case FL_Escape:
+    case FL_Tab:
+        hidePopup();
+        takeOwnedFocus();
+        return true;
+    default:
+        break;
+    }
+
+    int column = activeColumn_;
+    int line = active ? active->value() : 0;
+    if (!choice_popup::stepPopupCursor(popupBrowsers_, key, column, line)) {
+        return false;
+    }
+    if (column >= 0) focusColumn(column, line);
+    return true;
 }
 
 void WrappingChoice::selectBrowserLine(Fl_Hold_Browser* browser, int line) {

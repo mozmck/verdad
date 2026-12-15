@@ -37,11 +37,16 @@ public:
     BiblePane(VerdadApp* app, int X, int Y, int W, int H);
     ~BiblePane() override;
 
-    /// Navigate to a chapter in the current module
-    void navigateTo(const std::string& book, int chapter, int verse = 1);
+    /// Navigate to a chapter in the current module.
+    /// Returns false when the book is not in the module.
+    bool navigateTo(const std::string& book, int chapter, int verse = 1);
 
-    /// Navigate using a full reference string (e.g. "Genesis 1:5")
-    void navigateToReference(const std::string& reference);
+    /// Navigate using a full reference string (e.g. "Genesis 1:5").
+    /// Returns false when the reference cannot be parsed or found.
+    bool navigateToReference(const std::string& reference);
+
+    /// Give keyboard focus to the Bible text so verse/chapter keys work.
+    void focusText();
 
     /// Set the active Bible module
     void setModule(const std::string& moduleName);
@@ -270,6 +275,7 @@ private:
     static void onNext(Fl_Widget* w, void* data);
     static void onHistoryBack(Fl_Widget* w, void* data);
     static void onHistoryChoice(Fl_Widget* w, void* data);
+    static void onHistoryInput(Fl_Widget* w, void* data);
     static void onHistoryForward(Fl_Widget* w, void* data);
     static void onBookChange(Fl_Widget* w, void* data);
     static void onChapterChange(Fl_Widget* w, void* data);
