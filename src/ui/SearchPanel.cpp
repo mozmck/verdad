@@ -1418,8 +1418,9 @@ void SearchPanel::search(const std::string& query,
         highlightMode_ = HighlightMode::Terms;
         std::string smartLang = detectSmartSearchLanguage(
             moduleName, resourceTypes, searchableModules_);
-        highlightTerms_ = smart_search::queryTerms(trimmedQuery, smartLang,
-                                                   smartOptions.includeSynonyms);
+        highlightTerms_ = smart_search::coreQueryTerms(trimmedQuery, smartLang,
+                                                       smartOptions.includeSynonyms,
+                                                       smartOptions.fuzzyExpansion);
         std::vector<std::string> expandedTerms;
         std::unordered_set<std::string> seen;
         for (const auto& term : highlightTerms_) {

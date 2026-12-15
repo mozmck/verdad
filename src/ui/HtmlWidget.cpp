@@ -764,6 +764,10 @@ HtmlWidget::HtmlWidget(int X, int Y, int W, int H, const char* label)
     hScrollbar_->callback(hScrollbarCallback, this);
     hScrollbar_->hide();
 
+    // Dragging a scrollbar should leave keyboard focus with the text.
+    scrollbar_->clear_visible_focus();
+    hScrollbar_->clear_visible_focus();
+
     // Default CSS — built-in defaults + minimal overrides
     masterCSS_ = std::string(litehtml::master_css) + "\n"
         "body { font-family: serif; font-size: 14px; }\n"

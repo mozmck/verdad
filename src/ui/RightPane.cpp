@@ -6,6 +6,7 @@
 #include "ui/ReadingPlanEditorDialog.h"
 #include "ui/BiblePane.h"
 #include "ui/FilterableChoiceWidget.h"
+#include "ui/FocusUtils.h"
 #include "ui/HtmlEditorWidget.h"
 #include "ui/HtmlWidget.h"
 #include "ui/LeftPane.h"
@@ -1942,6 +1943,19 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     tabs_->end();
     tabs_->value(commentaryGroup_);
     tabs_->callback(onTopTabChange, this);
+    // Editors keep focus on their own tabs; other tabs leave focus where it
+    // was, or return it to the Bible text when that is now hidden.
+    resizeTabs->setTabClickFocusHandler([this](Fl_Widget* previousFocus) {
+        const TopTab tab = visibleTopTab();
+        if (tab == TopTab::Documents && documentsEditor_) {
+            documentsEditor_->focusEditor();
+        } else if (tab == TopTab::Commentary && commentaryEditing_ && commentaryEditor_) {
+            commentaryEditor_->focusEditor();
+        } else if (!(previousFocus && previousFocus != tabs_ &&
+                     previousFocus->visible_r() && previousFocus->take_focus())) {
+            if (app_ && app_->mainWindow()) app_->mainWindow()->focusBiblePane();
+        }
+    });
 
     auto* resizeDictionaryPane = new ResizeAwareGroup(tileX,
                                                       tileY + tabsInitH,
@@ -2045,6 +2059,10 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     refreshDocumentChoices();
     updateCommentaryEditorChrome();
     updateDocumentChrome();
+
+    // Toolbar buttons, drop-downs, and tabs leave focus in the Bible text or
+    // the editor being used.
+    ui_focus::clearChromeFocus(this);
 }
 
 RightPane::~RightPane() = default;
@@ -5744,6 +5762,7 @@ void RightPane::onHtmlLink(const std::string& url, HtmlSource source) {
                     biblePane->currentBook() == ref.book &&
                     biblePane->currentChapter() == ref.chapter) {
                     biblePane->selectVerse(verse);
+                    app_->mainWindow()->focusBiblePane();
                 } else {
                     std::ostringstream target;
                     target << ref.book << " " << ref.chapter << ":" << verse;

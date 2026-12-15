@@ -414,6 +414,7 @@ smart_search::QueryExpansionOptions toQueryExpansionOptions(
     queryOptions.includeSpelling = options.spellingCorrection;
     queryOptions.includeSynonyms = options.includeSynonyms;
     queryOptions.includePartialWords = options.partialWordMatching;
+    queryOptions.naturalLanguage = options.fuzzyExpansion;
     return queryOptions;
 }
 
@@ -2943,8 +2944,9 @@ std::vector<SearchResult> SearchIndexer::buildResultSnippets(
     std::vector<std::string> smartQueryTerms;
     std::unordered_map<std::string, std::vector<std::string>> spellingAlternatives;
     if (kind == SnippetKind::Smart) {
-        smartQueryTerms = smart_search::queryTerms(query, language,
-                                                   smartOptions.includeSynonyms);
+        smartQueryTerms = smart_search::coreQueryTerms(query, language,
+                                                       smartOptions.includeSynonyms,
+                                                       smartOptions.fuzzyExpansion);
         spellingAlternatives = buildSmartSpellingAlternatives(
             SearchRequest{}, query, language, smartOptions);
     }
@@ -3629,8 +3631,15 @@ SearchIndexer::buildSmartSpellingAlternatives(
         const bool exactTermExists = exactIt != candidates.end();
         // A rare valid word is still valid. Never "correct" railer to ruler.
         if (exactTermExists) continue;
-        const bool allowPartialCandidateProbe =
-            options.partialWordMatching || options.fuzzyExpansion;
+        // Likewise a modern word the synonym table maps to KJV vocabulary
+        // (worry -> careful) is not a typo of a nearby word (sorry).
+        if (options.includeSynonyms &&
+            smart_search::expandSynonyms(normalized, language).size() > 1) {
+            continue;
+        }
+        // Prefix-range vocabulary probes are the Smart level's "additional
+        // vocabulary candidates"; lower levels use edit and phonetic probes.
+        const bool allowPartialCandidateProbe = options.fuzzyExpansion;
 
         for (const auto& probe : spellingProbeTerms(
                  normalized, true)) {
@@ -3777,7 +3786,23 @@ std::vector<SearchResult> SearchIndexer::searchSmart(
     if (queryPlan.lexicalSources.empty()) return results;
 
     const int requestedLimit = (maxResults > 0) ? maxResults : request.maxResults;
-    constexpr int kCandidateLimitPerSource = 250;
+    // Strict lexical sources keep every match, like Exact.  Only the concept
+    // sources (Nave topics, semantic model) and relaxed fallbacks are capped,
+    // and only the Smart level uses them at all.
+    const bool smartLevel = options.fuzzyExpansion;
+    constexpr int kConceptCandidateLimit = 250;
+    // Below this many strict matches, Smart may add a few topic and semantic
+    // verses that do not contain every query concept.
+    constexpr size_t kSparseStrictResults = 30;
+    // Relaxed "all but one word" queries run only when nothing matched.
+    constexpr int kMaxRelaxedPerSource = 15;
+    // Ranking-only strict sources; ranks past this add almost nothing to RRF.
+    constexpr int kRankingSourceLimit = 2000;
+    constexpr size_t kMaxTopicAdditions = 120;
+    constexpr size_t kMaxSemanticAdditions = 12;
+    // Cosine window below the best semantic hit; beyond it the small model's
+    // neighbours are mostly noise.
+    constexpr double kSemanticAdditionWindow = 0.012;
     MetadataFilter filter = buildMetadataFilter(request, "e");
 
     auto resultId = [](const SearchResult& result) {
@@ -3786,7 +3811,7 @@ std::vector<SearchResult> SearchIndexer::searchSmart(
 
     std::unordered_map<std::string, SearchResult> candidates;
     std::vector<smart_search::WeightedRankList> rankedLists;
-    rankedLists.reserve(queryPlan.lexicalSources.size());
+    rankedLists.reserve(queryPlan.lexicalSources.size() + 6);
 
     bool bibleOnly = !request.resourceTypes.empty();
     for (const auto& type : request.resourceTypes) {
@@ -3795,117 +3820,186 @@ std::vector<SearchResult> SearchIndexer::searchSmart(
     const std::string bm25Expression = bibleOnly
         ? "bm25(library_index, 0.0, 1.0, 0.0)"
         : "bm25(library_index, 5.0, 1.0, 0.25)";
+    const bool conceptSources = smartLevel && bibleOnly &&
+        !request.moduleName.empty() && queryPlan.excludedTerms.empty();
 
-    {
-        std::lock_guard<std::mutex> lock(dbMutex_);
-
-        for (const auto& source : queryPlan.lexicalSources) {
-            std::string sql =
-                "SELECT e.resource_type, e.module_name, e.key_text, e.title "
-                "FROM library_index "
-                "JOIN library_entries e ON e.entry_id = library_index.rowid "
-                "WHERE library_index MATCH ? ";
-            if (!filter.sql.empty()) {
-                sql += "AND ";
-                sql += filter.sql;
-                sql += " ";
-            }
-            sql += "ORDER BY " + bm25Expression + " LIMIT ?";
-
-            sqlite3_stmt* stmt = nullptr;
-            if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
-                continue;
-            }
-            bindText(stmt, 1, source.ftsQuery);
-            bindMetadataFilterValues(stmt, 2, filter);
-            sqlite3_bind_int(stmt, static_cast<int>(filter.values.size()) + 2,
-                             kCandidateLimitPerSource);
-
-            smart_search::WeightedRankList ranked;
-            ranked.source = source.source;
-            ranked.weight = source.weight;
-            if (source.source == smart_search::RetrievalSource::ExactPhrase ||
-                source.source == smart_search::RetrievalSource::OriginalTerms) {
-                ranked.originalTermCoverage = queryPlan.coreTerms.size();
-            }
-            while (sqlite3_step(stmt) == SQLITE_ROW) {
-                SearchResult result;
-                const char* type = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
-                const char* module = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
-                const char* key = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 2));
-                const char* title = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 3));
-
-                result.resourceType = type ? type : "";
-                result.module = module ? module : request.moduleName;
-                result.key = key ? key : "";
-                result.title = title ? title : result.key;
-                std::string id = resultId(result);
-                candidates.emplace(id, result);
-                ranked.resultIds.push_back(std::move(id));
-            }
-            sqlite3_finalize(stmt);
-            if (!ranked.resultIds.empty()) rankedLists.push_back(std::move(ranked));
-        }
-    }
-
-    if (bibleOnly && !request.moduleName.empty() && topicSearchProvider_ &&
-        queryPlan.excludedTerms.empty()) {
-        std::ostringstream topicQuery;
-        for (const auto& term : queryPlan.coreTerms) {
-            std::string clean = term;
-            if (!clean.empty() && clean.back() == '*') clean.pop_back();
-            if (clean.empty()) continue;
-            if (topicQuery.tellp() > 0) topicQuery << ' ';
-            topicQuery << clean;
-        }
-        const std::vector<TopicHit> topicHits = topicSearchProvider_->search(
-            topicQuery.str(), kCandidateLimitPerSource);
-        smart_search::WeightedRankList exactTopics;
-        exactTopics.source = smart_search::RetrievalSource::NaveExactTopic;
-        exactTopics.weight = 2.25;
-        smart_search::WeightedRankList expandedTopics;
-        expandedTopics.source = smart_search::RetrievalSource::NaveExpandedTopic;
-        expandedTopics.weight = 1.0;
-        for (const auto& hit : topicHits) {
-            if (!matchesBibleReferenceScope(request, hit.reference)) continue;
-            SearchResult result;
-            result.resourceType = "bible";
-            result.module = request.moduleName;
-            result.key = hit.reference;
-            result.title = hit.reference;
-            std::string id = resultId(result);
-            candidates.emplace(id, result);
-            (hit.exactTopic ? exactTopics : expandedTopics).resultIds.push_back(
-                std::move(id));
-        }
-        if (!exactTopics.resultIds.empty()) rankedLists.push_back(std::move(exactTopics));
-        if (!expandedTopics.resultIds.empty()) rankedLists.push_back(std::move(expandedTopics));
-    }
-
-    if (bibleOnly && !request.moduleName.empty() && queryPlan.excludedTerms.empty() &&
-        semanticSearchService_ &&
-        semanticSearchService_->available()) {
-        std::vector<SemanticHit> semanticHits = semanticSearchService_->search(
-            language, request.moduleName, query, kCandidateLimitPerSource);
+    // Caller holds dbMutex_.
+    auto runLexicalSource = [&](const smart_search::SmartQuerySource& source,
+                                int limit) {
         smart_search::WeightedRankList ranked;
-        ranked.source = smart_search::RetrievalSource::Semantic;
-        ranked.weight = 1.75;
-        for (const auto& hit : semanticHits) {
+        ranked.source = source.source;
+        ranked.weight = source.weight;
+        ranked.tier = source.tier;
+        if (source.source == smart_search::RetrievalSource::ExactPhrase ||
+            source.source == smart_search::RetrievalSource::OriginalTerms) {
+            ranked.originalTermCoverage = queryPlan.coreTerms.size();
+        }
+
+        std::string sql =
+            "SELECT e.resource_type, e.module_name, e.key_text, e.title "
+            "FROM library_index "
+            "JOIN library_entries e ON e.entry_id = library_index.rowid "
+            "WHERE library_index MATCH ? ";
+        if (!filter.sql.empty()) {
+            sql += "AND ";
+            sql += filter.sql;
+            sql += " ";
+        }
+        sql += "ORDER BY " + bm25Expression + " LIMIT ?";
+
+        sqlite3_stmt* stmt = nullptr;
+        if (sqlite3_prepare_v2(db_, sql.c_str(), -1, &stmt, nullptr) != SQLITE_OK) {
+            return ranked;
+        }
+        bindText(stmt, 1, source.ftsQuery);
+        bindMetadataFilterValues(stmt, 2, filter);
+        sqlite3_bind_int(stmt, static_cast<int>(filter.values.size()) + 2,
+                         limit > 0 ? limit : -1);
+        while (sqlite3_step(stmt) == SQLITE_ROW) {
             SearchResult result;
-            result.resourceType = "bible";
-            result.module = request.moduleName;
-            result.key = hit.reference;
-            result.title = hit.reference;
+            const char* type = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 0));
+            const char* module = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 1));
+            const char* key = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 2));
+            const char* title = reinterpret_cast<const char*>(sqlite3_column_text(stmt, 3));
+
+            result.resourceType = type ? type : "";
+            result.module = module ? module : request.moduleName;
+            result.key = key ? key : "";
+            result.title = title ? title : result.key;
             std::string id = resultId(result);
             candidates.emplace(id, result);
             ranked.resultIds.push_back(std::move(id));
         }
-        if (!ranked.resultIds.empty()) rankedLists.push_back(std::move(ranked));
+        sqlite3_finalize(stmt);
+        return ranked;
+    };
+
+    auto addBibleCandidate = [&](const std::string& reference) {
+        SearchResult result;
+        result.resourceType = "bible";
+        result.module = request.moduleName;
+        result.key = reference;
+        result.title = reference;
+        std::string id = resultId(result);
+        candidates.emplace(id, result);
+        return id;
+    };
+
+    std::unordered_set<std::string> strictIds;
+    bool sparse = true;
+    {
+        std::lock_guard<std::mutex> lock(dbMutex_);
+
+        for (const auto& source : queryPlan.lexicalSources) {
+            int limit = requestedLimit;
+            if (!source.complete) {
+                limit = limit > 0 ? std::min(limit, kRankingSourceLimit)
+                                  : kRankingSourceLimit;
+            }
+            auto ranked = runLexicalSource(source, limit);
+            strictIds.insert(ranked.resultIds.begin(), ranked.resultIds.end());
+            if (!ranked.resultIds.empty()) rankedLists.push_back(std::move(ranked));
+        }
+        sparse = strictIds.size() < kSparseStrictResults;
+
+        if (smartLevel && strictIds.empty()) {
+            for (const auto& source : queryPlan.relaxedSources) {
+                auto ranked = runLexicalSource(source, kMaxRelaxedPerSource);
+                if (!ranked.resultIds.empty()) rankedLists.push_back(std::move(ranked));
+            }
+        }
+    }
+
+    if (conceptSources && topicSearchProvider_) {
+        // Only topic titles: the user's phrase, its core terms, or (for a
+        // single concept) a synonym such as worry -> ANXIETY.  Full-text
+        // matches against topic descriptions pull in unrelated topics.
+        std::vector<std::string> lookups{queryPlan.phrase};
+        std::ostringstream core;
+        for (const auto& term : queryPlan.coreTerms) {
+            std::string clean = term;
+            if (!clean.empty() && clean.back() == '*') clean.pop_back();
+            if (clean.empty()) continue;
+            if (core.tellp() > 0) core << ' ';
+            core << clean;
+        }
+        lookups.push_back(core.str());
+        if (options.includeSynonyms && queryPlan.coreTerms.size() == 1 &&
+            queryPlan.coreTerms.front().back() != '*') {
+            for (const auto& synonym :
+                 smart_search::expandSynonyms(queryPlan.coreTerms.front(), language)) {
+                lookups.push_back(synonym);
+            }
+        }
+
+        std::vector<TopicHit> topicHits;
+        bool namedTopic = false;
+        std::unordered_set<std::string> tried;
+        for (size_t i = 0; i < lookups.size(); ++i) {
+            const std::string& lookup = lookups[i];
+            if (lookup.empty() || !tried.insert(lowerCopy(lookup)).second) continue;
+            topicHits = topicSearchProvider_->search(lookup, 0, false);
+            if (!topicHits.empty()) {
+                namedTopic = i < 2;  // phrase or core terms, not a synonym
+                break;
+            }
+        }
+
+        // Nave lists a topic's teaching passages before its narrative
+        // instances, so its order is a useful relevance order.  Every topic
+        // verse boosts a lexical match; it only adds verses of its own when
+        // the strict match set is small.
+        smart_search::WeightedRankList topicList;
+        topicList.source = smart_search::RetrievalSource::NaveExactTopic;
+        topicList.weight = 2.25;
+        topicList.tier = 2;
+        topicList.boostOnly = !sparse;
+        topicList.promote = namedTopic;
+        for (const auto& hit : topicHits) {
+            if (!matchesBibleReferenceScope(request, hit.reference)) continue;
+            if (sparse && topicList.resultIds.size() >= kMaxTopicAdditions) break;
+            topicList.resultIds.push_back(addBibleCandidate(hit.reference));
+        }
+        if (!topicList.resultIds.empty()) rankedLists.push_back(std::move(topicList));
+    }
+
+    if (conceptSources && semanticSearchService_ &&
+        semanticSearchService_->available()) {
+        std::vector<SemanticHit> semanticHits = semanticSearchService_->search(
+            language, request.moduleName, query, kConceptCandidateLimit);
+        semanticHits.erase(
+            std::remove_if(semanticHits.begin(), semanticHits.end(),
+                           [&](const SemanticHit& hit) {
+                               return !matchesBibleReferenceScope(request, hit.reference);
+                           }),
+            semanticHits.end());
+
+        smart_search::WeightedRankList boost;
+        boost.source = smart_search::RetrievalSource::Semantic;
+        boost.weight = 1.75;
+        boost.boostOnly = true;
+        smart_search::WeightedRankList added;
+        added.source = smart_search::RetrievalSource::Semantic;
+        added.weight = 0.0;  // The boost list scores these too.
+        added.tier = 3;
+        const double floor = semanticHits.empty()
+            ? 0.0
+            : semanticHits.front().score - kSemanticAdditionWindow;
+        for (const auto& hit : semanticHits) {
+            std::string id = addBibleCandidate(hit.reference);
+            if (sparse && hit.score >= floor &&
+                added.resultIds.size() < kMaxSemanticAdditions) {
+                added.resultIds.push_back(id);
+            }
+            boost.resultIds.push_back(std::move(id));
+        }
+        if (!added.resultIds.empty()) rankedLists.push_back(std::move(added));
+        if (!boost.resultIds.empty()) rankedLists.push_back(std::move(boost));
     }
 
     // TSK is corroboration only: it may strengthen an already retrieved
     // verse, but it never expands the candidate set.
-    if (bibleOnly && !request.moduleName.empty() && !rankedLists.empty()) {
+    if (smartLevel && bibleOnly && !request.moduleName.empty() && !rankedLists.empty()) {
         CatalogSnapshot tskCatalog;
         std::string tskModule;
         {
@@ -3938,6 +4032,7 @@ std::vector<SearchResult> SearchIndexer::searchSmart(
                 smart_search::WeightedRankList corroborated;
                 corroborated.source = smart_search::RetrievalSource::TskCorroboration;
                 corroborated.weight = 0.25;
+                corroborated.boostOnly = true;
                 std::unordered_set<std::string> seen;
                 for (const auto& seedId : seeds) {
                     auto seed = candidates.find(seedId);
@@ -3968,8 +4063,12 @@ std::vector<SearchResult> SearchIndexer::searchSmart(
         : 0;
     std::unordered_map<std::string, std::int64_t> canonicalOrders;
     if (bibleOnly) {
+        // One reusable parser: constructing a VerseKey per candidate dominates
+        // the cost of broad queries with tens of thousands of matches.
+        sword::VerseKey key;
+        canonicalOrders.reserve(candidates.size());
         for (const auto& [id, result] : candidates) {
-            sword::VerseKey key(result.key.c_str());
+            key.setText(result.key.c_str());
             if (!key.popError()) canonicalOrders[id] = key.getIndex();
         }
     }

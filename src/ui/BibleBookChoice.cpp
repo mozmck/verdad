@@ -1,4 +1,5 @@
 #include "ui/BibleBookChoice.h"
+#include "ui/ChoicePopupUtils.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -79,13 +80,11 @@ public:
                 return 1;
             }
 
-            if (event == FL_KEYBOARD || event == FL_SHORTCUT) {
-                const int key = Fl::event_key();
-                if (key == FL_Escape || key == FL_Tab) {
-                    owner_->hidePopup();
-                    owner_->take_focus();
-                    return 1;
-                }
+            // The popup's grab keeps focus off the column browsers, so every
+            // key reaches this window first and is handled here.
+            if ((event == FL_KEYBOARD || event == FL_SHORTCUT) &&
+                owner_->handlePopupKey(Fl::event_key())) {
+                return 1;
             }
         }
 
@@ -120,27 +119,9 @@ public:
     }
 
     int handle(int event) override {
-        if (owner_ && (event == FL_KEYBOARD || event == FL_SHORTCUT)) {
-            switch (Fl::event_key()) {
-            case FL_Left:
-                owner_->focusColumn(columnIndex_ - 1, value());
-                return 1;
-            case FL_Right:
-                owner_->focusColumn(columnIndex_ + 1, value());
-                return 1;
-            case FL_Enter:
-            case FL_KP_Enter:
-                owner_->selectBrowserLine(this, value());
-                return 1;
-            case FL_Escape:
-                owner_->hidePopup();
-                owner_->take_focus();
-                return 1;
-            default:
-                break;
-            }
+        if (event == FL_PUSH && owner_) {
+            owner_->noteColumnPressed(columnIndex_);
         }
-
         return Fl_Hold_Browser::handle(event);
     }
 
@@ -158,8 +139,11 @@ BibleBookChoice::~BibleBookChoice() {
 }
 
 int BibleBookChoice::handle(int event) {
+    // Only open from the keyboard when this choice has focus; unhandled keys
+    // elsewhere in the window also arrive here as FL_SHORTCUT.
     const bool keyboardOpen =
         (event == FL_KEYBOARD || event == FL_SHORTCUT) &&
+        Fl::focus() == this &&
         (Fl::event_key() == ' ' || Fl::event_key() == FL_Down || Fl::event_key() == FL_Up) &&
         !(Fl::event_state() & (FL_SHIFT | FL_CTRL | FL_ALT | FL_META));
 
@@ -394,12 +378,18 @@ bool BibleBookChoice::showPopup(int preferredColumn) {
     ensurePopupCreated();
     refreshPopupContents();
     updatePopupGeometry();
+    // Center each column's current book now that the columns have their final size.
+    for (Fl_Hold_Browser* browser : {oldTestamentBrowser_, newTestamentBrowser_}) {
+        browser->middleline(std::max(1, browser->value()));
+    }
 
     openPopupOwner() = this;
     // Grab before show so FLTK maps the popup like a menu, not a normal window.
     Fl::grab(popupWindow_);
     popupWindow_->show();
-    focusColumn(preferredColumn >= 0 ? preferredColumn : currentPopupColumn());
+    // The columns were just positioned; scrolling again before the first
+    // draw would use stale scrollbar layout.
+    focusColumn(preferredColumn >= 0 ? preferredColumn : currentPopupColumn(), 0, false);
     popupWindow_->redraw();
     redraw();
     return true;
@@ -422,7 +412,7 @@ bool BibleBookChoice::popupVisible() const {
     return popupWindow_ && popupWindow_->shown() && openPopupOwner() == this;
 }
 
-void BibleBookChoice::focusColumn(int columnIndex, int preferredLine) {
+void BibleBookChoice::focusColumn(int columnIndex, int preferredLine, bool reveal) {
     if (!popupVisible() || !oldTestamentBrowser_ || !newTestamentBrowser_) return;
 
     Fl_Hold_Browser* target = (columnIndex > 0) ? newTestamentBrowser_ : oldTestamentBrowser_;
@@ -444,14 +434,47 @@ void BibleBookChoice::focusColumn(int columnIndex, int preferredLine) {
     }
     line = std::clamp(line, 1, target->size());
 
+    activeColumn_ = (target == newTestamentBrowser_) ? 1 : 0;
     target->value(line);
-    target->middleline(line);
-    target->take_focus();
+    if (reveal) choice_popup::revealBrowserLine(target, line);
 
     Fl_Hold_Browser* other = (target == oldTestamentBrowser_)
         ? newTestamentBrowser_
         : oldTestamentBrowser_;
     if (other) other->deselect();
+}
+
+void BibleBookChoice::noteColumnPressed(int columnIndex) {
+    activeColumn_ = columnIndex > 0 ? 1 : 0;
+    Fl_Hold_Browser* other = activeColumn_ ? oldTestamentBrowser_ : newTestamentBrowser_;
+    if (other) other->deselect();
+}
+
+bool BibleBookChoice::handlePopupKey(int key) {
+    if (!popupVisible() || !oldTestamentBrowser_ || !newTestamentBrowser_) return false;
+
+    const std::vector<Fl_Hold_Browser*> columns = {oldTestamentBrowser_, newTestamentBrowser_};
+    Fl_Hold_Browser* active = columns[activeColumn_ > 0 ? 1 : 0];
+
+    switch (key) {
+    case FL_Enter:
+    case FL_KP_Enter:
+        selectBrowserLine(active, active->value());
+        return true;
+    case FL_Escape:
+    case FL_Tab:
+        hidePopup();
+        take_focus();
+        return true;
+    default:
+        break;
+    }
+
+    int column = activeColumn_;
+    int line = active->value();
+    if (!choice_popup::stepPopupCursor(columns, key, column, line)) return false;
+    if (column >= 0) focusColumn(column, line);
+    return true;
 }
 
 bool BibleBookChoice::popupContainsRootPoint(int rootX, int rootY) const {
