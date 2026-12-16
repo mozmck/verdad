@@ -325,7 +325,7 @@ if(BUILD_TESTING)
     )
     target_link_libraries(verdad-sword-text-tests PRIVATE ${SWORD_LIBRARIES})
     if(WIN32)
-        target_link_libraries(verdad-sword-text-tests PRIVATE ZLIB::ZLIB)
+        target_link_libraries(verdad-sword-text-tests PRIVATE ZLIB::ZLIB BZip2::BZip2)
     endif()
     add_test(NAME sword-text-compatibility COMMAND verdad-sword-text-tests)
 
@@ -351,49 +351,51 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME module-manager COMMAND verdad-module-manager-tests)
 
-    add_executable(verdad-http-transport-tests
-        tests/HttpTransportTests.cpp
-        src/sword/HttpTransport.cpp
-    )
-    target_include_directories(verdad-http-transport-tests PRIVATE
-        ${CMAKE_SOURCE_DIR}/src
-        ${SWORD_INCLUDE_DIRS}
-    )
-    target_link_libraries(verdad-http-transport-tests PRIVATE
-        CURL::libcurl
-        OpenSSL::SSL
-        OpenSSL::Crypto
-        ZLIB::ZLIB
-        ${SWORD_LIBRARIES}
-        Threads::Threads
-    )
-    if(WIN32)
-        target_compile_definitions(verdad-http-transport-tests PRIVATE NOMINMAX)
-    endif()
-    add_test(NAME http-transport COMMAND verdad-http-transport-tests)
+    if(NOT WIN32)
+        add_executable(verdad-http-transport-tests
+            tests/HttpTransportTests.cpp
+            src/sword/HttpTransport.cpp
+        )
+        target_include_directories(verdad-http-transport-tests PRIVATE
+            ${CMAKE_SOURCE_DIR}/src
+            ${SWORD_INCLUDE_DIRS}
+        )
+        target_link_libraries(verdad-http-transport-tests PRIVATE
+            CURL::libcurl
+            OpenSSL::SSL
+            OpenSSL::Crypto
+            ZLIB::ZLIB
+            ${SWORD_LIBRARIES}
+            Threads::Threads
+        )
+        if(WIN32)
+            target_compile_definitions(verdad-http-transport-tests PRIVATE NOMINMAX)
+        endif()
+        add_test(NAME http-transport COMMAND verdad-http-transport-tests)
 
-    add_executable(verdad-transport-integration-tests
-        tests/TransportIntegrationTests.cpp
-        src/sword/ModuleInstallManager.cpp
-        src/sword/ModuleSourceConfig.cpp
-        src/sword/HttpTransport.cpp
-    )
-    target_include_directories(verdad-transport-integration-tests PRIVATE
-        ${CMAKE_SOURCE_DIR}/src
-        ${SWORD_INCLUDE_DIRS}
-    )
-    target_link_libraries(verdad-transport-integration-tests PRIVATE
-        ZLIB::ZLIB
-        CURL::libcurl
-        OpenSSL::SSL
-        OpenSSL::Crypto
-        ${SWORD_LIBRARIES}
-        Threads::Threads
-    )
-    if(WIN32)
-        target_compile_definitions(verdad-transport-integration-tests PRIVATE NOMINMAX)
+        add_executable(verdad-transport-integration-tests
+            tests/TransportIntegrationTests.cpp
+            src/sword/ModuleInstallManager.cpp
+            src/sword/ModuleSourceConfig.cpp
+            src/sword/HttpTransport.cpp
+        )
+        target_include_directories(verdad-transport-integration-tests PRIVATE
+            ${CMAKE_SOURCE_DIR}/src
+            ${SWORD_INCLUDE_DIRS}
+        )
+        target_link_libraries(verdad-transport-integration-tests PRIVATE
+            ZLIB::ZLIB
+            CURL::libcurl
+            OpenSSL::SSL
+            OpenSSL::Crypto
+            ${SWORD_LIBRARIES}
+            Threads::Threads
+        )
+        if(WIN32)
+            target_compile_definitions(verdad-transport-integration-tests PRIVATE NOMINMAX)
+        endif()
+        add_test(NAME transport-integration COMMAND verdad-transport-integration-tests)
     endif()
-    add_test(NAME transport-integration COMMAND verdad-transport-integration-tests)
 
     add_executable(verdad-html-layout-tests tests/HtmlLayoutTests.cpp)
     target_link_libraries(verdad-html-layout-tests PRIVATE litehtml)

@@ -72,7 +72,7 @@ jobs:
           sudo apt-get update
           mkdir -p "${APT_CACHE_DIR}"
           sudo apt-get -o dir::cache::archives="${APT_CACHE_DIR}" install -y \
-            libsword-dev libsqlite3-dev \
+            libsword-dev libsqlite3-dev libcurl4-openssl-dev \
             libx11-dev libxft-dev libxrender-dev libfontconfig1-dev \
             libxinerama-dev libxcursor-dev libxfixes-dev \
             libpng-dev libjpeg-dev zlib1g-dev \
@@ -368,6 +368,14 @@ jobs:
         uses: actions/checkout@v6
         with:
           submodules: recursive
+
+      - name: Patch FLTK math.h for MSVC copysign intrinsic
+        shell: bash
+        run: |
+          sed -i '/^inline double copysign/{
+            i\#if !defined(_MSC_VER)
+            a\#endif
+          }' libs/fltk/FL/math.h
 
       - name: Cache vcpkg artifacts
         uses: actions/cache@v5
