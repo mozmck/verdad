@@ -1,5 +1,6 @@
 #include "sword/ModuleInstallManager.h"
 
+#include "sword/HttpTransport.h"
 #include "sword/ModuleSourceConfig.h"
 
 #include <filemgr.h>
@@ -217,6 +218,9 @@ int VerdadInstallMgr::remoteCopy(sword::InstallSource* is,
                                  bool dirTransfer,
                                  const char* suffix) {
     resetLastTransferState();
+    lastFailureKind_ = FailureKind::None;
+    lastHttpStatus_ = 0;
+    lastFailureDetail_.clear();
     if (is) {
         lastTransferSourceCaption_ = safeText(is->caption.c_str());
         lastTransferSourceHost_ = safeText(is->source.c_str());
@@ -224,6 +228,7 @@ int VerdadInstallMgr::remoteCopy(sword::InstallSource* is,
     }
     lastTransferPath_ = safeText(src);
     lastTransferWasDirectory_ = dirTransfer;
+    setUnverifiedPeerAllowed(false);
     lastTransferResult_ =
         sword::InstallMgr::remoteCopy(is, src, dest, dirTransfer, suffix);
     return lastTransferResult_;
@@ -331,7 +336,14 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
             recordTransferAttempt(is, "mods.d.tar.gz", false, archiveRc);
             const TransferSnapshot archiveState = captureLastTransfer();
 
-            if (archiveRc == -1) {
+            const std::string sourceType = safeText(is->type.c_str());
+            const bool archiveDefinitelyMissing =
+                lastFailureKind_ == FailureKind::NotFound ||
+                lastFailureKind_ == FailureKind::None ||
+                lastFailureKind_ == FailureKind::Other ||
+                (sourceType != "HTTP" && sourceType != "HTTPS");
+
+            if (archiveRc == -1 && archiveDefinitelyMissing) {
                 ec.clear();
                 fs::remove(stagingPath, ec);
                 ec.clear();
@@ -616,11 +628,10 @@ sword::RemoteTransport* VerdadInstallMgr::createFTPTransport(
 sword::RemoteTransport* VerdadInstallMgr::createHTTPTransport(
     const char* host,
     sword::StatusReporter* statusReporter) {
-    sword::RemoteTransport* transport =
-        sword::InstallMgr::createHTTPTransport(host, statusReporter);
-    if (transport) {
-        transport->setTimeoutMillis(getTimeoutMillis());
-    }
+    auto* transport = new VerdadHTTPTransport(
+        host, statusReporter,
+        &lastFailureKind_, &lastHttpStatus_, &lastFailureDetail_);
+    transport->setTimeoutMillis(getTimeoutMillis());
     return transport;
 }
 
@@ -638,6 +649,16 @@ int VerdadInstallMgr::downloadSourceFile(const char* type,
                       false);
 }
 
+void VerdadInstallMgr::enforceSecureInstallConfig() {
+    setUnverifiedPeerAllowed(false);
+    if (installConf) {
+        auto& section = installConf->getSection("General");
+        section.insert(std::make_pair(
+            sword::SWBuf("UnverifiedPeerAllowed"),
+            sword::SWBuf("false")));
+    }
+}
+
 void saveInstallConfPreservingLocalSources(sword::InstallMgr& manager) {
     std::vector<sword::SWBuf> localSources;
     if (manager.installConf) {
@@ -652,6 +673,14 @@ void saveInstallConfPreservingLocalSources(sword::InstallMgr& manager) {
     manager.saveInstallConf();
 
     if (!manager.installConf) return;
+
+    if (!manager.isUnverifiedPeerAllowed()) {
+        auto& general = manager.installConf->getSection("General");
+        general.insert(std::make_pair(
+            sword::SWBuf("UnverifiedPeerAllowed"),
+            sword::SWBuf("false")));
+    }
+
     auto& section = manager.installConf->getSection("Sources");
     const sword::SWBuf key("DIRSource");
     for (const sword::SWBuf& entry : localSources) {
