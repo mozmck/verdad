@@ -21,6 +21,8 @@ struct MasterRepoEntry {
 
 std::vector<MasterRepoEntry> parseMasterRepoList(const std::string& text);
 bool isSafeSourceUid(const std::string& uid);
+bool isSupportedRemoteSourceType(const std::string& type);
+bool isInsecureRemoteSourceType(const std::string& type);
 std::vector<MasterRepoEntry> selectPreferredMasterEntries(
     std::vector<MasterRepoEntry> entries);
 void preferSecureTransport(MasterRepoEntry& entry);

@@ -171,6 +171,15 @@ bool hasConfExtension(const std::string& name) {
            name.compare(name.size() - 5, 5, ".conf") == 0;
 }
 
+std::string normalizeType(const std::string& type) {
+    std::string result = trim(type);
+    std::transform(result.begin(), result.end(), result.begin(),
+                   [](unsigned char c) {
+                       return static_cast<char>(std::toupper(c));
+                   });
+    return result;
+}
+
 bool isFtpProtocol(const std::string& protocol) {
     std::string lowered = trim(protocol);
     std::transform(lowered.begin(), lowered.end(), lowered.begin(),
@@ -187,6 +196,16 @@ bool isSafeSourceUid(const std::string& uid) {
     if (uid.find('/') != std::string::npos) return false;
     if (uid.find('\\') != std::string::npos) return false;
     return true;
+}
+
+bool isSupportedRemoteSourceType(const std::string& type) {
+    const std::string normalized = normalizeType(type);
+    return normalized == "FTP" || normalized == "HTTP" || normalized == "HTTPS";
+}
+
+bool isInsecureRemoteSourceType(const std::string& type) {
+    const std::string normalized = normalizeType(type);
+    return normalized == "HTTP" || normalized == "FTP";
 }
 
 std::vector<MasterRepoEntry> parseMasterRepoList(const std::string& text) {
@@ -242,8 +261,6 @@ std::vector<MasterRepoEntry> parseMasterRepoList(const std::string& text) {
             type = "HTTP";
         } else if (token == "HTTPSSource") {
             type = "HTTPS";
-        } else if (token == "SFTPSource") {
-            type = "SFTP";
         } else if (token == "HTTPSPackagePreference") {
             type = "HTTPS";
             explicitPreference = true;
