@@ -9,7 +9,7 @@ jobs:
   # ===========================================================================
   build-linux:
     runs-on: ubuntu-22.04
-    timeout-minutes: 30
+    timeout-minutes: 10
     env:
       APT_CACHE_DIR: ${{ github.workspace }}/.apt-cache
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -132,7 +132,7 @@ jobs:
   # ===========================================================================
   build-macos-arm64:
     runs-on: macos-14
-    timeout-minutes: 60
+    timeout-minutes: 15
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_COMPILERCHECK: content
@@ -246,7 +246,7 @@ jobs:
   # ===========================================================================
   build-macos-intel:
     runs-on: macos-13
-    timeout-minutes: 60
+    timeout-minutes: 15
     env:
       CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_COMPILERCHECK: content
@@ -360,7 +360,7 @@ jobs:
   # ===========================================================================
   build-windows:
     runs-on: windows-latest
-    timeout-minutes: 60
+    timeout-minutes: 20
     env:
       VCPKG_DEFAULT_TRIPLET: x64-windows-static
     steps:
