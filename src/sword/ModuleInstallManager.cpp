@@ -10,6 +10,8 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <system_error>
 #include <utility>
@@ -23,6 +25,13 @@ namespace fs = std::filesystem;
 
 std::string safeText(const char* text) {
     return text ? std::string(text) : std::string();
+}
+
+std::string readTextFile(const std::string& path) {
+    std::ifstream input(path, std::ios::binary);
+    if (!input) return std::string();
+    return std::string((std::istreambuf_iterator<char>(input)),
+                       std::istreambuf_iterator<char>());
 }
 
 bool hasConfExtension(const std::string& name) {
@@ -389,6 +398,181 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
 
     is->flush();
     return result;
+}
+
+bool VerdadInstallMgr::tryDownloadMasterList(const std::string& type,
+                                             const std::string& host,
+                                             const std::string& directory,
+                                             const std::string& destinationPath,
+                                             std::string& text) {
+    sword::InstallSource attempt(type.c_str());
+    attempt.source = host.c_str();
+    attempt.directory = directory.c_str();
+
+    if (!destinationPath.empty()) {
+        const fs::path destination(destinationPath);
+        std::error_code ec;
+        if (!destination.parent_path().empty()) {
+            ec.clear();
+            fs::create_directories(destination.parent_path(), ec);
+        }
+        ec.clear();
+        fs::remove(destination, ec);
+    }
+
+    const int rc = downloadSourceFile(type.c_str(), host.c_str(),
+                                      directory.c_str(),
+                                      "masterRepoList.conf",
+                                      destinationPath.c_str());
+    if (rc != 0) {
+        recordTransferAttempt(&attempt, "masterRepoList.conf", false, rc);
+        text.clear();
+        return false;
+    }
+
+    const std::string content = readTextFile(destinationPath);
+    if (parseMasterRepoList(content).empty()) {
+        recordTransferAttempt(&attempt, "masterRepoList.conf", false,
+                              kTransferErrorInvalidMetadata);
+        text.clear();
+        return false;
+    }
+
+    recordTransferAttempt(&attempt, "masterRepoList.conf", false, 0);
+    text = content;
+    return true;
+}
+
+int VerdadInstallMgr::refreshRemoteSourceConfiguration() {
+    if (!isUserDisclaimerConfirmed()) return -1;
+
+    const std::string base = privatePath ? safeText(privatePath) : std::string();
+    const std::string destination = base + "/masterRepoList.conf";
+
+    std::string text;
+    if (!tryDownloadMasterList("HTTPS", "crosswire.org",
+                               "/ftpmirror/pub/sword", destination, text)) {
+        if (!tryDownloadMasterList("FTP", "ftp.crosswire.org", "/pub/sword",
+                                   destination, text)) {
+            return lastTransferResult_ != 0 ? lastTransferResult_
+                                            : kTransferErrorInvalidMetadata;
+        }
+    }
+
+    const std::vector<MasterRepoEntry> parsed = parseMasterRepoList(text);
+    std::vector<MasterRepoEntry> selected = selectPreferredMasterEntries(parsed);
+    for (MasterRepoEntry& entry : selected) {
+        preferSecureTransport(entry);
+    }
+
+    std::vector<sword::SWBuf> localSources;
+    if (installConf) {
+        auto& section = installConf->getSection("Sources");
+        const sword::SWBuf localKey("DIRSource");
+        const auto range = section.equal_range(localKey);
+        for (auto it = range.first; it != range.second; ++it) {
+            localSources.push_back(it->second);
+        }
+    }
+
+    struct ExistingSourceKey {
+        std::string caption;
+        std::string uid;
+    };
+    std::vector<ExistingSourceKey> existing;
+    existing.reserve(sources.size());
+    for (const auto& item : sources) {
+        ExistingSourceKey key;
+        key.caption = safeText(item.first.c_str());
+        if (item.second) key.uid = safeText(item.second->uid.c_str());
+        existing.push_back(key);
+    }
+
+    auto eraseSource = [this](sword::InstallSourceMap::iterator it) {
+        if (it == sources.end()) return;
+        sword::InstallSource* pointer = it->second;
+        sources.erase(it);
+        delete pointer;
+    };
+
+    auto findByUid = [&](const std::string& uid)
+        -> sword::InstallSourceMap::iterator {
+        if (uid.empty()) return sources.end();
+        for (const ExistingSourceKey& key : existing) {
+            if (key.uid != uid) continue;
+            auto it = sources.find(sword::SWBuf(key.caption.c_str()));
+            if (it == sources.end()) continue;
+            if (!it->second) return it;
+            if (safeText(it->second->uid.c_str()) == uid) return it;
+        }
+        return sources.end();
+    };
+
+    auto findByCaption = [&](const std::string& caption)
+        -> sword::InstallSourceMap::iterator {
+        if (caption.empty()) return sources.end();
+        for (const ExistingSourceKey& key : existing) {
+            if (key.caption != caption) continue;
+            auto it = sources.find(sword::SWBuf(key.caption.c_str()));
+            if (it != sources.end()) return it;
+        }
+        return sources.end();
+    };
+
+    for (const MasterRepoEntry& entry : selected) {
+        if (entry.remove) {
+            if (entry.uid.empty()) continue;
+            for (auto it = sources.begin(); it != sources.end();) {
+                if (it->second &&
+                    safeText(it->second->uid.c_str()) == entry.uid) {
+                    sword::InstallSource* pointer = it->second;
+                    it = sources.erase(it);
+                    delete pointer;
+                } else {
+                    ++it;
+                }
+            }
+            continue;
+        }
+
+        if (entry.type.empty() || entry.caption.empty() ||
+            entry.source.empty()) {
+            continue;
+        }
+
+        auto matched = findByUid(entry.uid);
+        if (matched == sources.end()) matched = findByCaption(entry.caption);
+        if (matched != sources.end()) eraseSource(matched);
+
+        auto collision = sources.find(sword::SWBuf(entry.caption.c_str()));
+        if (collision != sources.end()) eraseSource(collision);
+
+        const std::string confEnt =
+            entry.caption + "|" + entry.source + "|" + entry.directory + "|" +
+            entry.username + "|" + entry.pass + "|" + entry.uid;
+        sword::InstallSource* source = new sword::InstallSource(
+            entry.type.c_str(), confEnt.c_str());
+        source->caption = entry.caption.c_str();
+        source->source = entry.source.c_str();
+        source->directory = entry.directory.c_str();
+        source->u = entry.username.c_str();
+        source->p = entry.pass.c_str();
+        source->uid = entry.uid.c_str();
+        sources[source->caption] = source;
+    }
+
+    if (installConf) {
+        auto& section = installConf->getSection("Sources");
+        const sword::SWBuf localKey("DIRSource");
+        section.erase(localKey);
+        for (const sword::SWBuf& local : localSources) {
+            section.insert(std::make_pair(localKey, local));
+        }
+    }
+
+    saveInstallConfPreservingLocalSources(*this);
+    readInstallConf();
+    return 0;
 }
 
 sword::RemoteTransport* VerdadInstallMgr::createFTPTransport(

@@ -25,6 +25,7 @@ public:
                    bool dirTransfer = false,
                    const char* suffix = "") override;
     int refreshRemoteSource(sword::InstallSource* is) override;
+    int refreshRemoteSourceConfiguration() override;
 
 protected:
     sword::RemoteTransport* createFTPTransport(
@@ -56,6 +57,11 @@ private:
                                bool dirTransfer,
                                int result);
     void setLastTransferResult(int result);
+    bool tryDownloadMasterList(const std::string& type,
+                               const std::string& host,
+                               const std::string& directory,
+                               const std::string& destinationPath,
+                               std::string& text);
 
     int lastTransferResult_ = 0;
     std::string lastTransferSourceCaption_;

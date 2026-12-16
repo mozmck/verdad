@@ -16,6 +16,7 @@
 #include <iostream>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -899,6 +900,533 @@ void testSaveInstallConfPreservingLocalSources() {
             "remote source line preserved");
 }
 
+struct MasterListAttempt {
+    std::string type;
+    std::string host;
+    std::string directory;
+    std::string remoteFile;
+    std::string destination;
+};
+
+class TestMasterListInstallMgr : public verdad::VerdadInstallMgr {
+public:
+    using verdad::VerdadInstallMgr::VerdadInstallMgr;
+
+    struct Response {
+        int rc = -1;
+        bool write = false;
+        std::string content;
+    };
+
+    int downloadSourceFile(const char* type,
+                           const char* host,
+                           const char* directory,
+                           const char* remoteFile,
+                           const char* destinationPath) override {
+        MasterListAttempt attempt;
+        attempt.type = type ? type : "";
+        attempt.host = host ? host : "";
+        attempt.directory = directory ? directory : "";
+        attempt.remoteFile = remoteFile ? remoteFile : "";
+        attempt.destination = destinationPath ? destinationPath : "";
+        attempts.push_back(attempt);
+
+        const Response& response =
+            (attempt.type == "HTTPS") ? httpsResponse : ftpResponse;
+        if (response.write && destinationPath) {
+            writeFile(destinationPath, response.content);
+        }
+        return response.rc;
+    }
+
+    int remoteCopy(sword::InstallSource* is,
+                   const char* src,
+                   const char* dest,
+                   bool dirTransfer = false,
+                   const char* suffix = "") override {
+        (void)is;
+        (void)src;
+        (void)dest;
+        (void)dirTransfer;
+        (void)suffix;
+        ++remoteCopyCalls;
+        return -1;
+    }
+
+    Response httpsResponse;
+    Response ftpResponse;
+    std::vector<MasterListAttempt> attempts;
+    int remoteCopyCalls = 0;
+};
+
+std::string bufText(const sword::SWBuf& value) {
+    return std::string(value.c_str());
+}
+
+const sword::InstallSource* findSource(const sword::InstallSourceMap& sources,
+                                       const std::string& caption) {
+    auto it = sources.find(sword::SWBuf(caption.c_str()));
+    if (it == sources.end()) return nullptr;
+    return it->second;
+}
+
+bool allSourcesValid(const sword::InstallSourceMap& sources) {
+    for (const auto& entry : sources) {
+        if (!entry.second) return false;
+        if (bufText(entry.first).empty()) return false;
+        if (bufText(entry.second->caption) != bufText(entry.first)) return false;
+    }
+    return true;
+}
+
+std::vector<std::string> sourceConfCaptions(const std::string& text) {
+    std::vector<std::string> captions;
+    bool inSources = false;
+    size_t start = 0;
+    while (start <= text.size()) {
+        const size_t newline = text.find('\n', start);
+        std::string line = newline == std::string::npos
+            ? text.substr(start)
+            : text.substr(start, newline - start);
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (!line.empty() && line.front() == '[' && line.back() == ']') {
+            inSources = (line == "[Sources]");
+        } else if (inSources) {
+            const size_t equals = line.find('=');
+            if (equals != std::string::npos) {
+                const std::string value = line.substr(equals + 1);
+                const size_t bar = value.find('|');
+                captions.push_back(bar == std::string::npos
+                                       ? value
+                                       : value.substr(0, bar));
+            }
+        }
+        if (newline == std::string::npos) break;
+        start = newline + 1;
+    }
+    return captions;
+}
+
+size_t countSourceConfCaption(const std::string& text,
+                              const std::string& caption) {
+    size_t count = 0;
+    const std::vector<std::string> captions = sourceConfCaptions(text);
+    for (const std::string& current : captions) {
+        if (current == caption) ++count;
+    }
+    return count;
+}
+
+bool hasDuplicateSourceConfCaptions(const std::string& text) {
+    const std::vector<std::string> captions = sourceConfCaptions(text);
+    std::set<std::string> seen;
+    for (const std::string& caption : captions) {
+        if (!seen.insert(caption).second) return true;
+    }
+    return false;
+}
+
+void writeInstallConfSources(
+    const std::string& installPath,
+    const std::vector<std::pair<std::string, std::string>>& entries) {
+    std::error_code ec;
+    std::filesystem::create_directories(installPath, ec);
+    const std::string confFile = installPath + "/InstallMgr.conf";
+    sword::SWConfig conf(confFile.c_str());
+    conf["General"]["PassiveFTP"] = "true";
+    auto& section = conf.getSection("Sources");
+    for (const auto& entry : entries) {
+        section.insert(std::make_pair(sword::SWBuf(entry.first.c_str()),
+                                      sword::SWBuf(entry.second.c_str())));
+    }
+    conf.save();
+}
+
+struct MasterListFixturePaths {
+    std::string installPath;
+    std::string confFile;
+    std::string dirLineOne;
+    std::string dirLineTwo;
+};
+
+MasterListFixturePaths makeMasterListFixture(const TempDir& temp) {
+    MasterListFixturePaths fixture;
+    fixture.installPath = (temp.path / "InstallMgr").string();
+    fixture.confFile = fixture.installPath + "/InstallMgr.conf";
+    const std::string localOne = (temp.path / "local-one").string();
+    const std::string localTwo = (temp.path / "local-two").string();
+    fixture.dirLineOne =
+        "Local Source One|" + localOne + "|" + localOne + "|||111";
+    fixture.dirLineTwo =
+        "Local Source Two|" + localTwo + "|" + localTwo + "|||222";
+    return fixture;
+}
+
+void writeDefaultMasterListConf(const MasterListFixturePaths& fixture) {
+    writeInstallConfSources(
+        fixture.installPath,
+        {{"FTPSource",
+          "CrossWire|ftp.crosswire.org|/pub/sword/raw|||20081216195754"},
+         {"DIRSource", fixture.dirLineOne},
+         {"DIRSource", fixture.dirLineTwo}});
+}
+
+void requireSuccessResponse(TestMasterListInstallMgr::Response& response,
+                            const std::string& content) {
+    response.rc = 0;
+    response.write = true;
+    response.content = content;
+}
+
+void testRefreshSourceListOverHttps() {
+    TempDir temp("source-list-https");
+    const MasterListFixturePaths fixture = makeMasterListFixture(temp);
+    writeDefaultMasterListConf(fixture);
+
+    TestMasterListInstallMgr mgr(fixture.installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    requireSuccessResponse(mgr.httpsResponse, kMasterRepoFixture);
+    mgr.ftpResponse.rc = -1;
+
+    const int rc = mgr.refreshRemoteSourceConfiguration();
+    require(rc == 0, "HTTPS master list refresh returns 0");
+    require(mgr.remoteCopyCalls == 0,
+            "refresh source list uses downloadSourceFile seam");
+    require(mgr.attempts.size() == 1,
+            "successful HTTPS list does not fall back to FTP");
+    if (!mgr.attempts.empty()) {
+        const MasterListAttempt& first = mgr.attempts[0];
+        require(first.type == "HTTPS", "HTTPS master list attempted first");
+        require(first.host == "crosswire.org",
+                "HTTPS master list uses crosswire.org");
+        require(first.directory == "/ftpmirror/pub/sword",
+                "HTTPS master list uses ftpmirror directory");
+        require(first.remoteFile == "masterRepoList.conf",
+                "HTTPS master list requests masterRepoList.conf");
+        require(first.destination == fixture.installPath + "/masterRepoList.conf",
+                "master list written to privatePath/masterRepoList.conf");
+    }
+
+    require(allSourcesValid(mgr.sources),
+            "all source pointers are valid after master list refresh");
+
+    const sword::InstallSource* crosswire =
+        findSource(mgr.sources, "CrossWire");
+    require(crosswire != nullptr, "CrossWire source present after refresh");
+    if (crosswire) {
+        require(bufText(crosswire->caption) == "CrossWire",
+                "CrossWire caption");
+        require(bufText(crosswire->type) == "HTTPS", "CrossWire type is HTTPS");
+        require(bufText(crosswire->source) == "crosswire.org",
+                "CrossWire source host is crosswire.org");
+        require(bufText(crosswire->directory) == "/ftpmirror/pub/sword/raw",
+                "CrossWire directory is raw mirror path");
+        require(bufText(crosswire->uid) == "20220529224400",
+                "CrossWire uid is HTTPS preference uid");
+    }
+
+    const sword::InstallSource* xiphos = findSource(mgr.sources, "Xiphos");
+    require(xiphos != nullptr, "Xiphos source present after refresh");
+    if (xiphos) {
+        require(bufText(xiphos->type) == "HTTP", "Xiphos type is HTTP");
+        require(bufText(xiphos->source) == "ftp.xiphos.org",
+                "Xiphos host is ftp.xiphos.org");
+        require(bufText(xiphos->directory) == "/pub/xiphos",
+                "Xiphos directory is /pub/xiphos");
+        require(bufText(xiphos->uid) == "20260902040300",
+                "Xiphos uid is HTTP preference uid");
+    }
+
+    const sword::InstallSource* ebible =
+        findSource(mgr.sources, "eBible.org");
+    require(ebible != nullptr, "eBible.org source present after refresh");
+    if (ebible) {
+        require(bufText(ebible->type) == "HTTPS", "eBible.org type is HTTPS");
+        require(bufText(ebible->source) == "ebible.org",
+                "eBible.org host is ebible.org");
+        require(bufText(ebible->directory) == "/sword",
+                "eBible.org directory is /sword");
+        require(bufText(ebible->uid) == "20260902022440",
+                "eBible.org uid is HTTPS preference uid");
+    }
+
+    const sword::InstallSource* ibt = findSource(mgr.sources, "IBT");
+    require(ibt != nullptr, "IBT source present after refresh");
+    if (ibt) {
+        require(bufText(ibt->type) == "FTP", "IBT stays FTP");
+        require(bufText(ibt->source) == "ftp.ibt.org.ru",
+                "IBT host stays ftp.ibt.org.ru");
+        require(bufText(ibt->directory) == "/pub/modsword/raw",
+                "IBT directory stays /pub/modsword/raw");
+        require(bufText(ibt->uid) == "20090101000000", "IBT uid");
+    }
+
+    require(mgr.sources.count(sword::SWBuf("CrossWire")) == 1,
+            "CrossWire source appears once in memory");
+
+    const std::string text = readBinary(fixture.confFile);
+    require(!contains(text, "FTPSource=CrossWire|"),
+            "old FTPSource=CrossWire line removed from InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "HTTPSSource=CrossWire|crosswire.org|/ftpmirror/pub/sword/raw|||20220529224400"),
+            "CrossWire HTTPS source written to InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "HTTPSource=Xiphos|ftp.xiphos.org|/pub/xiphos|||20260902040300"),
+            "Xiphos HTTP source written to InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "HTTPSSource=eBible.org|ebible.org|/sword|||20260902022440"),
+            "eBible.org HTTPS source written to InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "FTPSource=IBT|ftp.ibt.org.ru|/pub/modsword/raw|||20090101000000"),
+            "IBT FTP source written to InstallMgr.conf");
+    require(containsExactLine(text, "DIRSource=" + fixture.dirLineOne),
+            "first DIRSource line preserved exactly");
+    require(containsExactLine(text, "DIRSource=" + fixture.dirLineTwo),
+            "second DIRSource line preserved exactly");
+    require(countSourceConfCaption(text, "CrossWire") == 1,
+            "CrossWire caption written once");
+    require(!hasDuplicateSourceConfCaptions(text),
+            "no duplicate source captions in InstallMgr.conf");
+}
+
+void testRefreshSourceListFallsBackToFtp() {
+    TempDir temp("source-list-ftp-fallback");
+    const MasterListFixturePaths fixture = makeMasterListFixture(temp);
+    writeDefaultMasterListConf(fixture);
+
+    TestMasterListInstallMgr mgr(fixture.installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    mgr.httpsResponse.rc = -1;
+    requireSuccessResponse(mgr.ftpResponse, kMasterRepoFixture);
+
+    const int rc = mgr.refreshRemoteSourceConfiguration();
+    require(rc == 0, "FTP fallback master list refresh returns 0");
+    require(mgr.attempts.size() == 2,
+            "HTTPS failure falls back to FTP once");
+    if (mgr.attempts.size() == 2) {
+        require(mgr.attempts[0].type == "HTTPS",
+                "HTTPS attempted before FTP fallback");
+        require(mgr.attempts[0].host == "crosswire.org",
+                "HTTPS fallback attempt uses crosswire.org");
+        require(mgr.attempts[0].directory == "/ftpmirror/pub/sword",
+                "HTTPS fallback attempt uses ftpmirror directory");
+        require(mgr.attempts[1].type == "FTP",
+                "FTP attempted after HTTPS failure");
+        require(mgr.attempts[1].host == "ftp.crosswire.org",
+                "FTP fallback uses ftp.crosswire.org");
+        require(mgr.attempts[1].directory == "/pub/sword",
+                "FTP fallback uses /pub/sword");
+        require(mgr.attempts[1].remoteFile == "masterRepoList.conf",
+                "FTP fallback requests masterRepoList.conf");
+        require(mgr.attempts[1].destination ==
+                    fixture.installPath + "/masterRepoList.conf",
+                "FTP fallback writes to privatePath/masterRepoList.conf");
+    }
+    require(mgr.lastTransferResult() == 0,
+            "successful FTP fallback leaves transfer result at 0");
+
+    const sword::InstallSource* crosswire =
+        findSource(mgr.sources, "CrossWire");
+    require(crosswire != nullptr, "CrossWire loaded after FTP fallback");
+    if (crosswire) {
+        require(bufText(crosswire->type) == "HTTPS",
+                "CrossWire still uses HTTPS entry from list");
+        require(bufText(crosswire->source) == "crosswire.org",
+                "CrossWire host after FTP fallback");
+        require(bufText(crosswire->directory) == "/ftpmirror/pub/sword/raw",
+                "CrossWire directory after FTP fallback");
+        require(bufText(crosswire->uid) == "20220529224400",
+                "CrossWire uid after FTP fallback");
+    }
+
+    const std::string text = readBinary(fixture.confFile);
+    require(containsExactLine(text, "DIRSource=" + fixture.dirLineOne),
+            "first DIRSource survives FTP fallback");
+    require(containsExactLine(text, "DIRSource=" + fixture.dirLineTwo),
+            "second DIRSource survives FTP fallback");
+}
+
+void testRefreshSourceListBothTransportsFail() {
+    TempDir temp("source-list-both-fail");
+    const MasterListFixturePaths fixture = makeMasterListFixture(temp);
+    writeDefaultMasterListConf(fixture);
+    const std::string originalText = readBinary(fixture.confFile);
+
+    TestMasterListInstallMgr mgr(fixture.installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    const size_t originalSourceCount = mgr.sources.size();
+    mgr.httpsResponse.rc = -1;
+    mgr.ftpResponse.rc = -1;
+
+    const int rc = mgr.refreshRemoteSourceConfiguration();
+    require(rc != 0, "both transports failing returns nonzero");
+    require(mgr.attempts.size() == 2,
+            "both HTTPS and FTP attempted when both fail");
+    if (mgr.attempts.size() == 2) {
+        require(mgr.attempts[0].type == "HTTPS",
+                "HTTPS attempted first when both fail");
+        require(mgr.attempts[1].type == "FTP",
+                "FTP attempted second when both fail");
+    }
+    require(mgr.lastTransferResult() == rc,
+            "last transfer result reflects failure code");
+    require(mgr.lastTransferSourceType() == "FTP",
+            "last transfer state keeps FTP attempt for failure hint");
+    require(mgr.lastTransferSourceHost() == "ftp.crosswire.org",
+            "last transfer host is FTP fallback host");
+    require(mgr.lastTransferPath() == "masterRepoList.conf",
+            "last transfer path is masterRepoList.conf");
+    require(!mgr.lastTransferWasDirectory(),
+            "master list transfer is not a directory transfer");
+    const std::string summary =
+        verdad::transferErrorSummary(rc, mgr.lastTransferSourceType());
+    require(containsCaseInsensitive(summary, "ftp"),
+            "failure summary includes FTP hint");
+    require(mgr.sources.size() == originalSourceCount,
+            "existing source count unchanged after total failure");
+    const sword::InstallSource* crosswire =
+        findSource(mgr.sources, "CrossWire");
+    require(crosswire != nullptr,
+            "existing CrossWire source survives total failure");
+    if (crosswire) {
+        require(bufText(crosswire->type) == "FTP",
+                "existing CrossWire remains FTP after total failure");
+        require(bufText(crosswire->uid) == "20081216195754",
+                "existing CrossWire keeps old uid after total failure");
+    }
+    require(readBinary(fixture.confFile) == originalText,
+            "InstallMgr.conf unchanged after total failure");
+}
+
+void testRefreshSourceListRejectsInvalidList() {
+    {
+        TempDir temp("source-list-invalid-fallback");
+        const MasterListFixturePaths fixture = makeMasterListFixture(temp);
+        writeDefaultMasterListConf(fixture);
+
+        TestMasterListInstallMgr mgr(fixture.installPath.c_str());
+        mgr.setUserDisclaimerConfirmed(true);
+        requireSuccessResponse(mgr.httpsResponse, "not a master repo list\n");
+        requireSuccessResponse(mgr.ftpResponse, kMasterRepoFixture);
+
+        const int rc = mgr.refreshRemoteSourceConfiguration();
+        require(rc == 0,
+                "invalid HTTPS list falls back to valid FTP list");
+        require(mgr.attempts.size() == 2,
+                "invalid HTTPS list triggers FTP attempt");
+        if (mgr.attempts.size() == 2) {
+            require(mgr.attempts[0].type == "HTTPS",
+                    "HTTPS invalid list attempted first");
+            require(mgr.attempts[1].type == "FTP",
+                    "FTP attempted after invalid HTTPS content");
+        }
+        const sword::InstallSource* crosswire =
+            findSource(mgr.sources, "CrossWire");
+        require(crosswire != nullptr,
+                "CrossWire loaded after invalid HTTPS fallback");
+        if (crosswire) {
+            require(bufText(crosswire->type) == "HTTPS",
+                    "CrossWire type after invalid HTTPS fallback");
+            require(bufText(crosswire->uid) == "20220529224400",
+                    "CrossWire uid after invalid HTTPS fallback");
+        }
+    }
+    {
+        TempDir temp("source-list-both-invalid");
+        const MasterListFixturePaths fixture = makeMasterListFixture(temp);
+        writeDefaultMasterListConf(fixture);
+        const std::string originalText = readBinary(fixture.confFile);
+
+        TestMasterListInstallMgr mgr(fixture.installPath.c_str());
+        mgr.setUserDisclaimerConfirmed(true);
+        requireSuccessResponse(mgr.httpsResponse, "garbage list\n");
+        requireSuccessResponse(mgr.ftpResponse, "");
+
+        const int rc = mgr.refreshRemoteSourceConfiguration();
+        require(rc == verdad::kTransferErrorInvalidMetadata,
+                "both invalid master lists return invalid metadata");
+        require(mgr.attempts.size() == 2,
+                "both invalid master lists try HTTPS then FTP");
+        require(mgr.lastTransferResult() ==
+                    verdad::kTransferErrorInvalidMetadata,
+                "last transfer result invalid metadata after both invalid");
+        require(mgr.lastTransferSourceType() == "FTP",
+                "last transfer type is FTP after both invalid");
+        const sword::InstallSource* crosswire =
+            findSource(mgr.sources, "CrossWire");
+        require(crosswire != nullptr,
+                "existing CrossWire source survives invalid lists");
+        if (crosswire) {
+            require(bufText(crosswire->type) == "FTP",
+                    "existing CrossWire stays FTP after invalid lists");
+            require(bufText(crosswire->uid) == "20081216195754",
+                    "existing CrossWire keeps old uid after invalid lists");
+        }
+        require(readBinary(fixture.confFile) == originalText,
+                "InstallMgr.conf unchanged after both invalid lists");
+    }
+}
+
+void testRefreshSourceListUpdatesCaptionByUid() {
+    TempDir temp("source-list-caption-update");
+    const MasterListFixturePaths fixture = makeMasterListFixture(temp);
+    writeInstallConfSources(
+        fixture.installPath,
+        {{"FTPSource",
+          "Old CrossWire|ftp.crosswire.org|/pub/sword/raw|||20220529224400"},
+         {"DIRSource", fixture.dirLineOne},
+         {"DIRSource", fixture.dirLineTwo}});
+
+    TestMasterListInstallMgr mgr(fixture.installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    requireSuccessResponse(mgr.httpsResponse, kMasterRepoFixture);
+
+    const int rc = mgr.refreshRemoteSourceConfiguration();
+    require(rc == 0, "caption update refresh returns 0");
+    require(mgr.sources.count(sword::SWBuf("Old CrossWire")) == 0,
+            "old caption key removed after uid match");
+    require(mgr.sources.count(sword::SWBuf("CrossWire")) == 1,
+            "new caption inserted once after uid match");
+    require(allSourcesValid(mgr.sources),
+            "no dangling or null source pointers after caption update");
+
+    const sword::InstallSource* crosswire =
+        findSource(mgr.sources, "CrossWire");
+    require(crosswire != nullptr, "renamed CrossWire source is present");
+    if (crosswire) {
+        require(bufText(crosswire->caption) == "CrossWire",
+                "renamed source caption updated");
+        require(bufText(crosswire->type) == "HTTPS",
+                "renamed source type updated to HTTPS");
+        require(bufText(crosswire->source) == "crosswire.org",
+                "renamed source host updated");
+        require(bufText(crosswire->directory) == "/ftpmirror/pub/sword/raw",
+                "renamed source directory updated");
+        require(bufText(crosswire->uid) == "20220529224400",
+                "renamed source uid preserved");
+    }
+
+    const std::string text = readBinary(fixture.confFile);
+    require(!contains(text, "Old CrossWire"),
+            "old caption removed from InstallMgr.conf");
+    require(countSourceConfCaption(text, "Old CrossWire") == 0,
+            "old caption appears zero times in InstallMgr.conf");
+    require(countSourceConfCaption(text, "CrossWire") == 1,
+            "new caption appears once in InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "HTTPSSource=CrossWire|crosswire.org|/ftpmirror/pub/sword/raw|||20220529224400"),
+            "updated HTTPS CrossWire line written once");
+    require(containsExactLine(text, "DIRSource=" + fixture.dirLineOne),
+            "first DIRSource preserved after caption update");
+    require(containsExactLine(text, "DIRSource=" + fixture.dirLineTwo),
+            "second DIRSource preserved after caption update");
+}
+
 }  // namespace
 
 int main() {
@@ -914,6 +1442,11 @@ int main() {
     testRefreshFallsBackToDirectoryTransfer();
     testRefreshHandlesMissingCache();
     testSaveInstallConfPreservingLocalSources();
+    testRefreshSourceListOverHttps();
+    testRefreshSourceListFallsBackToFtp();
+    testRefreshSourceListBothTransportsFail();
+    testRefreshSourceListRejectsInvalidList();
+    testRefreshSourceListUpdatesCaptionByUid();
 
     if (failures != 0) {
         std::cerr << failures << " module manager test(s) failed.\n";
