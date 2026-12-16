@@ -86,6 +86,28 @@ private:
         std::string language;
     };
 
+    /// RAII guard against re-entrant source refresh/install operations.
+    /// Fl::check() inside SWORD's progress callback can dispatch queued clicks;
+    /// allowing a nested source refresh would clear InstallSource objects that
+    /// the outer operation still holds pointers to.
+    struct RefreshBusyGuard {
+        explicit RefreshBusyGuard(bool& busy)
+            : busy_(busy)
+            , acquired_(!busy) {
+            if (acquired_) busy_ = true;
+        }
+        ~RefreshBusyGuard() {
+            if (acquired_) busy_ = false;
+        }
+        RefreshBusyGuard(const RefreshBusyGuard&) = delete;
+        RefreshBusyGuard& operator=(const RefreshBusyGuard&) = delete;
+        explicit operator bool() const { return acquired_; }
+
+    private:
+        bool& busy_;
+        bool acquired_;
+    };
+
     VerdadApp* app_ = nullptr;
     std::string installMgrPath_;
     std::unique_ptr<sword::StatusReporter> installStatusReporter_;
@@ -118,6 +140,7 @@ private:
     std::vector<std::string> activeSourceCaptions_;
     bool hasExplicitSourceFilter_ = false;
     bool promptedToLoadInitialSources_ = false;
+    bool sourceRefreshBusy_ = false;
     std::unordered_map<const Fl_Tree_Item*, TreeFilter> treeFilters_;
     TreeFilter treeFilter_;
 
@@ -126,7 +149,9 @@ private:
     void initializeInstallMgr();
     void maybePromptToLoadInitialSources();
     void refreshSources(bool refreshRemoteContent);
+    void refreshSourcesInternal(bool refreshRemoteContent);
     void refreshModules();
+    bool isSourceRefreshBusy() const { return sourceRefreshBusy_; }
     void repopulateLanguageChoice();
     void repopulateFilterTree();
     void repopulateModuleBrowser();
