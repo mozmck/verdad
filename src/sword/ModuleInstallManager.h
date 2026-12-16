@@ -1,0 +1,72 @@
+#ifndef VERDAD_SWORD_MODULEINSTALLMANAGER_H
+#define VERDAD_SWORD_MODULEINSTALLMANAGER_H
+
+#include <installmgr.h>
+
+#include <string>
+
+namespace verdad {
+
+class VerdadInstallMgr : public sword::InstallMgr {
+public:
+    using sword::InstallMgr::InstallMgr;
+
+    void resetLastTransferState();
+    int lastTransferResult() const;
+    const std::string& lastTransferSourceCaption() const;
+    const std::string& lastTransferSourceHost() const;
+    const std::string& lastTransferSourceType() const;
+    const std::string& lastTransferPath() const;
+    bool lastTransferWasDirectory() const;
+
+    int remoteCopy(sword::InstallSource* is,
+                   const char* src,
+                   const char* dest,
+                   bool dirTransfer = false,
+                   const char* suffix = "") override;
+    int refreshRemoteSource(sword::InstallSource* is) override;
+
+protected:
+    sword::RemoteTransport* createFTPTransport(
+        const char* host,
+        sword::StatusReporter* statusReporter) override;
+    sword::RemoteTransport* createHTTPTransport(
+        const char* host,
+        sword::StatusReporter* statusReporter) override;
+    int downloadSourceFile(const char* type,
+                           const char* host,
+                           const char* directory,
+                           const char* remoteFile,
+                           const char* destinationPath);
+
+private:
+    struct TransferSnapshot {
+        int result = 0;
+        std::string sourceCaption;
+        std::string sourceHost;
+        std::string sourceType;
+        std::string path;
+        bool wasDirectory = false;
+    };
+
+    TransferSnapshot captureLastTransfer() const;
+    void restoreLastTransfer(const TransferSnapshot& snapshot);
+    void recordTransferAttempt(const sword::InstallSource* source,
+                               const char* path,
+                               bool dirTransfer,
+                               int result);
+    void setLastTransferResult(int result);
+
+    int lastTransferResult_ = 0;
+    std::string lastTransferSourceCaption_;
+    std::string lastTransferSourceHost_;
+    std::string lastTransferSourceType_;
+    std::string lastTransferPath_;
+    bool lastTransferWasDirectory_ = false;
+};
+
+void saveInstallConfPreservingLocalSources(sword::InstallMgr& manager);
+
+}  // namespace verdad
+
+#endif  // VERDAD_SWORD_MODULEINSTALLMANAGER_H

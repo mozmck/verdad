@@ -2,6 +2,8 @@
 
 #include "app/VerdadApp.h"
 #include "search/SearchIndexer.h"
+#include "sword/ModuleInstallManager.h"
+#include "sword/ModuleSourceConfig.h"
 #include "sword/SwordManager.h"
 #include "sword/SwordPaths.h"
 #include "ui/FilterableChoiceWidget.h"
@@ -1485,93 +1487,6 @@ private:
     std::string lastMessage_;
 };
 
-class VerdadInstallMgr : public sword::InstallMgr {
-public:
-    using sword::InstallMgr::InstallMgr;
-
-    void resetLastTransferState() {
-        lastTransferResult_ = 0;
-        lastTransferSourceCaption_.clear();
-        lastTransferSourceHost_.clear();
-        lastTransferSourceType_.clear();
-        lastTransferPath_.clear();
-        lastTransferWasDirectory_ = false;
-    }
-
-    int lastTransferResult() const {
-        return lastTransferResult_;
-    }
-
-    const std::string& lastTransferSourceCaption() const {
-        return lastTransferSourceCaption_;
-    }
-
-    const std::string& lastTransferSourceHost() const {
-        return lastTransferSourceHost_;
-    }
-
-    const std::string& lastTransferSourceType() const {
-        return lastTransferSourceType_;
-    }
-
-    const std::string& lastTransferPath() const {
-        return lastTransferPath_;
-    }
-
-    bool lastTransferWasDirectory() const {
-        return lastTransferWasDirectory_;
-    }
-
-    int remoteCopy(sword::InstallSource* is,
-                   const char* src,
-                   const char* dest,
-                   bool dirTransfer = false,
-                   const char* suffix = "") override {
-        resetLastTransferState();
-        if (is) {
-            lastTransferSourceCaption_ = safeText(is->caption.c_str());
-            lastTransferSourceHost_ = safeText(is->source.c_str());
-            lastTransferSourceType_ = safeText(is->type.c_str());
-        }
-        lastTransferPath_ = safeText(src);
-        lastTransferWasDirectory_ = dirTransfer;
-        lastTransferResult_ =
-            sword::InstallMgr::remoteCopy(is, src, dest, dirTransfer, suffix);
-        return lastTransferResult_;
-    }
-
-protected:
-    sword::RemoteTransport* createFTPTransport(
-        const char* host,
-        sword::StatusReporter* statusReporter) override {
-        sword::RemoteTransport* transport =
-            sword::InstallMgr::createFTPTransport(host, statusReporter);
-        if (transport) {
-            transport->setTimeoutMillis(getTimeoutMillis());
-        }
-        return transport;
-    }
-
-    sword::RemoteTransport* createHTTPTransport(
-        const char* host,
-        sword::StatusReporter* statusReporter) override {
-        sword::RemoteTransport* transport =
-            sword::InstallMgr::createHTTPTransport(host, statusReporter);
-        if (transport) {
-            transport->setTimeoutMillis(getTimeoutMillis());
-        }
-        return transport;
-    }
-
-private:
-    int lastTransferResult_ = 0;
-    std::string lastTransferSourceCaption_;
-    std::string lastTransferSourceHost_;
-    std::string lastTransferSourceType_;
-    std::string lastTransferPath_;
-    bool lastTransferWasDirectory_ = false;
-};
-
 VerdadInstallMgr* verdadInstallMgr(sword::InstallMgr* installMgr) {
     return static_cast<VerdadInstallMgr*>(installMgr);
 }
@@ -1583,44 +1498,6 @@ std::string joinMessageBlocks(const std::vector<std::string>& blocks) {
         out << blocks[i];
     }
     return out.str();
-}
-
-std::string transferErrorSummary(int rc) {
-    switch (rc) {
-    case -1:
-        return "The requested item could not be copied from the remote source.";
-    case -2:
-        return "The connection failed or timed out while contacting the remote source.";
-    case -3:
-        return "The remote source denied access to the requested item.";
-    case -4:
-        return "The requested file was not found on the remote source.";
-    case -5:
-        return "The remote source returned a protocol error response.";
-    case -9:
-        return "The remote transfer failed for an unspecified network reason.";
-    default:
-        return "The remote transfer failed with error code " + std::to_string(rc) + ".";
-    }
-}
-
-std::string transferErrorBrief(int rc) {
-    switch (rc) {
-    case -1:
-        return "remote copy failed";
-    case -2:
-        return "connection failed or timed out";
-    case -3:
-        return "access denied";
-    case -4:
-        return "remote file not found";
-    case -5:
-        return "server returned an error";
-    case -9:
-        return "remote transfer failed";
-    default:
-        return "error " + std::to_string(rc);
-    }
 }
 
 std::string installErrorBrief(int installRc,
@@ -2170,7 +2047,7 @@ void ModuleManagerDialog::setInstallTimeoutMillis(int timeoutMillis,
     if (installMgr_ && installMgr_->installConf) {
         const std::string value = std::to_string(effectiveTimeout);
         (*installMgr_->installConf)["General"]["TimeoutMillis"] = value.c_str();
-        installMgr_->saveInstallConf();
+        saveInstallConfPreservingLocalSources(*installMgr_);
         installMgr_->setTimeoutMillis(effectiveTimeout);
     } else {
         persistInstallMgrTimeoutMillis(installMgrPath_, effectiveTimeout);
