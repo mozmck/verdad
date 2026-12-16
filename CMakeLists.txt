@@ -140,12 +140,16 @@ target_include_directories(litehtml PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Threads (all platforms)
 find_package(Threads REQUIRED)
 
+# zlib (metadata archive validation)
+find_package(ZLIB REQUIRED)
+
 # --- Source files ---
 set(SOURCES
     src/main.cpp
     src/app/VerdadApp.cpp
     src/app/PlatformPaths.cpp
     src/import/ImportedModuleManager.cpp
+    src/sword/ModuleSourceConfig.cpp
     src/sword/ScriptureLink.cpp
     src/sword/ScriptureReference.cpp
     src/sword/SwordManager.cpp
@@ -189,6 +193,7 @@ set(HEADERS
     src/app/PerfTrace.h
     src/app/PlatformPaths.h
     src/import/ImportedModuleManager.h
+    src/sword/ModuleSourceConfig.h
     src/sword/ScriptureLink.h
     src/sword/ScriptureReference.h
     src/sword/SwordManager.h
@@ -288,6 +293,7 @@ target_link_libraries(verdad PRIVATE
     SQLite::SQLite3
     litehtml
     Threads::Threads
+    ZLIB::ZLIB
 )
 
 target_link_libraries(verdad-bench PRIVATE
@@ -308,6 +314,25 @@ if(BUILD_TESTING)
     )
     target_link_libraries(verdad-sword-text-tests PRIVATE ${SWORD_LIBRARIES})
     add_test(NAME sword-text-compatibility COMMAND verdad-sword-text-tests)
+
+    add_executable(verdad-module-manager-tests
+        tests/ModuleManagerTests.cpp
+        src/sword/ModuleSourceConfig.cpp
+    )
+    target_include_directories(verdad-module-manager-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${SWORD_INCLUDE_DIRS}
+    )
+    target_link_libraries(verdad-module-manager-tests PRIVATE
+        ZLIB::ZLIB
+        ${SWORD_LIBRARIES}
+    )
+    if(WIN32)
+        target_compile_definitions(verdad-module-manager-tests PRIVATE NOMINMAX)
+        target_link_libraries(verdad-module-manager-tests PRIVATE
+            CURL::libcurl ZLIB::ZLIB BZip2::BZip2)
+    endif()
+    add_test(NAME module-manager COMMAND verdad-module-manager-tests)
 
     add_executable(verdad-html-layout-tests tests/HtmlLayoutTests.cpp)
     target_link_libraries(verdad-html-layout-tests PRIVATE litehtml)
