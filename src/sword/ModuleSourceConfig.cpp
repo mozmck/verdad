@@ -496,10 +496,13 @@ bool validateMetadataArchive(const std::string& archivePath,
 
         if ((typeflag == '0' || typeflag == '\0') && entrySize > 0) {
             const size_t slash = name.find_last_of('/');
-            const std::string basename =
-                slash == std::string::npos ? name : name.substr(slash + 1);
-            if (basename != "globals.conf" && hasConfExtension(basename)) {
-                ++validConfCount;
+            if (slash == 6) {
+                const std::string basename =
+                    name.substr(slash + 1);
+                if (basename != "globals.conf" &&
+                    hasConfExtension(basename)) {
+                    ++validConfCount;
+                }
             }
         }
     }

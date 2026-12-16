@@ -497,6 +497,19 @@ void testValidateMetadataArchive() {
                 "nested tar entry traversal rejected");
     }
     {
+        TempDir temp("archive-nested-conf");
+        const auto archive = temp.path / "nested-conf.tar.gz";
+        writeTarGz(archive, {{"mods.d/sub/kjv.conf", "[KJV]\n"}});
+        size_t expectedConfCount = 99;
+        std::string reason;
+        require(!verdad::validateMetadataArchive(archive.string(),
+                                                 &expectedConfCount, &reason),
+                "archive with only a nested mods.d/sub/*.conf rejected");
+        require(expectedConfCount == 0,
+                "nested-conf archive reports zero expected confs");
+        require(!reason.empty(), "nested-conf rejection reason populated");
+    }
+    {
         TempDir temp("archive-globals-only");
         const auto archive = temp.path / "globals-only.tar.gz";
         writeTarGz(archive, {{"mods.d/globals.conf", "[Globals]\n"}});
