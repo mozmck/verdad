@@ -234,13 +234,17 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
 
     const std::string uid = safeText(is->uid.c_str());
     const std::string base = privatePath ? safeText(privatePath) : std::string();
-    const std::string uidDir =
-        base.empty() ? std::string() : base + "/" + uid;
-    if (uidDir.empty() || uid.empty()) return -1;
+    if (base.empty() || !isSafeSourceUid(uid)) return -1;
+
+    const fs::path basePath = fs::path(base).lexically_normal();
+    const fs::path uidPath = (basePath / uid).lexically_normal();
+    const std::string uidDir = uidPath.string();
+    if (uidDir.empty() || uidPath.parent_path().lexically_normal() != basePath) {
+        return -1;
+    }
 
     is->flush();
 
-    const fs::path uidPath(uidDir);
     const fs::path modsPath = uidPath / "mods.d";
     const fs::path archivePath = uidPath / "mods.d.tar.gz";
     const fs::path modsBackupPath = uidPath / "mods.d.backup";
@@ -256,6 +260,29 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
             is->flush();
             return -1;
         }
+    }
+
+    // Recover metadata left behind by an interrupted refresh. If the live
+    // cache entry is missing but its backup survived, restore it before
+    // clearing leftovers so the only usable cache is not deleted if the
+    // upcoming download fails.
+    auto restoreIfMissing = [&](const fs::path& live, const fs::path& backup) {
+        std::error_code localEc;
+        const bool liveExists = fs::exists(live, localEc);
+        if (localEc) return false;
+        if (liveExists) return true;
+        localEc.clear();
+        const bool backupExists = fs::exists(backup, localEc);
+        if (localEc) return false;
+        if (!backupExists) return true;
+        localEc.clear();
+        fs::rename(backup, live, localEc);
+        return !localEc;
+    };
+    if (!restoreIfMissing(modsPath, modsBackupPath) ||
+        !restoreIfMissing(archivePath, archiveBackupPath)) {
+        is->flush();
+        return -1;
     }
 
     // Clear stale artifacts from an interrupted refresh before touching the

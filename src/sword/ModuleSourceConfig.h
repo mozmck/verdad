@@ -20,6 +20,7 @@ struct MasterRepoEntry {
 };
 
 std::vector<MasterRepoEntry> parseMasterRepoList(const std::string& text);
+bool isSafeSourceUid(const std::string& uid);
 std::vector<MasterRepoEntry> selectPreferredMasterEntries(
     std::vector<MasterRepoEntry> entries);
 void preferSecureTransport(MasterRepoEntry& entry);
