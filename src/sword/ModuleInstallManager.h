@@ -33,11 +33,11 @@ protected:
     sword::RemoteTransport* createHTTPTransport(
         const char* host,
         sword::StatusReporter* statusReporter) override;
-    int downloadSourceFile(const char* type,
-                           const char* host,
-                           const char* directory,
-                           const char* remoteFile,
-                           const char* destinationPath);
+    virtual int downloadSourceFile(const char* type,
+                                   const char* host,
+                                   const char* directory,
+                                   const char* remoteFile,
+                                   const char* destinationPath);
 
 private:
     struct TransferSnapshot {
