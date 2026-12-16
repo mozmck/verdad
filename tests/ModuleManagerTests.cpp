@@ -120,6 +120,8 @@ const char* kMasterRepoFixture =
     "20240102000000=HTTPSource=HTTP Test|http.example.org|/pub/sword|||20240102000000\n"
     "20240103000000=UnknownSource=Mystery|mystery.example.org|/pub/sword\n"
     "20240104000000=FTPSource=Broken||/pub/sword\n"
+    "20260101000000=SFTPSource=SFTP Test|sftp.example.org|/sword|||20260101000000\n"
+    "20260102000000=SFTPSource=SFTP Second|sftp2.example.org|/sword2|||20260102000000\n"
     "20240105000000=FTPSource=MissingFields\n"
     "20150101000000=REMOVE\n"
     "20150101000001=REMOVE\n";
@@ -146,7 +148,7 @@ void testParseMasterRepoList() {
     const auto entries = verdad::parseMasterRepoList(kMasterRepoFixture);
 
     const auto allowedTypes =
-        std::set<std::string>{"FTP", "HTTP", "HTTPS", "SFTP"};
+        std::set<std::string>{"FTP", "HTTP", "HTTPS"};
     for (const auto& entry : entries) {
         if (entry.remove) continue;
         require(!entry.type.empty(), "parsed entry has a type");
@@ -219,6 +221,10 @@ void testParseMasterRepoList() {
             "entry with empty source skipped");
     require(findByUid(entries, "20240105000000") == nullptr,
             "entry without fields skipped");
+    require(findByUid(entries, "20260101000000") == nullptr,
+            "SFTPSource entry skipped");
+    require(findByUid(entries, "20260102000000") == nullptr,
+            "second SFTPSource entry skipped");
     bool mysteryPresent = false;
     for (const auto& entry : entries) {
         if (contains(entry.source, "mystery.example.org")) mysteryPresent = true;
@@ -306,6 +312,62 @@ void testParseRejectsUnsafeUid() {
                     entry.uid.find('\\') == std::string::npos,
                 "parsed uid is path-safe: " + entry.uid);
     }
+}
+
+void testIsSupportedRemoteSourceType() {
+    require(verdad::isSupportedRemoteSourceType("FTP"),
+            "FTP is a supported remote source type");
+    require(verdad::isSupportedRemoteSourceType("HTTP"),
+            "HTTP is a supported remote source type");
+    require(verdad::isSupportedRemoteSourceType("HTTPS"),
+            "HTTPS is a supported remote source type");
+    require(!verdad::isSupportedRemoteSourceType("SFTP"),
+            "SFTP is not a supported remote source type");
+    require(!verdad::isSupportedRemoteSourceType("DIR"),
+            "DIR is not a supported remote source type");
+    require(!verdad::isSupportedRemoteSourceType(""),
+            "empty string is not a supported remote source type");
+    require(!verdad::isSupportedRemoteSourceType("FOO"),
+            "unknown type is not a supported remote source type");
+
+    require(verdad::isSupportedRemoteSourceType("ftp"),
+            "lowercase ftp is supported");
+    require(verdad::isSupportedRemoteSourceType("http"),
+            "lowercase http is supported");
+    require(verdad::isSupportedRemoteSourceType("https"),
+            "lowercase https is supported");
+
+    require(verdad::isSupportedRemoteSourceType(" FTP "),
+            "whitespace-padded FTP is supported");
+    require(verdad::isSupportedRemoteSourceType("  http  "),
+            "whitespace-padded http is supported");
+}
+
+void testIsInsecureRemoteSourceType() {
+    require(verdad::isInsecureRemoteSourceType("HTTP"),
+            "HTTP is insecure");
+    require(verdad::isInsecureRemoteSourceType("FTP"),
+            "FTP is insecure");
+    require(!verdad::isInsecureRemoteSourceType("HTTPS"),
+            "HTTPS is not insecure");
+    require(!verdad::isInsecureRemoteSourceType("SFTP"),
+            "SFTP is not insecure");
+    require(!verdad::isInsecureRemoteSourceType("DIR"),
+            "DIR is not insecure");
+    require(!verdad::isInsecureRemoteSourceType(""),
+            "empty string is not insecure");
+    require(!verdad::isInsecureRemoteSourceType("FOO"),
+            "unknown type is not insecure");
+
+    require(verdad::isInsecureRemoteSourceType("http"),
+            "lowercase http is insecure");
+    require(verdad::isInsecureRemoteSourceType("ftp"),
+            "lowercase ftp is insecure");
+
+    require(verdad::isInsecureRemoteSourceType(" HTTP "),
+            "whitespace-padded HTTP is insecure");
+    require(!verdad::isInsecureRemoteSourceType(" HTTPS "),
+            "whitespace-padded HTTPS is not insecure");
 }
 
 void testPreferSecureTransport() {
@@ -1580,6 +1642,8 @@ int main() {
     testParseMasterRepoList();
     testSelectPreferredMasterEntries();
     testParseRejectsUnsafeUid();
+    testIsSupportedRemoteSourceType();
+    testIsInsecureRemoteSourceType();
     testPreferSecureTransport();
     testSourceMetadataLooksUsable();
     testValidateMetadataArchive();
