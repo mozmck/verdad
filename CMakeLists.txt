@@ -275,12 +275,16 @@ if(WIN32)
     # Prevent windows.h from defining min/max macros that conflict with std::min/std::max
     target_compile_definitions(verdad PRIVATE NOMINMAX)
     target_compile_definitions(verdad-bench PRIVATE NOMINMAX)
-    # Static SWORD on Windows has unresolved refs to curl, zlib, and bzip2;
-    # link them explicitly via the vcpkg-provided static packages.
+endif()
+
+# Static SWORD (Windows and macOS CI builds) has unresolved refs to zlib and
+# bzip2; every target linking SWORD_LIBRARIES must link them as well.
+if(WIN32 OR APPLE)
     find_package(ZLIB REQUIRED)
     find_package(BZip2 REQUIRED)
-    target_link_libraries(verdad PRIVATE CURL::libcurl ZLIB::ZLIB BZip2::BZip2)
-    target_link_libraries(verdad-bench PRIVATE CURL::libcurl ZLIB::ZLIB BZip2::BZip2)
+    set(VERDAD_SWORD_EXTRA_LIBS ZLIB::ZLIB BZip2::BZip2)
+else()
+    set(VERDAD_SWORD_EXTRA_LIBS "")
 endif()
 
 target_include_directories(verdad PRIVATE
@@ -300,6 +304,7 @@ target_link_libraries(verdad PRIVATE
     fltk::images
     CURL::libcurl
     ${SWORD_LIBRARIES}
+    ${VERDAD_SWORD_EXTRA_LIBS}
     SQLite::SQLite3
     litehtml
     Threads::Threads
@@ -310,6 +315,7 @@ target_link_libraries(verdad-bench PRIVATE
     fltk::images
     CURL::libcurl
     ${SWORD_LIBRARIES}
+    ${VERDAD_SWORD_EXTRA_LIBS}
     SQLite::SQLite3
     litehtml
     Threads::Threads
@@ -323,10 +329,8 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/src
         ${SWORD_INCLUDE_DIRS}
     )
-    target_link_libraries(verdad-sword-text-tests PRIVATE ${SWORD_LIBRARIES})
-    if(WIN32)
-        target_link_libraries(verdad-sword-text-tests PRIVATE ZLIB::ZLIB BZip2::BZip2)
-    endif()
+    target_link_libraries(verdad-sword-text-tests PRIVATE
+        ${SWORD_LIBRARIES} ${VERDAD_SWORD_EXTRA_LIBS})
     add_test(NAME sword-text-compatibility COMMAND verdad-sword-text-tests)
 
     add_executable(verdad-module-manager-tests
@@ -343,11 +347,10 @@ if(BUILD_TESTING)
         ZLIB::ZLIB
         CURL::libcurl
         ${SWORD_LIBRARIES}
+        ${VERDAD_SWORD_EXTRA_LIBS}
     )
     if(WIN32)
         target_compile_definitions(verdad-module-manager-tests PRIVATE NOMINMAX)
-        target_link_libraries(verdad-module-manager-tests PRIVATE
-            CURL::libcurl ZLIB::ZLIB BZip2::BZip2)
     endif()
     add_test(NAME module-manager COMMAND verdad-module-manager-tests)
 
@@ -366,6 +369,7 @@ if(BUILD_TESTING)
             OpenSSL::Crypto
             ZLIB::ZLIB
             ${SWORD_LIBRARIES}
+            ${VERDAD_SWORD_EXTRA_LIBS}
             Threads::Threads
         )
         if(WIN32)
@@ -389,6 +393,7 @@ if(BUILD_TESTING)
             OpenSSL::SSL
             OpenSSL::Crypto
             ${SWORD_LIBRARIES}
+            ${VERDAD_SWORD_EXTRA_LIBS}
             Threads::Threads
         )
         if(WIN32)
@@ -437,6 +442,7 @@ if(BUILD_TESTING)
     )
     target_link_libraries(verdad-search-tests PRIVATE
         ${SWORD_LIBRARIES}
+        ${VERDAD_SWORD_EXTRA_LIBS}
         SQLite::SQLite3
         Threads::Threads
     )
@@ -448,7 +454,6 @@ if(BUILD_TESTING)
     endif()
     if(WIN32)
         target_compile_definitions(verdad-search-tests PRIVATE NOMINMAX)
-        target_link_libraries(verdad-search-tests PRIVATE ZLIB::ZLIB BZip2::BZip2)
     endif()
     add_test(NAME search-regressions COMMAND verdad-search-tests)
 
