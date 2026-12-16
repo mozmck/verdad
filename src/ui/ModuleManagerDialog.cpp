@@ -1509,6 +1509,8 @@ std::string installErrorBrief(int installRc,
     }
 
     switch (installRc) {
+    case kTransferErrorInvalidMetadata:
+        return "invalid source metadata";
     case 1:
         return "module not found in source";
     case -1:
@@ -1526,6 +1528,9 @@ std::string refreshErrorBrief(int refreshRc,
         installMgr ? installMgr->lastTransferResult() : 0;
     if (transferRc != 0) {
         return transferErrorBrief(transferRc);
+    }
+    if (refreshRc == kTransferErrorInvalidMetadata) {
+        return "invalid source metadata";
     }
     return refreshRc == -1
         ? std::string("source metadata could not be updated")
@@ -1546,7 +1551,9 @@ std::string describeInstallFailure(const std::string& moduleName,
     const int transferRc =
         installMgr ? installMgr->lastTransferResult() : 0;
     if (transferRc != 0) {
-        message << transferErrorSummary(transferRc);
+        message << transferErrorSummary(
+            transferRc,
+            installMgr ? installMgr->lastTransferSourceType() : std::string());
         const std::string sourceName =
             !installMgr->lastTransferSourceCaption().empty()
                 ? installMgr->lastTransferSourceCaption()
@@ -1566,6 +1573,9 @@ std::string describeInstallFailure(const std::string& moduleName,
     }
 
     switch (installRc) {
+    case kTransferErrorInvalidMetadata:
+        message << "The downloaded source metadata was invalid or empty.";
+        break;
     case 1:
         message << "The selected module was not found in the source metadata.";
         break;
@@ -1598,7 +1608,9 @@ std::string describeRefreshFailure(const std::string& caption,
     const int transferRc =
         installMgr ? installMgr->lastTransferResult() : 0;
     if (transferRc != 0) {
-        message << transferErrorSummary(transferRc);
+        message << transferErrorSummary(
+            transferRc,
+            installMgr ? installMgr->lastTransferSourceType() : std::string());
         const std::string sourceName =
             !installMgr->lastTransferSourceCaption().empty()
                 ? installMgr->lastTransferSourceCaption()
@@ -1616,7 +1628,9 @@ std::string describeRefreshFailure(const std::string& caption,
         return message.str();
     }
 
-    if (refreshRc == -1) {
+    if (refreshRc == kTransferErrorInvalidMetadata) {
+        message << "The downloaded source metadata was invalid or empty.";
+    } else if (refreshRc == -1) {
         message << "The source metadata could not be updated.";
     } else {
         message << "The source refresh failed with error code "
