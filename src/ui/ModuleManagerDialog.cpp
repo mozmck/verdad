@@ -215,8 +215,7 @@ std::string sourceSchemeFromType(const std::string& type) {
     const std::string normalized = lowerCopy(trimCopy(type));
     if (normalized == "ftp" ||
         normalized == "http" ||
-        normalized == "https" ||
-        normalized == "sftp") {
+        normalized == "https") {
         return normalized;
     }
     return "https";
@@ -225,8 +224,7 @@ std::string sourceSchemeFromType(const std::string& type) {
 bool isSupportedRemoteScheme(const std::string& scheme) {
     return scheme == "ftp" ||
            scheme == "http" ||
-           scheme == "https" ||
-           scheme == "sftp";
+           scheme == "https";
 }
 
 std::string fallbackSourceCaptionFromPath(const std::string& path) {
@@ -1504,37 +1502,69 @@ std::string installErrorBrief(int installRc,
                               const VerdadInstallMgr* installMgr) {
     const int transferRc =
         installMgr ? installMgr->lastTransferResult() : 0;
+    std::string result;
     if (transferRc != 0) {
-        return transferErrorBrief(transferRc);
+        result = transferErrorBrief(transferRc);
+    } else {
+        switch (installRc) {
+        case kTransferErrorInvalidMetadata:
+            result = "invalid source metadata"; break;
+        case 1:
+            result = "module not found in source"; break;
+        case -1:
+            result = "local .sword copy failed"; break;
+        case -9:
+            result = "install aborted"; break;
+        default:
+            result = installRc < 0 ? "install failed" : "local file copy failed"; break;
+        }
     }
 
-    switch (installRc) {
-    case kTransferErrorInvalidMetadata:
-        return "invalid source metadata";
-    case 1:
-        return "module not found in source";
-    case -1:
-        return "local .sword copy failed";
-    case -9:
-        return "install aborted";
-    default:
-        return installRc < 0 ? "install failed" : "local file copy failed";
+    if (installMgr && installMgr->lastFailureKind() != FailureKind::None) {
+        std::string detail;
+        switch (installMgr->lastFailureKind()) {
+            case FailureKind::NotFound: detail = "not found"; break;
+            case FailureKind::NetworkTimeout: detail = "connection timed out"; break;
+            case FailureKind::Tls: detail = "TLS/SSL verification failed"; break;
+            case FailureKind::Redirect: detail = "redirect error"; break;
+            case FailureKind::HttpStatus: detail = "HTTP " + std::to_string(installMgr->lastHttpStatus()); break;
+            case FailureKind::Cancelled: detail = "cancelled"; break;
+            default: detail = installMgr->lastFailureDetail(); break;
+        }
+        if (!detail.empty()) result = detail + " (" + result + ")";
     }
+    return result;
 }
 
 std::string refreshErrorBrief(int refreshRc,
                               const VerdadInstallMgr* installMgr) {
     const int transferRc =
         installMgr ? installMgr->lastTransferResult() : 0;
+    std::string result;
     if (transferRc != 0) {
-        return transferErrorBrief(transferRc);
+        result = transferErrorBrief(transferRc);
+    } else if (refreshRc == kTransferErrorInvalidMetadata) {
+        result = "invalid source metadata";
+    } else {
+        result = refreshRc == -1
+            ? std::string("source metadata could not be updated")
+            : "error " + std::to_string(refreshRc);
     }
-    if (refreshRc == kTransferErrorInvalidMetadata) {
-        return "invalid source metadata";
+
+    if (installMgr && installMgr->lastFailureKind() != FailureKind::None) {
+        std::string detail;
+        switch (installMgr->lastFailureKind()) {
+            case FailureKind::NotFound: detail = "not found"; break;
+            case FailureKind::NetworkTimeout: detail = "connection timed out"; break;
+            case FailureKind::Tls: detail = "TLS/SSL verification failed"; break;
+            case FailureKind::Redirect: detail = "redirect error"; break;
+            case FailureKind::HttpStatus: detail = "HTTP " + std::to_string(installMgr->lastHttpStatus()); break;
+            case FailureKind::Cancelled: detail = "cancelled"; break;
+            default: detail = installMgr->lastFailureDetail(); break;
+        }
+        if (!detail.empty()) result = detail + " (" + result + ")";
     }
-    return refreshRc == -1
-        ? std::string("source metadata could not be updated")
-        : "error " + std::to_string(refreshRc);
+    return result;
 }
 
 std::string describeInstallFailure(const std::string& moduleName,
@@ -1569,33 +1599,45 @@ std::string describeInstallFailure(const std::string& moduleName,
         }
         message << "\nTransfer error code: " << transferRc;
         message << "\nInstall error code: " << installRc;
-        return message.str();
-    }
-
-    switch (installRc) {
-    case kTransferErrorInvalidMetadata:
-        message << "The downloaded source metadata was invalid or empty.";
-        break;
-    case 1:
-        message << "The selected module was not found in the source metadata.";
-        break;
-    case -1:
-        message << "The download completed, but copying the module into "
-                << userSwordRootDir() << " failed.";
-        break;
-    case -9:
-        message << "The install was aborted before completion.";
-        break;
-    default:
-        if (installRc < 0) {
-            message << "The installer failed after the download step.";
-        } else {
-            message << "A local file operation failed while installing the module.";
+    } else {
+        switch (installRc) {
+        case kTransferErrorInvalidMetadata:
+            message << "The downloaded source metadata was invalid or empty.";
+            break;
+        case 1:
+            message << "The selected module was not found in the source metadata.";
+            break;
+        case -1:
+            message << "The download completed, but copying the module into "
+                    << userSwordRootDir() << " failed.";
+            break;
+        case -9:
+            message << "The install was aborted before completion.";
+            break;
+        default:
+            if (installRc < 0) {
+                message << "The installer failed after the download step.";
+            } else {
+                message << "A local file operation failed while installing the module.";
+            }
+            break;
         }
-        break;
+        message << "\nInstall error code: " << installRc;
     }
 
-    message << "\nInstall error code: " << installRc;
+    if (installMgr && installMgr->lastFailureKind() != FailureKind::None) {
+        message << "\n\nTransport diagnostic: ";
+        switch (installMgr->lastFailureKind()) {
+            case FailureKind::NotFound: message << "not found"; break;
+            case FailureKind::NetworkTimeout: message << "connection timed out"; break;
+            case FailureKind::Tls: message << "TLS/SSL verification failed"; break;
+            case FailureKind::Redirect: message << "redirect error"; break;
+            case FailureKind::HttpStatus: message << "HTTP " << installMgr->lastHttpStatus(); break;
+            case FailureKind::Cancelled: message << "cancelled"; break;
+            default: message << installMgr->lastFailureDetail(); break;
+        }
+    }
+
     return message.str();
 }
 
@@ -1625,16 +1667,28 @@ std::string describeRefreshFailure(const std::string& caption,
             message << "\nRemote path: " << installMgr->lastTransferPath();
         }
         message << "\nRefresh error code: " << refreshRc;
-        return message.str();
+    } else {
+        if (refreshRc == kTransferErrorInvalidMetadata) {
+            message << "The downloaded source metadata was invalid or empty.";
+        } else if (refreshRc == -1) {
+            message << "The source metadata could not be updated.";
+        } else {
+            message << "The source refresh failed with error code "
+                    << refreshRc << ".";
+        }
     }
 
-    if (refreshRc == kTransferErrorInvalidMetadata) {
-        message << "The downloaded source metadata was invalid or empty.";
-    } else if (refreshRc == -1) {
-        message << "The source metadata could not be updated.";
-    } else {
-        message << "The source refresh failed with error code "
-                << refreshRc << ".";
+    if (installMgr && installMgr->lastFailureKind() != FailureKind::None) {
+        message << "\n\nTransport diagnostic: ";
+        switch (installMgr->lastFailureKind()) {
+            case FailureKind::NotFound: message << "not found"; break;
+            case FailureKind::NetworkTimeout: message << "connection timed out"; break;
+            case FailureKind::Tls: message << "TLS/SSL verification failed"; break;
+            case FailureKind::Redirect: message << "redirect error"; break;
+            case FailureKind::HttpStatus: message << "HTTP " << installMgr->lastHttpStatus(); break;
+            case FailureKind::Cancelled: message << "cancelled"; break;
+            default: message << installMgr->lastFailureDetail(); break;
+        }
     }
 
     return message.str();
@@ -2126,6 +2180,7 @@ void ModuleManagerDialog::initializeInstallMgr() {
     installMgr_->setUserDisclaimerConfirmed(true);
     installMgr_->readInstallConf();
     syncInstallMgrTimeout();
+    verdadInstallMgr(installMgr_.get())->enforceSecureInstallConfig();
 }
 
 void ModuleManagerDialog::maybePromptToLoadInitialSources() {
@@ -2161,6 +2216,7 @@ void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent) {
     sources_.clear();
     installMgr_->readInstallConf();
     syncInstallMgrTimeout();
+    verdadInstallMgr(installMgr_.get())->enforceSecureInstallConfig();
 
     for (auto it = installMgr_->sources.begin(); it != installMgr_->sources.end(); ++it) {
         sword::InstallSource* src = it->second;
@@ -2964,6 +3020,7 @@ bool ModuleManagerDialog::confirmInstallPlan(
     if (moduleIndices.size() != 1) message << "s";
     message << "?\n\n";
 
+    bool hasInsecureSource = false;
     size_t downgradeCount = 0;
     const size_t limit = 14;
     for (size_t i = 0; i < moduleIndices.size(); ++i) {
@@ -2981,6 +3038,10 @@ bool ModuleManagerDialog::confirmInstallPlan(
 
         const ModuleRow& row = modules_[static_cast<size_t>(moduleIndex)];
         if (row.wouldDowngrade) ++downgradeCount;
+        if (!row.sourceType.empty() && row.sourceType != "DIR" &&
+            isInsecureRemoteSourceType(row.sourceType)) {
+            hasInsecureSource = true;
+        }
 
         message << row.moduleName;
         if (!row.shortDescription.empty()) {
@@ -2996,6 +3057,11 @@ bool ModuleManagerDialog::confirmInstallPlan(
         message << "\nWarning: " << downgradeCount << " selected module";
         if (downgradeCount != 1) message << "s";
         message << " will replace a newer local version with an older source version.\n";
+    }
+
+    if (hasInsecureSource) {
+        message << "\nWarning: Some modules are from an insecure source (HTTP/FTP). "
+                << "Data will be transmitted without encryption.\n";
     }
 
     message << "\nContinue?";
@@ -3110,7 +3176,7 @@ bool ModuleManagerDialog::applySourceUrl(SourceRow& row,
     if (schemePos == std::string::npos) {
         if (errorMessage) {
             *errorMessage =
-                "Remote URLs must include ftp://, http://, https://, or sftp://.";
+                "Remote URLs must include ftp://, http://, or https://.";
         }
         return false;
     }
@@ -3119,7 +3185,7 @@ bool ModuleManagerDialog::applySourceUrl(SourceRow& row,
     if (!isSupportedRemoteScheme(scheme)) {
         if (errorMessage) {
             *errorMessage =
-                "Unsupported remote URL scheme. Use ftp://, http://, https://, or sftp://.";
+                "Unsupported remote URL scheme. Use ftp://, http://, or https://.";
         }
         return false;
     }
@@ -3159,6 +3225,7 @@ bool ModuleManagerDialog::rewriteSourceConfiguration() {
     if (!installMgr_) return false;
 
     installMgr_->readInstallConf();
+    verdadInstallMgr(installMgr_.get())->enforceSecureInstallConfig();
     installMgr_->clearSources();
     syncInstallMgrTimeout();
 
@@ -3464,6 +3531,7 @@ bool ModuleManagerDialog::refreshSourceRow(size_t index) {
     // events can run.
     const bool isLocal = sources_[index].isLocal;
     const std::string caption = sources_[index].caption;
+    const std::string sourceType = sources_[index].type;
     const std::string sourceHost = sources_[index].source;
     sword::InstallSource* remoteSource = sources_[index].remoteSource;
 
@@ -3485,6 +3553,14 @@ bool ModuleManagerDialog::refreshSourceRow(size_t index) {
     }
 
     if (!confirmRemoteNetworkUse()) return false;
+
+    if (!sourceType.empty() && isInsecureRemoteSourceType(sourceType)) {
+        const int choice = fl_choice(
+            "Refresh from %s will use unencrypted HTTP/FTP. Continue?",
+            "Cancel", "Continue", nullptr, caption.c_str());
+        if (choice != 1) return false;
+    }
+
     syncInstallMgrTimeout();
     statusBox_->copy_label(("Refreshing " + caption + "...").c_str());
     Fl::check();
@@ -3542,6 +3618,26 @@ bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation) {
             return false;
         }
     }
+
+    // Warn about insecure sources before per-source refresh.
+    {
+        bool hasInsecureSource = false;
+        for (const auto& source : sources_) {
+            if (!source.isLocal &&
+                isInsecureRemoteSourceType(source.type)) {
+                hasInsecureSource = true;
+                break;
+            }
+        }
+        if (hasInsecureSource) {
+            const int choice = fl_choice(
+                "One or more sources use unencrypted HTTP/FTP. "
+                "Data will be transmitted without encryption. Continue?",
+                "Cancel", "Continue", nullptr);
+            if (choice != 1) return false;
+        }
+    }
+
     refreshSourcesInternal(true);
     refreshModules();
     return true;

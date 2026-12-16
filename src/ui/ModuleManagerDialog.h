@@ -40,7 +40,7 @@ public:
 private:
     struct SourceRow {
         std::string caption;
-        std::string type;      // FTP/HTTP/HTTPS/SFTP/DIR
+        std::string type;      // FTP/HTTP/HTTPS/DIR
         std::string source;    // host or local dir
         std::string directory; // remote path
         std::string username;
