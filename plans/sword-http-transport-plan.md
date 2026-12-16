@@ -592,12 +592,11 @@ then stop and report.
 ```
 
 **HANDOFF (filled in by agent after completion):**
-Status: TBD
-Sessions/commits:
-What shipped:
-Tests / evidence:
-Open:
-Pointer for next session:
+Status: DONE
+Sessions/commits: 803f23b — Session 5: adversarial review fixes — MAXFILESIZE bound, fallback classification, regression tests.
+What shipped: HttpTransport.cpp (MAXFILESIZE_LARGE bound, FILESIZE_EXCEEDED handler); ModuleInstallManager.cpp (fallback only on NotFound for HTTP/HTTPS); HttpTransportTests.cpp (oversized listing regression test); ModuleManagerTests.cpp (fix mock fallback test)
+Tests / evidence: 24/24 transport, 8/8 integration, all module-manager, 13/13 ctest pass (100%)
+Open: All sessions complete. Manual UI smoke test not run (no display). Pre-existing html-layout submodule issue resolved (test now passes).
 
 ---
 
