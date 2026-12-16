@@ -553,6 +553,11 @@ void testTransferErrorHelpers() {
     require(containsCaseInsensitive(failedFtp, "ftp") &&
                 failedFtp != failed,
             "transferErrorSummary(-1, FTP) adds FTP hint");
+    require(containsCaseInsensitive(failedFtp, "data") &&
+                containsCaseInsensitive(failedFtp, "blocked") &&
+                containsCaseInsensitive(failedFtp, "https"),
+            "transferErrorSummary(-1, FTP) says data connections may be "
+            "blocked and suggests HTTPS");
 
     const std::string failedHttps = verdad::transferErrorSummary(-1, "HTTPS");
     require(!containsCaseInsensitive(failedHttps, "ftp"),
