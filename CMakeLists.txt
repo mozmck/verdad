@@ -143,12 +143,19 @@ find_package(Threads REQUIRED)
 # zlib (metadata archive validation)
 find_package(ZLIB REQUIRED)
 
+# libcurl (HTTP transport)
+find_package(CURL REQUIRED)
+
+# OpenSSL (test HTTPS server only)
+find_package(OpenSSL REQUIRED)
+
 # --- Source files ---
 set(SOURCES
     src/main.cpp
     src/app/VerdadApp.cpp
     src/app/PlatformPaths.cpp
     src/import/ImportedModuleManager.cpp
+    src/sword/HttpTransport.cpp
     src/sword/ModuleInstallManager.cpp
     src/sword/ModuleSourceConfig.cpp
     src/sword/ScriptureLink.cpp
@@ -194,6 +201,7 @@ set(HEADERS
     src/app/PerfTrace.h
     src/app/PlatformPaths.h
     src/import/ImportedModuleManager.h
+    src/sword/HttpTransport.h
     src/sword/ModuleInstallManager.h
     src/sword/ModuleSourceConfig.h
     src/sword/ScriptureLink.h
@@ -269,7 +277,6 @@ if(WIN32)
     target_compile_definitions(verdad-bench PRIVATE NOMINMAX)
     # Static SWORD on Windows has unresolved refs to curl, zlib, and bzip2;
     # link them explicitly via the vcpkg-provided static packages.
-    find_package(CURL REQUIRED)
     find_package(ZLIB REQUIRED)
     find_package(BZip2 REQUIRED)
     target_link_libraries(verdad PRIVATE CURL::libcurl ZLIB::ZLIB BZip2::BZip2)
@@ -291,6 +298,7 @@ target_include_directories(verdad-bench PRIVATE
 # Link libraries
 target_link_libraries(verdad PRIVATE
     fltk::images
+    CURL::libcurl
     ${SWORD_LIBRARIES}
     SQLite::SQLite3
     litehtml
@@ -300,6 +308,7 @@ target_link_libraries(verdad PRIVATE
 
 target_link_libraries(verdad-bench PRIVATE
     fltk::images
+    CURL::libcurl
     ${SWORD_LIBRARIES}
     SQLite::SQLite3
     litehtml
@@ -336,6 +345,27 @@ if(BUILD_TESTING)
             CURL::libcurl ZLIB::ZLIB BZip2::BZip2)
     endif()
     add_test(NAME module-manager COMMAND verdad-module-manager-tests)
+
+    add_executable(verdad-http-transport-tests
+        tests/HttpTransportTests.cpp
+        src/sword/HttpTransport.cpp
+    )
+    target_include_directories(verdad-http-transport-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${SWORD_INCLUDE_DIRS}
+    )
+    target_link_libraries(verdad-http-transport-tests PRIVATE
+        CURL::libcurl
+        OpenSSL::SSL
+        OpenSSL::Crypto
+        ZLIB::ZLIB
+        ${SWORD_LIBRARIES}
+        Threads::Threads
+    )
+    if(WIN32)
+        target_compile_definitions(verdad-http-transport-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME http-transport COMMAND verdad-http-transport-tests)
 
     add_executable(verdad-html-layout-tests tests/HtmlLayoutTests.cpp)
     target_link_libraries(verdad-html-layout-tests PRIVATE litehtml)
