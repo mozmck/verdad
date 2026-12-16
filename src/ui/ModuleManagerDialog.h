@@ -128,6 +128,7 @@ private:
     Fl_Box* statusBox_ = nullptr;
     Fl_Button* clearFiltersButton_ = nullptr;
     Fl_Button* installButton_ = nullptr;
+    Fl_Button* uninstallButton_ = nullptr;
     Fl_Button* closeButton_ = nullptr;
 
     int moduleBrowserColWidths_[10] = {36, 130, 260, 120, 130, 150, 90, 90, 55, 0};
@@ -158,6 +159,7 @@ private:
     void updateModuleBrowserColumns();
     void updateStatusBox();
     void updateInstallButton();
+    void updateUninstallButton();
     void updateSourceFilterButton();
     int selectedVisibleRow() const;
     std::vector<int> checkedModuleRows() const;
@@ -197,6 +199,7 @@ private:
 
     void clearFilters();
     void installOrUpdateSelectedModules();
+    void uninstallSelectedModules();
     bool confirmRemoteNetworkUse();
 
     static void onChooseSources(Fl_Widget* w, void* data);
@@ -205,6 +208,7 @@ private:
     static void onClearFilters(Fl_Widget* w, void* data);
     static void onModuleSelectionChanged(Fl_Widget* w, void* data);
     static void onInstallUpdate(Fl_Widget* w, void* data);
+    static void onUninstall(Fl_Widget* w, void* data);
 
     friend class SourceManagerDialog;
     friend class SourceManagerTable;
