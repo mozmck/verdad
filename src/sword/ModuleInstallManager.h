@@ -5,6 +5,8 @@
 
 #include <string>
 
+#include "sword/HttpTransport.h"
+
 namespace verdad {
 
 class VerdadInstallMgr : public sword::InstallMgr {
@@ -18,6 +20,12 @@ public:
     const std::string& lastTransferSourceType() const;
     const std::string& lastTransferPath() const;
     bool lastTransferWasDirectory() const;
+
+    FailureKind lastFailureKind() const { return lastFailureKind_; }
+    int lastHttpStatus() const { return lastHttpStatus_; }
+    const std::string& lastFailureDetail() const { return lastFailureDetail_; }
+
+    void enforceSecureInstallConfig();
 
     int remoteCopy(sword::InstallSource* is,
                    const char* src,
@@ -69,6 +77,10 @@ private:
     std::string lastTransferSourceType_;
     std::string lastTransferPath_;
     bool lastTransferWasDirectory_ = false;
+
+    FailureKind lastFailureKind_ = FailureKind::None;
+    int lastHttpStatus_ = 0;
+    std::string lastFailureDetail_;
 };
 
 void saveInstallConfPreservingLocalSources(sword::InstallMgr& manager);
