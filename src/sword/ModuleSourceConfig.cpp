@@ -182,6 +182,13 @@ bool isFtpProtocol(const std::string& protocol) {
 
 }  // namespace
 
+bool isSafeSourceUid(const std::string& uid) {
+    if (uid.empty() || uid == "." || uid == "..") return false;
+    if (uid.find('/') != std::string::npos) return false;
+    if (uid.find('\\') != std::string::npos) return false;
+    return true;
+}
+
 std::vector<MasterRepoEntry> parseMasterRepoList(const std::string& text) {
     std::vector<MasterRepoEntry> entries;
     std::string line;
@@ -211,6 +218,7 @@ std::vector<MasterRepoEntry> parseMasterRepoList(const std::string& text) {
         uidKey = trim(uidKey);
         rest = trim(rest);
         if (uidKey.empty() || rest.empty()) continue;
+        if (!isSafeSourceUid(uidKey)) continue;
 
         if (rest == "REMOVE") {
             MasterRepoEntry entry;

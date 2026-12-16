@@ -276,6 +276,38 @@ void testSelectPreferredMasterEntries() {
             "eBible.org old FTPSource entry dropped");
 }
 
+void testParseRejectsUnsafeUid() {
+    const std::string hostile =
+        "[Repos]\n"
+        "20220529224400=HTTPSPackagePreference=Good|good.example.org|/pub|||20220529224400\n"
+        "../../.sword=HTTPSPackagePreference=Escape|evil.example.org|/pub|||../../.sword\n"
+        "..=HTTPSPackagePreference=DotDot|evil.example.org|/pub|||..\n"
+        ".=HTTPSPackagePreference=Dot|evil.example.org|/pub|||.\n"
+        "a/b=HTTPSPackagePreference=Slash|evil.example.org|/pub|||a/b\n"
+        "a\\b=HTTPSPackagePreference=Backslash|evil.example.org|/pub|||a\\b\n"
+        "20240101000000=REMOVE\n"
+        "../../remove=REMOVE\n";
+    const auto entries = verdad::parseMasterRepoList(hostile);
+    require(findByUid(entries, "20220529224400") != nullptr,
+            "valid timestamp uid kept");
+    require(findByUid(entries, "20240101000000") != nullptr,
+            "valid REMOVE uid kept");
+    require(findByUid(entries, "../../.sword") == nullptr,
+            "traversal uid skipped");
+    require(findByUid(entries, "..") == nullptr, "dot-dot uid skipped");
+    require(findByUid(entries, ".") == nullptr, "dot uid skipped");
+    require(findByUid(entries, "a/b") == nullptr, "slash uid skipped");
+    require(findByUid(entries, "a\\b") == nullptr, "backslash uid skipped");
+    require(findByUid(entries, "../../remove") == nullptr,
+            "traversal REMOVE uid skipped");
+    for (const auto& entry : entries) {
+        require(!entry.uid.empty() && entry.uid != "." && entry.uid != ".." &&
+                    entry.uid.find('/') == std::string::npos &&
+                    entry.uid.find('\\') == std::string::npos,
+                "parsed uid is path-safe: " + entry.uid);
+    }
+}
+
 void testPreferSecureTransport() {
     {
         verdad::MasterRepoEntry entry;
@@ -868,6 +900,116 @@ void testRefreshHandlesMissingCache() {
             "fresh refresh leaves no mods.d.backup");
 }
 
+void testRefreshRecoversInterruptedBackup() {
+    {
+        TempDir temp("refresh-recover-mods");
+        const std::string installPath = (temp.path / "InstallMgr").string();
+        const std::string uidDir = (temp.path / "InstallMgr" / "uid").string();
+        // Simulate a refresh killed after renaming mods.d -> mods.d.backup.
+        writeFile(std::filesystem::path(uidDir) / "mods.d.backup" / "old.conf",
+                  "[OLD]\nDataPath=./\n");
+        require(!std::filesystem::exists(
+                    std::filesystem::path(uidDir) / "mods.d"),
+                "precondition: mods.d absent in crash state");
+
+        TestInstallMgr mgr(installPath.c_str());
+        mgr.setUserDisclaimerConfirmed(true);
+
+        sword::InstallSource source("HTTP");
+        source.caption = "Test";
+        source.source = "example.org";
+        source.directory = "/pub";
+        source.uid = "uid";
+        source.localShadow = uidDir.c_str();
+
+        mgr.nextRc = -1;
+        mgr.writePayload = false;
+        const int rc = mgr.refreshRemoteSource(&source);
+        require(rc == -1, "failed refresh after mods crash returns -1");
+        const auto oldConf =
+            std::filesystem::path(uidDir) / "mods.d" / "old.conf";
+        require(std::filesystem::exists(oldConf),
+                "crash-leftover mods.d.backup restored before failed refresh");
+        require(readBinary(oldConf) == "[OLD]\nDataPath=./\n",
+                "restored mods.d content survives failed refresh");
+        require(!std::filesystem::exists(
+                    std::filesystem::path(uidDir) / "mods.d.backup"),
+                "no mods.d.backup left after failed refresh following crash "
+                "recovery");
+    }
+    {
+        TempDir temp("refresh-recover-archive");
+        const std::string installPath = (temp.path / "InstallMgr").string();
+        const std::string uidDir = (temp.path / "InstallMgr" / "uid").string();
+        // Simulate a refresh killed after renaming mods.d.tar.gz -> backup.
+        writeFile(std::filesystem::path(uidDir) / "mods.d" / "old.conf",
+                  "[OLD]\nDataPath=./\n");
+        writeFile(std::filesystem::path(uidDir) / "mods.d.tar.gz.backup",
+                  "old-archive");
+        require(!std::filesystem::exists(
+                    std::filesystem::path(uidDir) / "mods.d.tar.gz"),
+                "precondition: mods.d.tar.gz absent in archive crash state");
+
+        TestInstallMgr mgr(installPath.c_str());
+        mgr.setUserDisclaimerConfirmed(true);
+
+        sword::InstallSource source("HTTP");
+        source.caption = "Test";
+        source.source = "example.org";
+        source.directory = "/pub";
+        source.uid = "uid";
+        source.localShadow = uidDir.c_str();
+
+        mgr.nextRc = -1;
+        mgr.writePayload = false;
+        const int rc = mgr.refreshRemoteSource(&source);
+        require(rc == -1, "failed refresh after archive crash returns -1");
+        const auto archive =
+            std::filesystem::path(uidDir) / "mods.d.tar.gz";
+        require(std::filesystem::exists(archive),
+                "crash-leftover archive backup restored before failed refresh");
+        require(readBinary(archive) == "old-archive",
+                "restored archive content survives failed refresh");
+        require(std::filesystem::exists(std::filesystem::path(uidDir) /
+                                        "mods.d" / "old.conf"),
+                "mods.d survives failed refresh after archive recovery");
+        require(!std::filesystem::exists(
+                    std::filesystem::path(uidDir) /
+                    "mods.d.tar.gz.backup"),
+                "no archive backup left after failed refresh following crash "
+                "recovery");
+    }
+}
+
+void testRefreshRejectsUnsafeUid() {
+    TempDir temp("refresh-unsafe-uid");
+    const std::string installPath = (temp.path / "InstallMgr").string();
+
+    TestInstallMgr mgr(installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    mgr.nextRc = -1;
+    mgr.writePayload = false;
+
+    const std::vector<std::string> badUids = {
+        "../escape", "..", ".", "", "a/b", "a\\b"};
+    for (const std::string& badUid : badUids) {
+        sword::InstallSource source("HTTP");
+        source.caption = "Evil";
+        source.source = "example.org";
+        source.directory = "/pub";
+        source.uid = badUid.c_str();
+        const int copiesBefore = mgr.copyCalls;
+        const int rc = mgr.refreshRemoteSource(&source);
+        require(rc == -1, "unsafe uid rejected: '" + badUid + "'");
+        require(mgr.copyCalls == copiesBefore,
+                "unsafe uid rejected before any download: '" + badUid + "'");
+    }
+    require(!std::filesystem::exists(temp.path / "escape"),
+            "traversal uid creates no directory outside InstallMgr");
+    require(!std::filesystem::exists(temp.path / "uid"),
+            "unsafe refresh creates no stray cache directory");
+}
+
 void testSaveInstallConfPreservingLocalSources() {
     TempDir temp("preserve-local");
     const std::string installPath = (temp.path / "InstallMgr").string();
@@ -1437,6 +1579,7 @@ void testRefreshSourceListUpdatesCaptionByUid() {
 int main() {
     testParseMasterRepoList();
     testSelectPreferredMasterEntries();
+    testParseRejectsUnsafeUid();
     testPreferSecureTransport();
     testSourceMetadataLooksUsable();
     testValidateMetadataArchive();
@@ -1446,6 +1589,8 @@ int main() {
     testRefreshExtractsValidArchive();
     testRefreshFallsBackToDirectoryTransfer();
     testRefreshHandlesMissingCache();
+    testRefreshRecoversInterruptedBackup();
+    testRefreshRejectsUnsafeUid();
     testSaveInstallConfPreservingLocalSources();
     testRefreshSourceListOverHttps();
     testRefreshSourceListFallsBackToFtp();
