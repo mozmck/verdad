@@ -812,6 +812,7 @@ public:
     void activateClose();
     int rowIndexForCaption(const std::string& caption) const;
     void setSelectedCaption(const std::string& caption);
+    bool isOwnerBusy() const;
     void updateButtons();
     void updateTimeoutButton();
     const ModuleManagerDialog::SourceRow* rowAt(int row) const;
@@ -905,7 +906,7 @@ public:
     }
 
     void beginEditing(int row, int col) {
-        if (!dialog_ || col < 1 || col > 2) return;
+        if (!dialog_ || dialog_->isOwnerBusy() || col < 1 || col > 2) return;
         if (!finishEditing(true)) return;
 
         editRow_ = row;
@@ -926,6 +927,11 @@ public:
 
     bool finishEditing(bool commit) {
         if (!editorVisible()) return true;
+        if (commit && dialog_ && dialog_->isOwnerBusy()) {
+            // Do not mutate source configuration while a refresh/install holds
+            // InstallSource pointers; cancel the pending edit instead.
+            commit = false;
+        }
         if (commit && dialog_) {
             const std::string value = safeText(editor_->value());
             committingEdit_ = true;
@@ -1056,6 +1062,8 @@ private:
     }
 
     void handleTableEvent() {
+        if (dialog_ && dialog_->isOwnerBusy()) return;
+
         const int row = callback_row();
         const int col = callback_col();
         const TableContext context = callback_context();
@@ -1167,7 +1175,12 @@ void SourceManagerDialog::openModal() {
     }
 }
 
+bool SourceManagerDialog::isOwnerBusy() const {
+    return owner_ && owner_->isSourceRefreshBusy();
+}
+
 void SourceManagerDialog::refreshFromOwner(const std::string& preferredCaption) {
+    if (isOwnerBusy()) return;
     if (!preferredCaption.empty()) {
         selectedCaption_ = preferredCaption;
     }
@@ -1184,6 +1197,7 @@ void SourceManagerDialog::refreshFromOwner(const std::string& preferredCaption) 
 bool SourceManagerDialog::applyCellEdit(int row,
                                         int col,
                                         const std::string& text) {
+    if (isOwnerBusy()) return true;
     if (!owner_ || row < 0 || row >= static_cast<int>(owner_->sources_.size())) {
         return true;
     }
@@ -1215,7 +1229,7 @@ bool SourceManagerDialog::applyCellEdit(int row,
 }
 
 void SourceManagerDialog::toggleFilter(int row) {
-    if (!owner_) return;
+    if (!owner_ || isOwnerBusy()) return;
     const auto* source = rowAt(row);
     if (!source) return;
 
@@ -1225,7 +1239,7 @@ void SourceManagerDialog::toggleFilter(int row) {
 }
 
 void SourceManagerDialog::activateRowRefresh(int row) {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
     const auto* source = rowAt(row);
     if (!source) return;
@@ -1236,7 +1250,7 @@ void SourceManagerDialog::activateRowRefresh(int row) {
 }
 
 void SourceManagerDialog::activateRemove() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
 
     const int row = table_->selectedRow();
@@ -1247,7 +1261,7 @@ void SourceManagerDialog::activateRemove() {
 }
 
 void SourceManagerDialog::activateAddRemote() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
 
     const std::string caption = owner_->addRemoteSourceRow();
@@ -1258,7 +1272,7 @@ void SourceManagerDialog::activateAddRemote() {
 }
 
 void SourceManagerDialog::activateAddLocal() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
 
     const std::string caption = owner_->addLocalSourceRow();
@@ -1267,7 +1281,7 @@ void SourceManagerDialog::activateAddLocal() {
 }
 
 void SourceManagerDialog::activateRefreshAll() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
     if (owner_->refreshAllSources()) {
         refreshFromOwner(selectedCaption_);
@@ -1275,7 +1289,7 @@ void SourceManagerDialog::activateRefreshAll() {
 }
 
 void SourceManagerDialog::activateTimeout() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
     owner_->promptForInstallTimeout();
     updateTimeoutButton();
@@ -2141,6 +2155,7 @@ void ModuleManagerDialog::syncInstallMgrTimeout() {
 
 void ModuleManagerDialog::setInstallTimeoutMillis(int timeoutMillis,
                                                   bool rememberChoice) {
+    if (sourceRefreshBusy_) return;
     const int effectiveTimeout = rememberChoice
         ? clampInstallTimeoutMillis(timeoutMillis)
         : kDefaultInstallTimeoutMillis;
@@ -2168,6 +2183,7 @@ void ModuleManagerDialog::setInstallTimeoutMillis(int timeoutMillis,
 }
 
 void ModuleManagerDialog::promptForInstallTimeout() {
+    if (sourceRefreshBusy_) return;
     const int currentSeconds = std::max(1, effectiveInstallTimeoutMillis() / 1000);
     const int defaultSeconds = kDefaultInstallTimeoutMillis / 1000;
 
@@ -2242,6 +2258,12 @@ void ModuleManagerDialog::maybePromptToLoadInitialSources() {
 }
 
 void ModuleManagerDialog::refreshSources(bool refreshRemoteContent) {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return;
+    refreshSourcesInternal(refreshRemoteContent);
+}
+
+void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent) {
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return;
 
@@ -2309,18 +2331,24 @@ void ModuleManagerDialog::refreshSources(bool refreshRemoteContent) {
 
     if (refreshRemoteContent) {
         std::vector<std::string> refreshFailures;
-        for (const auto& src : sources_) {
-            if (src.isLocal || !src.remoteSource || trimCopy(src.source).empty()) continue;
-            statusBox_->copy_label(("Refreshing " + src.caption + "...").c_str());
+        for (size_t i = 0; i < sources_.size(); ++i) {
+            // Copy everything needed before Fl::check() or the network call;
+            // never hold a SourceRow reference across either.
+            const bool isLocal = sources_[i].isLocal;
+            const std::string caption = sources_[i].caption;
+            const std::string sourceText = sources_[i].source;
+            sword::InstallSource* remoteSource = sources_[i].remoteSource;
+            if (isLocal || !remoteSource || trimCopy(sourceText).empty()) continue;
+            statusBox_->copy_label(("Refreshing " + caption + "...").c_str());
             Fl::check();
             if (auto* manager = verdadInstallMgr(installMgr_.get())) {
                 manager->resetLastTransferState();
             }
-            const int rc = installMgr_->refreshRemoteSource(src.remoteSource);
+            const int rc = installMgr_->refreshRemoteSource(remoteSource);
             if (rc != 0) {
                 refreshFailures.push_back(
                     describeRefreshFailure(
-                        src.caption,
+                        caption,
                         rc,
                         verdadInstallMgr(installMgr_.get())));
             }
@@ -3124,6 +3152,7 @@ void ModuleManagerDialog::persistModuleManagerSettings() {
 }
 
 void ModuleManagerDialog::openSourceManager() {
+    if (sourceRefreshBusy_) return;
     SourceManagerDialog dialog(this);
     dialog.openModal();
 }
@@ -3233,6 +3262,8 @@ bool ModuleManagerDialog::applySourceUrl(SourceRow& row,
 }
 
 bool ModuleManagerDialog::rewriteSourceConfiguration() {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return false;
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return false;
 
@@ -3274,7 +3305,7 @@ bool ModuleManagerDialog::rewriteSourceConfiguration() {
     }
     conf.save();
 
-    refreshSources(false);
+    refreshSourcesInternal(false);
     refreshModules();
     persistModuleManagerSettings();
     return true;
@@ -3283,6 +3314,10 @@ bool ModuleManagerDialog::rewriteSourceConfiguration() {
 bool ModuleManagerDialog::updateSourceCaption(size_t index,
                                               const std::string& text,
                                               std::string* errorMessage) {
+    if (sourceRefreshBusy_) {
+        if (errorMessage) *errorMessage = "A source refresh is in progress.";
+        return false;
+    }
     if (index >= sources_.size()) return false;
 
     const std::string caption = trimCopy(text);
@@ -3322,6 +3357,10 @@ bool ModuleManagerDialog::updateSourceCaption(size_t index,
 bool ModuleManagerDialog::updateSourceUrl(size_t index,
                                           const std::string& text,
                                           std::string* errorMessage) {
+    if (sourceRefreshBusy_) {
+        if (errorMessage) *errorMessage = "A source refresh is in progress.";
+        return false;
+    }
     if (index >= sources_.size()) return false;
 
     const std::vector<SourceRow> previousSources = sources_;
@@ -3384,6 +3423,7 @@ void ModuleManagerDialog::replaceSelectedSourceCaption(const std::string& oldCap
 }
 
 std::string ModuleManagerDialog::addRemoteSourceRow() {
+    if (sourceRefreshBusy_) return "";
     auto makeUniqueCaption = [&](const std::string& base) {
         std::string candidate = base;
         int suffix = 2;
@@ -3433,6 +3473,7 @@ std::string ModuleManagerDialog::addRemoteSourceRow() {
 }
 
 std::string ModuleManagerDialog::addLocalSourceRow() {
+    if (sourceRefreshBusy_) return "";
     std::string startDir = userHomeDir().empty() ? "." : userHomeDir();
     const char* dirRaw = fl_dir_chooser("Select local module source directory",
                                         startDir.c_str());
@@ -3491,6 +3532,7 @@ std::string ModuleManagerDialog::addLocalSourceRow() {
 }
 
 bool ModuleManagerDialog::removeSourceRow(size_t index) {
+    if (sourceRefreshBusy_) return false;
     if (index >= sources_.size()) return false;
 
     const std::string caption = sources_[index].caption;
@@ -3520,58 +3562,69 @@ bool ModuleManagerDialog::removeSourceRow(size_t index) {
 }
 
 bool ModuleManagerDialog::refreshSourceRow(size_t index) {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return false;
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return false;
     if (index >= sources_.size()) return false;
 
-    const SourceRow& source = sources_[index];
-    if (source.isLocal) {
-        refreshSources(false);
+    // Copy row fields and the InstallSource pointer before any dialog,
+    // Fl::check(), or SWORD call so no reference or pointer is read after
+    // events can run.
+    const bool isLocal = sources_[index].isLocal;
+    const std::string caption = sources_[index].caption;
+    const std::string sourceHost = sources_[index].source;
+    sword::InstallSource* remoteSource = sources_[index].remoteSource;
+
+    if (isLocal) {
+        refreshSourcesInternal(false);
         refreshModules();
         if (statusBox_) statusBox_->copy_label("Sources refreshed.");
         return true;
     }
 
-    if (trimCopy(source.source).empty()) {
-        fl_alert("Enter a remote URL for %s first.", source.caption.c_str());
+    if (trimCopy(sourceHost).empty()) {
+        fl_alert("Enter a remote URL for %s first.", caption.c_str());
         return false;
     }
 
-    if (!source.remoteSource) {
-        fl_alert("Remote source is not available for %s yet.", source.caption.c_str());
+    if (!remoteSource) {
+        fl_alert("Remote source is not available for %s yet.", caption.c_str());
         return false;
     }
 
     if (!confirmRemoteNetworkUse()) return false;
     syncInstallMgrTimeout();
-    statusBox_->copy_label(("Refreshing " + source.caption + "...").c_str());
+    statusBox_->copy_label(("Refreshing " + caption + "...").c_str());
     Fl::check();
     if (auto* manager = verdadInstallMgr(installMgr_.get())) {
         manager->resetLastTransferState();
     }
-    const int rc = installMgr_->refreshRemoteSource(source.remoteSource);
+    const int rc = installMgr_->refreshRemoteSource(remoteSource);
     if (rc != 0) {
         const std::string message =
             describeRefreshFailure(
-                source.caption,
+                caption,
                 rc,
                 verdadInstallMgr(installMgr_.get()));
         fl_alert("%s", message.c_str());
         statusBox_->copy_label(
             ("Refresh failed: " +
              refreshErrorBrief(rc, verdadInstallMgr(installMgr_.get()))).c_str());
-        refreshSources(false);
+        refreshSourcesInternal(false);
         refreshModules();
         return false;
     }
 
     statusBox_->copy_label("Sources refreshed.");
-    refreshSources(false);
+    refreshSourcesInternal(false);
     refreshModules();
     return true;
 }
 
 bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation) {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return false;
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return false;
     if (!skipNetworkConfirmation && !confirmRemoteNetworkUse()) return false;
@@ -3593,17 +3646,19 @@ bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation) {
                  refreshErrorBrief(
                      rc,
                      verdadInstallMgr(installMgr_.get()))).c_str());
-            refreshSources(false);
+            refreshSourcesInternal(false);
             refreshModules();
             return false;
         }
     }
-    refreshSources(true);
+    refreshSourcesInternal(true);
     refreshModules();
     return true;
 }
 
 void ModuleManagerDialog::installOrUpdateSelectedModules() {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return;
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return;
 
@@ -3620,7 +3675,7 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
             continue;
         }
 
-        const ModuleRow& row = modules_[static_cast<size_t>(moduleIndex)];
+        const ModuleRow row = modules_[static_cast<size_t>(moduleIndex)];
         if (row.sourceType == "DIR") {
             if (row.sourcePath.empty()) {
                 fl_alert("Local source path is missing for %s.",
@@ -3673,7 +3728,7 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
             continue;
         }
 
-        const ModuleRow& row = modules_[static_cast<size_t>(moduleIndex)];
+        const ModuleRow row = modules_[static_cast<size_t>(moduleIndex)];
         statusBox_->copy_label(
             ("Installing " + std::to_string(i + 1) + "/" +
              std::to_string(moduleIndices.size()) + ": " +
@@ -3730,7 +3785,7 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
                     continue;
                 }
 
-                const ModuleRow& row = modules_[static_cast<size_t>(moduleIndex)];
+                const ModuleRow row = modules_[static_cast<size_t>(moduleIndex)];
                 if (isSearchableResourceTypeToken(
                         searchResourceTypeTokenForModuleType(row.moduleType))) {
                     app_->searchIndexer()->queueModuleIndex(row.moduleName, true);
@@ -3739,7 +3794,7 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
         }
     }
 
-    refreshSources(false);
+    refreshSourcesInternal(false);
     refreshModules();
 
     if (failureMessages.empty()) {
