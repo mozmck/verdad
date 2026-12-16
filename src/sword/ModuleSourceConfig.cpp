@@ -544,8 +544,8 @@ std::string transferErrorSummary(int rc, const std::string& protocol) {
     }
     if ((rc == -1 || rc == -2) && isFtpProtocol(protocol)) {
         message +=
-            " FTP servers may be slow or unavailable; try again later or "
-            "choose another source.";
+            " FTP data connections may be blocked on this network; try an "
+            "HTTPS source instead.";
     }
     return message;
 }
