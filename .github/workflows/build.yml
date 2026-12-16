@@ -133,7 +133,8 @@ jobs:
   build-macos-arm64:
     # macos-14 images were retired from GitHub Actions on 2026-11-02.
     runs-on: macos-15
-    timeout-minutes: 15
+    # Queue wait counts toward timeout-minutes; macOS runners can queue 15+ min.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -221,7 +222,8 @@ jobs:
     # Do not use Homebrew here: it has no Intel bottles and builds ccache's
     # dependency tree from source (hours), exceeding the job timeout.
     runs-on: macos-15-intel
-    timeout-minutes: 15
+    # Queue wait counts toward timeout-minutes; macOS runners can queue 15+ min.
+    timeout-minutes: 60
     steps:
       - name: Checkout
         uses: actions/checkout@v6
