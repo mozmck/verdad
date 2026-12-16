@@ -324,6 +324,9 @@ if(BUILD_TESTING)
         ${SWORD_INCLUDE_DIRS}
     )
     target_link_libraries(verdad-sword-text-tests PRIVATE ${SWORD_LIBRARIES})
+    if(WIN32)
+        target_link_libraries(verdad-sword-text-tests PRIVATE ZLIB::ZLIB)
+    endif()
     add_test(NAME sword-text-compatibility COMMAND verdad-sword-text-tests)
 
     add_executable(verdad-module-manager-tests
@@ -443,6 +446,7 @@ if(BUILD_TESTING)
     endif()
     if(WIN32)
         target_compile_definitions(verdad-search-tests PRIVATE NOMINMAX)
+        target_link_libraries(verdad-search-tests PRIVATE ZLIB::ZLIB BZip2::BZip2)
     endif()
     add_test(NAME search-regressions COMMAND verdad-search-tests)
 
