@@ -25,6 +25,7 @@
 #include <FL/fl_ask.H>
 #include <FL/fl_draw.H>
 
+#include <iostream>
 #include <installmgr.h>
 #include <markupfiltmgr.h>
 #include <remotetrans.h>
@@ -55,6 +56,7 @@ constexpr int kBottomBarHeight = 42;
 constexpr int kStatusBoxHeight = 26;
 constexpr int kInstallButtonWidth = 120;
 constexpr int kCloseButtonWidth = 80;
+constexpr int kUninstallButtonWidth = 80;
 constexpr int kTimeoutButtonWidth = 110;
 constexpr int kDefaultInstallTimeoutMillis = 180000;
 constexpr int kMinInstallTimeoutMillis = 10000;
@@ -1936,13 +1938,21 @@ void ModuleManagerDialog::resize(int X, int Y, int W, int H) {
     if (statusBox_) {
         statusBox_->resize(kMargin, H - 38,
                            W - (2 * kMargin) - kInstallButtonWidth -
-                               kCloseButtonWidth - 20,
+                               kUninstallButtonWidth - kCloseButtonWidth - 30,
                            kStatusBoxHeight);
     }
     if (installButton_) {
-        installButton_->resize(W - kMargin - kCloseButtonWidth - 10 - kInstallButtonWidth,
-                               H - kBottomBarHeight,
-                               kInstallButtonWidth, 30);
+        installButton_->resize(
+            W - kMargin - kCloseButtonWidth - 10 - kUninstallButtonWidth -
+                10 - kInstallButtonWidth,
+            H - kBottomBarHeight,
+            kInstallButtonWidth, 30);
+    }
+    if (uninstallButton_) {
+        uninstallButton_->resize(
+            W - kMargin - kCloseButtonWidth - 10 - kUninstallButtonWidth,
+            H - kBottomBarHeight,
+            kUninstallButtonWidth, 30);
     }
     if (closeButton_) {
         closeButton_->resize(W - kMargin - kCloseButtonWidth,
@@ -2061,9 +2071,13 @@ void ModuleManagerDialog::buildUi() {
     statusBox_ = new Fl_Box(10, h() - 38, w() - 250, 26, "");
     statusBox_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
-    installButton_ = new Fl_Button(w() - 220, h() - 42, kInstallButtonWidth, 30,
+    installButton_ = new Fl_Button(w() - 310, h() - 42, kInstallButtonWidth, 30,
                                    "Install/Update");
     installButton_->callback(onInstallUpdate, this);
+
+    uninstallButton_ = new Fl_Button(w() - 170, h() - 42, kUninstallButtonWidth, 30,
+                                     "Uninstall");
+    uninstallButton_->callback(onUninstall, this);
 
     closeButton_ = new Fl_Button(w() - 90, h() - 42, kCloseButtonWidth, 30, "Close");
     closeButton_->callback(
@@ -2077,6 +2091,7 @@ void ModuleManagerDialog::buildUi() {
     resizable(this);
     updateSourceFilterButton();
     updateInstallButton();
+    updateUninstallButton();
     updateStatusBox();
 }
 
@@ -2278,6 +2293,7 @@ void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent) {
 
     if (refreshRemoteContent) {
         std::vector<std::string> refreshFailures;
+        std::vector<std::string> fullFailures;
         for (size_t i = 0; i < sources_.size(); ++i) {
             // Copy everything needed before Fl::check() or the network call;
             // never hold a SourceRow reference across either.
@@ -2293,15 +2309,47 @@ void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent) {
             }
             const int rc = installMgr_->refreshRemoteSource(remoteSource);
             if (rc != 0) {
-                refreshFailures.push_back(
+                fullFailures.push_back(
                     describeRefreshFailure(
-                        caption,
-                        rc,
+                        caption, rc,
                         verdadInstallMgr(installMgr_.get())));
+
+                // Build a short per-source summary line.
+                const auto* mgr = verdadInstallMgr(installMgr_.get());
+                std::string brief = refreshErrorBrief(rc, mgr);
+                if (!sourceText.empty()) brief = sourceText + " — " + brief;
+                if (mgr && mgr->lastFailureKind() != FailureKind::None) {
+                    std::string detail;
+                    switch (mgr->lastFailureKind()) {
+                        case FailureKind::NetworkTimeout: detail = "timed out"; break;
+                        case FailureKind::Tls:             detail = "TLS error"; break;
+                        case FailureKind::Redirect:        detail = "redirect error"; break;
+                        case FailureKind::HttpStatus:      detail = "HTTP " + std::to_string(mgr->lastHttpStatus()); break;
+                        case FailureKind::Cancelled:       detail = "cancelled"; break;
+                        default: break;
+                    }
+                    if (!detail.empty()) brief += " (" + detail + ")";
+                }
+                refreshFailures.push_back(brief);
             }
         }
         if (!refreshFailures.empty()) {
-            fl_alert("%s", joinMessageBlocks(refreshFailures).c_str());
+            // Truncate dialog to at most 2 entries; full details go to stderr.
+            std::ostringstream alertMsg;
+            const size_t shown = std::min<size_t>(refreshFailures.size(), 2);
+            for (size_t i = 0; i < shown; ++i) {
+                if (i > 0) alertMsg << '\n';
+                alertMsg << refreshFailures[i];
+            }
+            if (refreshFailures.size() > 2) {
+                alertMsg << "\n\n... and " << (refreshFailures.size() - 2)
+                         << " more.";
+            }
+            for (const auto& full : fullFailures) {
+                std::cerr << "[verdad] Source refresh failure:\n"
+                          << full << std::endl;
+            }
+            fl_alert("%s", alertMsg.str().c_str());
             statusBox_->copy_label("One or more sources failed to refresh.");
         } else {
             statusBox_->copy_label("Sources refreshed.");
@@ -3806,6 +3854,157 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
             : "Install completed with errors.");
 }
 
+void ModuleManagerDialog::updateUninstallButton() {
+    if (!uninstallButton_) return;
+
+    const auto checkedRows = checkedModuleRows();
+    if (!checkedRows.empty()) {
+        size_t installedCount = 0;
+        for (int idx : checkedRows) {
+            if (idx >= 0 && idx < static_cast<int>(modules_.size()) &&
+                modules_[idx].installed) {
+                ++installedCount;
+            }
+        }
+        if (installedCount > 0) {
+            std::string label = "Uninstall " + std::to_string(installedCount);
+            uninstallButton_->copy_label(label.c_str());
+            uninstallButton_->activate();
+            return;
+        }
+    }
+
+    const int moduleIndex = selectedVisibleRow();
+    if (moduleIndex >= 0 &&
+        moduleIndex < static_cast<int>(modules_.size()) &&
+        modules_[moduleIndex].installed) {
+        uninstallButton_->copy_label("Uninstall");
+        uninstallButton_->activate();
+        return;
+    }
+
+    uninstallButton_->copy_label("Uninstall");
+    uninstallButton_->deactivate();
+}
+
+void ModuleManagerDialog::uninstallSelectedModules() {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return;
+    if (!installMgr_) initializeInstallMgr();
+    if (!installMgr_) return;
+
+    const std::vector<int> moduleIndices = selectedOrCheckedModuleRows();
+    if (moduleIndices.empty()) {
+        fl_alert("Select at least one module first.");
+        return;
+    }
+
+    // Filter to only installed modules
+    std::vector<int> installedIndices;
+    for (int idx : moduleIndices) {
+        if (idx >= 0 && idx < static_cast<int>(modules_.size()) &&
+            modules_[idx].installed) {
+            installedIndices.push_back(idx);
+        }
+    }
+    if (installedIndices.empty()) {
+        fl_alert("None of the selected modules are installed.");
+        return;
+    }
+
+    // Confirm
+    std::ostringstream msg;
+    msg << "Uninstall " << installedIndices.size() << " module";
+    if (installedIndices.size() != 1) msg << "s";
+    msg << "?\n\n";
+    const size_t limit = 14;
+    for (size_t i = 0; i < std::min(installedIndices.size(), limit); ++i) {
+        const ModuleRow& row = modules_[installedIndices[i]];
+        msg << row.moduleName;
+        if (!row.installedVersion.empty()) msg << " (" << row.installedVersion << ")";
+        msg << "\n";
+    }
+    if (installedIndices.size() > limit) {
+        msg << "... and " << (installedIndices.size() - limit) << " more.\n";
+    }
+    msg << "\nThis cannot be undone. Continue?";
+    if (fl_choice("%s", "Cancel", "Uninstall", nullptr, msg.str().c_str()) != 1) {
+        return;
+    }
+
+    // Pause indexing during removal
+    SearchIndexer::ScopedSuspend suspendedIndexing =
+        (app_ && app_->searchIndexer())
+            ? app_->searchIndexer()->suspendBackgroundIndexing()
+            : SearchIndexer::ScopedSuspend();
+
+    const std::string localSwordRoot = userSwordRootDir();
+    sword::SWMgr destMgr(localSwordRoot.c_str(),
+                         true,
+                         new sword::MarkupFilterMgr(sword::FMT_XHTML),
+                         false,
+                         false);
+
+    std::vector<int> successfulRows;
+    std::vector<std::string> failureMessages;
+    for (size_t i = 0; i < installedIndices.size(); ++i) {
+        const int moduleIndex = installedIndices[i];
+        const ModuleRow& row = modules_[moduleIndex];
+
+        statusBox_->copy_label(
+            ("Uninstalling " + std::to_string(i + 1) + "/" +
+             std::to_string(installedIndices.size()) + ": " +
+             row.moduleName + "...")
+                .c_str());
+        Fl::check();
+
+        const int rc = installMgr_->removeModule(&destMgr, row.moduleName.c_str());
+        if (rc != 0) {
+            std::ostringstream failMsg;
+            failMsg << "Uninstalling " << row.moduleName << " failed.";
+            if (!row.installedVersion.empty()) {
+                failMsg << " Version: " << row.installedVersion;
+            }
+            failMsg << " Error code: " << rc;
+            failureMessages.push_back(failMsg.str());
+            continue;
+        }
+
+        successfulRows.push_back(moduleIndex);
+    }
+
+    if (!successfulRows.empty()) {
+        app_->swordManager().initialize();
+        if (app_->mainWindow()) {
+            app_->mainWindow()->refresh();
+        }
+        if (app_) {
+            app_->refreshSearchIndexCatalog(false);
+        }
+    }
+
+    refreshSourcesInternal(false);
+    refreshModules();
+
+    if (failureMessages.empty()) {
+        std::string done = "Uninstalled " + std::to_string(successfulRows.size()) +
+                           " module";
+        if (successfulRows.size() != 1) done += "s";
+        statusBox_->copy_label(done.c_str());
+    } else {
+        std::ostringstream summary;
+        if (!successfulRows.empty()) {
+            summary << "Uninstalled " << successfulRows.size() << " module";
+            if (successfulRows.size() != 1) summary << "s";
+            summary << ".\n\n";
+        }
+        summary << joinMessageBlocks(failureMessages);
+        fl_alert("%s", summary.str().c_str());
+        statusBox_->copy_label(
+            successfulRows.empty() ? "Uninstall failed." : "Uninstall completed with errors.");
+    }
+}
+
 void ModuleManagerDialog::onChooseSources(Fl_Widget* /*widget*/, void* data) {
     auto* self = static_cast<ModuleManagerDialog*>(data);
     if (!self) return;
@@ -3851,12 +4050,19 @@ void ModuleManagerDialog::onModuleSelectionChanged(Fl_Widget* /*widget*/, void* 
     if (!self) return;
     self->updateStatusBox();
     self->updateInstallButton();
+    self->updateUninstallButton();
 }
 
 void ModuleManagerDialog::onInstallUpdate(Fl_Widget* /*widget*/, void* data) {
     auto* self = static_cast<ModuleManagerDialog*>(data);
     if (!self) return;
     self->installOrUpdateSelectedModules();
+}
+
+void ModuleManagerDialog::onUninstall(Fl_Widget* /*widget*/, void* data) {
+    auto* self = static_cast<ModuleManagerDialog*>(data);
+    if (!self) return;
+    self->uninstallSelectedModules();
 }
 
 } // namespace verdad
