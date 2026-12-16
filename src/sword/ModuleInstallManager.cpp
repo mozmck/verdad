@@ -337,11 +337,10 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
             const TransferSnapshot archiveState = captureLastTransfer();
 
             const std::string sourceType = safeText(is->type.c_str());
+            const bool isHttpSource = (sourceType == "HTTP" || sourceType == "HTTPS");
             const bool archiveDefinitelyMissing =
                 lastFailureKind_ == FailureKind::NotFound ||
-                lastFailureKind_ == FailureKind::None ||
-                lastFailureKind_ == FailureKind::Other ||
-                (sourceType != "HTTP" && sourceType != "HTTPS");
+                !isHttpSource;
 
             if (archiveRc == -1 && archiveDefinitelyMissing) {
                 ec.clear();

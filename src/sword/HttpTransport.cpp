@@ -370,6 +370,11 @@ char VerdadHTTPTransport::getURL(const char* destPath,
                            "transfer cancelled");
             return -3;
         }
+        case CURLE_FILESIZE_EXCEEDED: {
+            setDiagnostics(FailureKind::Other, httpStatus,
+                           "response body exceeds maximum size");
+            return -1;
+        }
         case CURLE_TOO_MANY_REDIRECTS: {
             setDiagnostics(FailureKind::Redirect, httpStatus,
                            "too many redirects");
@@ -402,14 +407,29 @@ std::vector<struct sword::DirEntry> VerdadHTTPTransport::getDirList(
     const char* dirURL) {
     std::vector<struct sword::DirEntry> dirList;
 
-    // Fetch the directory listing HTML into a buffer
+    // Set a download size limit before fetching the directory listing HTML.
+    // This bounds memory use during the download itself (curl will abort
+    // with CURLE_FILESIZE_EXCEEDED if the server sends more).
+    CURL* curl = static_cast<CURL*>(curl_);
+    if (curl) {
+        ::curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE,
+                           static_cast<curl_off_t>(kMaxDirListBodyBytes));
+    }
+
     sword::SWBuf dirBuf;
     char ret = getURL("", dirURL, &dirBuf);
+
+    // Reset the size bound for subsequent calls (0 = unlimited)
+    if (curl) {
+        ::curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE,
+                           static_cast<curl_off_t>(0));
+    }
+
     if (ret != 0) {
         return dirList;  // empty on failure
     }
 
-    // Set a limit on body size to bound parsing
+    // Finally, clamp the buffer to the bound as a secondary safeguard
     if (dirBuf.size() > kMaxDirListBodyBytes) {
         dirBuf.size(kMaxDirListBodyBytes);
     }

@@ -897,7 +897,7 @@ void testRefreshFallsBackToDirectoryTransfer() {
     TestInstallMgr mgr(installPath.c_str());
     mgr.setUserDisclaimerConfirmed(true);
 
-    sword::InstallSource source("HTTP");
+    sword::InstallSource source("FTP");
     source.caption = "Test";
     source.source = "example.org";
     source.directory = "/pub";
