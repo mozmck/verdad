@@ -149,6 +149,7 @@ set(SOURCES
     src/app/VerdadApp.cpp
     src/app/PlatformPaths.cpp
     src/import/ImportedModuleManager.cpp
+    src/sword/ModuleInstallManager.cpp
     src/sword/ModuleSourceConfig.cpp
     src/sword/ScriptureLink.cpp
     src/sword/ScriptureReference.cpp
@@ -193,6 +194,7 @@ set(HEADERS
     src/app/PerfTrace.h
     src/app/PlatformPaths.h
     src/import/ImportedModuleManager.h
+    src/sword/ModuleInstallManager.h
     src/sword/ModuleSourceConfig.h
     src/sword/ScriptureLink.h
     src/sword/ScriptureReference.h
@@ -317,6 +319,7 @@ if(BUILD_TESTING)
 
     add_executable(verdad-module-manager-tests
         tests/ModuleManagerTests.cpp
+        src/sword/ModuleInstallManager.cpp
         src/sword/ModuleSourceConfig.cpp
     )
     target_include_directories(verdad-module-manager-tests PRIVATE

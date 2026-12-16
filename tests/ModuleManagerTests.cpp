@@ -1,4 +1,9 @@
+#include "sword/ModuleInstallManager.h"
 #include "sword/ModuleSourceConfig.h"
+
+#include <swbuf.h>
+#include <swconfig.h>
+#include <swmgr.h>
 
 #include <zlib.h>
 
@@ -26,6 +31,21 @@ void require(bool condition, const std::string& message) {
 
 bool contains(const std::string& text, const std::string& needle) {
     return text.find(needle) != std::string::npos;
+}
+
+bool containsExactLine(const std::string& text, const std::string& line) {
+    size_t start = 0;
+    while (start <= text.size()) {
+        const size_t newline = text.find('\n', start);
+        std::string current = newline == std::string::npos
+            ? text.substr(start)
+            : text.substr(start, newline - start);
+        if (!current.empty() && current.back() == '\r') current.pop_back();
+        if (current == line) return true;
+        if (newline == std::string::npos) break;
+        start = newline + 1;
+    }
+    return false;
 }
 
 bool containsCaseInsensitive(const std::string& text, const std::string& needle) {
@@ -566,6 +586,319 @@ void testTransferErrorHelpers() {
             "transferErrorBrief default");
 }
 
+class TestInstallMgr : public verdad::VerdadInstallMgr {
+public:
+    using verdad::VerdadInstallMgr::VerdadInstallMgr;
+
+    int remoteCopy(sword::InstallSource* is,
+                   const char* src,
+                   const char* dest,
+                   bool dirTransfer = false,
+                   const char* suffix = "") override {
+        (void)is;
+        (void)suffix;
+        lastSrc = src ? std::string(src) : std::string();
+        lastDest = dest ? std::string(dest) : std::string();
+        lastDirTransfer = dirTransfer;
+        ++copyCalls;
+        int rc = nextRc;
+        if (dirTransfer && useDirectoryFallbackRc) {
+            rc = directoryFallbackRc;
+        }
+        if (dirTransfer && writeDirectoryPayload && dest) {
+            writeFile(std::filesystem::path(dest) / directoryFileName,
+                      directoryFileContent);
+        } else if (writePayload && dest) {
+            writeFile(std::filesystem::path(dest), payload);
+        }
+        return rc;
+    }
+
+    std::string privateUidDir(const char* uid) const {
+        return (privatePath ? std::string(privatePath) : std::string()) +
+               "/" + uid;
+    }
+
+    int nextRc = 0;
+    bool useDirectoryFallbackRc = false;
+    int directoryFallbackRc = 0;
+    bool writePayload = false;
+    bool writeDirectoryPayload = false;
+    std::string directoryFileName;
+    std::string directoryFileContent;
+    std::string payload;
+    std::string lastSrc;
+    std::string lastDest;
+    bool lastDirTransfer = false;
+    int copyCalls = 0;
+};
+
+void testRefreshRestoresCacheOnFailure() {
+    TempDir temp("refresh-restore");
+    const std::string installPath = (temp.path / "InstallMgr").string();
+    const std::string uidDir = (temp.path / "InstallMgr" / "uid").string();
+    writeFile(std::filesystem::path(uidDir) / "mods.d" / "old.conf",
+              "[OLD]\nDataPath=./\n");
+    writeFile(std::filesystem::path(uidDir) / "mods.d.tar.gz", "old-archive");
+
+    TestInstallMgr mgr(installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    require(mgr.privateUidDir("uid") == uidDir,
+            "privatePath/uid matches localShadow directory");
+
+    sword::InstallSource source("HTTP");
+    source.caption = "Test";
+    source.source = "example.org";
+    source.directory = "/pub";
+    source.uid = "uid";
+    source.localShadow = uidDir.c_str();
+
+    mgr.nextRc = -1;
+    mgr.writePayload = false;
+    const int rc = mgr.refreshRemoteSource(&source);
+    require(rc == -1, "failed refresh returns -1");
+    require(mgr.lastTransferResult() == -1,
+            "failed refresh preserves transfer result");
+    require(mgr.lastTransferPath() == "mods.d.tar.gz",
+            "failed refresh keeps archive transfer path");
+    require(!mgr.lastTransferWasDirectory(),
+            "failed refresh keeps archive transfer kind");
+    require(mgr.lastTransferSourceCaption() == "Test",
+            "failed refresh preserves transfer source caption");
+    const auto oldConf = std::filesystem::path(uidDir) / "mods.d" / "old.conf";
+    require(std::filesystem::exists(oldConf),
+            "old mods.d/old.conf survives failed refresh");
+    if (std::filesystem::exists(oldConf)) {
+        require(!readBinary(oldConf).empty(),
+                "old mods.d/old.conf remains non-empty after failed refresh");
+    }
+    require(readBinary(std::filesystem::path(uidDir) / "mods.d.tar.gz") ==
+                "old-archive",
+            "old archive survives failed refresh");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.backup"),
+            "mods.d.backup removed after failed refresh");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.tar.gz.backup"),
+            "mods.d.tar.gz.backup removed after failed refresh");
+}
+
+void testRefreshRejectsCorruptArchiveAndRestoresCache() {
+    TempDir temp("refresh-corrupt");
+    const std::string installPath = (temp.path / "InstallMgr").string();
+    const std::string uidDir = (temp.path / "InstallMgr" / "uid").string();
+    writeFile(std::filesystem::path(uidDir) / "mods.d" / "old.conf",
+              "[OLD]\nDataPath=./\n");
+    writeFile(std::filesystem::path(uidDir) / "mods.d.tar.gz", "old-archive");
+
+    TestInstallMgr mgr(installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    require(mgr.privateUidDir("uid") == uidDir,
+            "privatePath/uid matches localShadow directory");
+
+    sword::InstallSource source("HTTP");
+    source.caption = "Test";
+    source.source = "example.org";
+    source.directory = "/pub";
+    source.uid = "uid";
+    source.localShadow = uidDir.c_str();
+
+    mgr.nextRc = 0;
+    mgr.writePayload = true;
+    mgr.payload = "not a tar.gz";
+    const int rc = mgr.refreshRemoteSource(&source);
+    require(rc == verdad::kTransferErrorInvalidMetadata,
+            "corrupt archive returns kTransferErrorInvalidMetadata");
+    require(mgr.lastTransferResult() == verdad::kTransferErrorInvalidMetadata,
+            "corrupt archive records invalid metadata transfer result");
+    require(mgr.lastTransferPath() == "mods.d.tar.gz",
+            "corrupt archive keeps archive transfer path");
+    const auto oldConf = std::filesystem::path(uidDir) / "mods.d" / "old.conf";
+    require(std::filesystem::exists(oldConf),
+            "old metadata restored after corrupt archive");
+    if (std::filesystem::exists(oldConf)) {
+        require(!readBinary(oldConf).empty(),
+                "old metadata remains non-empty after corrupt archive");
+    }
+    require(readBinary(std::filesystem::path(uidDir) / "mods.d.tar.gz") ==
+                "old-archive",
+            "old archive restored after corrupt archive");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.new"),
+            "no mods.d.new remnants after corrupt archive");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.tar.gz.new"),
+            "no staging archive remnants after corrupt archive");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.backup"),
+            "no mods.d.backup remnants after corrupt archive");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.tar.gz.backup"),
+            "no archive backup remnants after corrupt archive");
+}
+
+void testRefreshExtractsValidArchive() {
+    TempDir temp("refresh-valid");
+    const std::string installPath = (temp.path / "InstallMgr").string();
+    const std::string uidDir = (temp.path / "InstallMgr" / "uid").string();
+    writeFile(std::filesystem::path(uidDir) / "mods.d" / "old.conf",
+              "[OLD]\nDataPath=./\n");
+    writeFile(std::filesystem::path(uidDir) / "mods.d.tar.gz", "old-archive");
+
+    const auto fixture = temp.path / "fixture.tar.gz";
+    writeTarGz(fixture, {{"mods.d/new.conf", "[NEW]\nDataPath=./\n"}});
+
+    TestInstallMgr mgr(installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    require(mgr.privateUidDir("uid") == uidDir,
+            "privatePath/uid matches localShadow directory");
+
+    sword::InstallSource source("HTTP");
+    source.caption = "Test";
+    source.source = "example.org";
+    source.directory = "/pub";
+    source.uid = "uid";
+    source.localShadow = uidDir.c_str();
+
+    mgr.nextRc = 0;
+    mgr.writePayload = true;
+    mgr.payload = readBinary(fixture);
+
+    const int rc = mgr.refreshRemoteSource(&source);
+    require(rc == 0, "valid archive refresh returns 0");
+    require(std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d" / "new.conf"),
+            "new metadata extracted from valid archive");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d" / "old.conf"),
+            "old metadata replaced after valid refresh");
+    require(readBinary(std::filesystem::path(uidDir) / "mods.d.tar.gz") ==
+                mgr.payload,
+            "valid archive stored as mods.d.tar.gz");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.backup"),
+            "mods.d.backup cleaned after valid refresh");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.tar.gz.backup"),
+            "archive backup cleaned after valid refresh");
+    require(source.getMgr() != nullptr,
+            "source manager is available after valid refresh");
+    source.flush();
+}
+
+void testRefreshFallsBackToDirectoryTransfer() {
+    TempDir temp("refresh-dir-fallback");
+    const std::string installPath = (temp.path / "InstallMgr").string();
+    const std::string uidDir = (temp.path / "InstallMgr" / "uid").string();
+    writeFile(std::filesystem::path(uidDir) / "mods.d" / "old.conf",
+              "[OLD]\nDataPath=./\n");
+    writeFile(std::filesystem::path(uidDir) / "mods.d.tar.gz", "old-archive");
+
+    TestInstallMgr mgr(installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+
+    sword::InstallSource source("HTTP");
+    source.caption = "Test";
+    source.source = "example.org";
+    source.directory = "/pub";
+    source.uid = "uid";
+    source.localShadow = uidDir.c_str();
+
+    mgr.nextRc = -1;
+    mgr.useDirectoryFallbackRc = true;
+    mgr.directoryFallbackRc = 0;
+    mgr.writeDirectoryPayload = true;
+    mgr.directoryFileName = "new.conf";
+    mgr.directoryFileContent = "[NEW]\nDataPath=./\n";
+
+    const int rc = mgr.refreshRemoteSource(&source);
+    require(rc == 0, "directory fallback refresh returns 0");
+    require(std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d" / "new.conf"),
+            "directory fallback metadata installed");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d" / "old.conf"),
+            "old metadata replaced after directory fallback");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.new"),
+            "mods.d.new cleared after directory fallback");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.backup"),
+            "mods.d.backup cleaned after directory fallback");
+}
+
+void testRefreshHandlesMissingCache() {
+    TempDir temp("refresh-fresh");
+    const std::string installPath = (temp.path / "InstallMgr").string();
+    const std::string uidDir = (temp.path / "InstallMgr" / "fresh").string();
+
+    const auto fixture = temp.path / "fixture.tar.gz";
+    writeTarGz(fixture, {{"mods.d/fresh.conf", "[FRESH]\nDataPath=./\n"}});
+
+    TestInstallMgr mgr(installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+
+    sword::InstallSource source("HTTP");
+    source.caption = "Fresh";
+    source.source = "example.org";
+    source.directory = "/pub";
+    source.uid = "fresh";
+    source.localShadow = uidDir.c_str();
+
+    mgr.nextRc = 0;
+    mgr.writePayload = true;
+    mgr.payload = readBinary(fixture);
+
+    const int rc = mgr.refreshRemoteSource(&source);
+    require(rc == 0, "fresh refresh without prior cache returns 0");
+    require(std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d" / "fresh.conf"),
+            "fresh refresh extracts metadata");
+    require(std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.tar.gz"),
+            "fresh refresh stores metadata archive");
+    require(!std::filesystem::exists(
+                std::filesystem::path(uidDir) / "mods.d.backup"),
+            "fresh refresh leaves no mods.d.backup");
+}
+
+void testSaveInstallConfPreservingLocalSources() {
+    TempDir temp("preserve-local");
+    const std::string installPath = (temp.path / "InstallMgr").string();
+    const std::string confFile = installPath + "/InstallMgr.conf";
+    {
+        std::error_code ec;
+        std::filesystem::create_directories(installPath, ec);
+        sword::SWConfig conf(confFile.c_str());
+        auto& section = conf.getSection("Sources");
+        section.insert(std::make_pair(
+            sword::SWBuf("DIRSource"),
+            sword::SWBuf("Local One|/tmp/one|/tmp/one|||111")));
+        section.insert(std::make_pair(
+            sword::SWBuf("DIRSource"),
+            sword::SWBuf("Local Two|/tmp/two|/tmp/two|||222")));
+        section.insert(std::make_pair(
+            sword::SWBuf("HTTPSource"),
+            sword::SWBuf("Remote|example.org|/pub|||999")));
+        conf.save();
+    }
+
+    verdad::VerdadInstallMgr mgr(installPath.c_str());
+    mgr.readInstallConf();
+    verdad::saveInstallConfPreservingLocalSources(mgr);
+
+    const std::string text = readBinary(confFile);
+    require(containsExactLine(
+                text, "DIRSource=Local One|/tmp/one|/tmp/one|||111"),
+            "first exact DIRSource line preserved");
+    require(containsExactLine(
+                text, "DIRSource=Local Two|/tmp/two|/tmp/two|||222"),
+            "second exact DIRSource line preserved");
+    require(containsExactLine(
+                text, "HTTPSource=Remote|example.org|/pub|||999"),
+            "remote source line preserved");
+}
+
 }  // namespace
 
 int main() {
@@ -575,6 +908,12 @@ int main() {
     testSourceMetadataLooksUsable();
     testValidateMetadataArchive();
     testTransferErrorHelpers();
+    testRefreshRestoresCacheOnFailure();
+    testRefreshRejectsCorruptArchiveAndRestoresCache();
+    testRefreshExtractsValidArchive();
+    testRefreshFallsBackToDirectoryTransfer();
+    testRefreshHandlesMissingCache();
+    testSaveInstallConfPreservingLocalSources();
 
     if (failures != 0) {
         std::cerr << failures << " module manager test(s) failed.\n";
