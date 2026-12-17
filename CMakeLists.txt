@@ -29,6 +29,14 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# --- Build speed: ccache (local only, see AGENTS.md for upstream build instructions) ---
+find_program(CCACHE_PROGRAM ccache)
+if(CCACHE_PROGRAM)
+    set(CMAKE_C_COMPILER_LAUNCHER   "${CCACHE_PROGRAM}")
+    set(CMAKE_CXX_COMPILER_LAUNCHER "${CCACHE_PROGRAM}")
+    message(STATUS "ccache found: ${CCACHE_PROGRAM}")
+endif()
+
 # On Windows with MSVC, align Verdad, FLTK, litehtml, and vcpkg static
 # dependencies on the static CRT (/MT). FLTK otherwise resets itself to /MD
 # inside its own CMake options.
@@ -132,12 +140,24 @@ target_include_directories(litehtml PRIVATE ${CMAKE_SOURCE_DIR}/src)
 # Threads (all platforms)
 find_package(Threads REQUIRED)
 
+# zlib (metadata archive validation)
+find_package(ZLIB REQUIRED)
+
+# libcurl (HTTP transport)
+find_package(CURL REQUIRED)
+
+# OpenSSL (test HTTPS server only)
+find_package(OpenSSL REQUIRED)
+
 # --- Source files ---
 set(SOURCES
     src/main.cpp
     src/app/VerdadApp.cpp
     src/app/PlatformPaths.cpp
     src/import/ImportedModuleManager.cpp
+    src/sword/HttpTransport.cpp
+    src/sword/ModuleInstallManager.cpp
+    src/sword/ModuleSourceConfig.cpp
     src/sword/ScriptureLink.cpp
     src/sword/ScriptureReference.cpp
     src/sword/SwordManager.cpp
@@ -181,6 +201,9 @@ set(HEADERS
     src/app/PerfTrace.h
     src/app/PlatformPaths.h
     src/import/ImportedModuleManager.h
+    src/sword/HttpTransport.h
+    src/sword/ModuleInstallManager.h
+    src/sword/ModuleSourceConfig.h
     src/sword/ScriptureLink.h
     src/sword/ScriptureReference.h
     src/sword/SwordManager.h
@@ -252,13 +275,16 @@ if(WIN32)
     # Prevent windows.h from defining min/max macros that conflict with std::min/std::max
     target_compile_definitions(verdad PRIVATE NOMINMAX)
     target_compile_definitions(verdad-bench PRIVATE NOMINMAX)
-    # Static SWORD on Windows has unresolved refs to curl, zlib, and bzip2;
-    # link them explicitly via the vcpkg-provided static packages.
-    find_package(CURL REQUIRED)
+endif()
+
+# Static SWORD (Windows and macOS CI builds) has unresolved refs to zlib and
+# bzip2; every target linking SWORD_LIBRARIES must link them as well.
+if(WIN32 OR APPLE)
     find_package(ZLIB REQUIRED)
     find_package(BZip2 REQUIRED)
-    target_link_libraries(verdad PRIVATE CURL::libcurl ZLIB::ZLIB BZip2::BZip2)
-    target_link_libraries(verdad-bench PRIVATE CURL::libcurl ZLIB::ZLIB BZip2::BZip2)
+    set(VERDAD_SWORD_EXTRA_LIBS ZLIB::ZLIB BZip2::BZip2)
+else()
+    set(VERDAD_SWORD_EXTRA_LIBS "")
 endif()
 
 target_include_directories(verdad PRIVATE
@@ -276,15 +302,20 @@ target_include_directories(verdad-bench PRIVATE
 # Link libraries
 target_link_libraries(verdad PRIVATE
     fltk::images
+    CURL::libcurl
     ${SWORD_LIBRARIES}
+    ${VERDAD_SWORD_EXTRA_LIBS}
     SQLite::SQLite3
     litehtml
     Threads::Threads
+    ZLIB::ZLIB
 )
 
 target_link_libraries(verdad-bench PRIVATE
     fltk::images
+    CURL::libcurl
     ${SWORD_LIBRARIES}
+    ${VERDAD_SWORD_EXTRA_LIBS}
     SQLite::SQLite3
     litehtml
     Threads::Threads
@@ -298,8 +329,78 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/src
         ${SWORD_INCLUDE_DIRS}
     )
-    target_link_libraries(verdad-sword-text-tests PRIVATE ${SWORD_LIBRARIES})
+    target_link_libraries(verdad-sword-text-tests PRIVATE
+        ${SWORD_LIBRARIES} ${VERDAD_SWORD_EXTRA_LIBS})
     add_test(NAME sword-text-compatibility COMMAND verdad-sword-text-tests)
+
+    add_executable(verdad-module-manager-tests
+        tests/ModuleManagerTests.cpp
+        src/sword/ModuleInstallManager.cpp
+        src/sword/ModuleSourceConfig.cpp
+        src/sword/HttpTransport.cpp
+    )
+    target_include_directories(verdad-module-manager-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${SWORD_INCLUDE_DIRS}
+    )
+    target_link_libraries(verdad-module-manager-tests PRIVATE
+        ZLIB::ZLIB
+        CURL::libcurl
+        ${SWORD_LIBRARIES}
+        ${VERDAD_SWORD_EXTRA_LIBS}
+    )
+    if(WIN32)
+        target_compile_definitions(verdad-module-manager-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME module-manager COMMAND verdad-module-manager-tests)
+
+    if(NOT WIN32)
+        add_executable(verdad-http-transport-tests
+            tests/HttpTransportTests.cpp
+            src/sword/HttpTransport.cpp
+        )
+        target_include_directories(verdad-http-transport-tests PRIVATE
+            ${CMAKE_SOURCE_DIR}/src
+            ${SWORD_INCLUDE_DIRS}
+        )
+        target_link_libraries(verdad-http-transport-tests PRIVATE
+            CURL::libcurl
+            OpenSSL::SSL
+            OpenSSL::Crypto
+            ZLIB::ZLIB
+            ${SWORD_LIBRARIES}
+            ${VERDAD_SWORD_EXTRA_LIBS}
+            Threads::Threads
+        )
+        if(WIN32)
+            target_compile_definitions(verdad-http-transport-tests PRIVATE NOMINMAX)
+        endif()
+        add_test(NAME http-transport COMMAND verdad-http-transport-tests)
+
+        add_executable(verdad-transport-integration-tests
+            tests/TransportIntegrationTests.cpp
+            src/sword/ModuleInstallManager.cpp
+            src/sword/ModuleSourceConfig.cpp
+            src/sword/HttpTransport.cpp
+        )
+        target_include_directories(verdad-transport-integration-tests PRIVATE
+            ${CMAKE_SOURCE_DIR}/src
+            ${SWORD_INCLUDE_DIRS}
+        )
+        target_link_libraries(verdad-transport-integration-tests PRIVATE
+            ZLIB::ZLIB
+            CURL::libcurl
+            OpenSSL::SSL
+            OpenSSL::Crypto
+            ${SWORD_LIBRARIES}
+            ${VERDAD_SWORD_EXTRA_LIBS}
+            Threads::Threads
+        )
+        if(WIN32)
+            target_compile_definitions(verdad-transport-integration-tests PRIVATE NOMINMAX)
+        endif()
+        add_test(NAME transport-integration COMMAND verdad-transport-integration-tests)
+    endif()
 
     add_executable(verdad-html-layout-tests tests/HtmlLayoutTests.cpp)
     target_link_libraries(verdad-html-layout-tests PRIVATE litehtml)
@@ -341,6 +442,7 @@ if(BUILD_TESTING)
     )
     target_link_libraries(verdad-search-tests PRIVATE
         ${SWORD_LIBRARIES}
+        ${VERDAD_SWORD_EXTRA_LIBS}
         SQLite::SQLite3
         Threads::Threads
     )

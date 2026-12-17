@@ -40,7 +40,7 @@ public:
 private:
     struct SourceRow {
         std::string caption;
-        std::string type;      // FTP/HTTP/HTTPS/SFTP/DIR
+        std::string type;      // FTP/HTTP/HTTPS/DIR
         std::string source;    // host or local dir
         std::string directory; // remote path
         std::string username;
@@ -86,6 +86,28 @@ private:
         std::string language;
     };
 
+    /// RAII guard against re-entrant source refresh/install operations.
+    /// Fl::check() inside SWORD's progress callback can dispatch queued clicks;
+    /// allowing a nested source refresh would clear InstallSource objects that
+    /// the outer operation still holds pointers to.
+    struct RefreshBusyGuard {
+        explicit RefreshBusyGuard(bool& busy)
+            : busy_(busy)
+            , acquired_(!busy) {
+            if (acquired_) busy_ = true;
+        }
+        ~RefreshBusyGuard() {
+            if (acquired_) busy_ = false;
+        }
+        RefreshBusyGuard(const RefreshBusyGuard&) = delete;
+        RefreshBusyGuard& operator=(const RefreshBusyGuard&) = delete;
+        explicit operator bool() const { return acquired_; }
+
+    private:
+        bool& busy_;
+        bool acquired_;
+    };
+
     VerdadApp* app_ = nullptr;
     std::string installMgrPath_;
     std::unique_ptr<sword::StatusReporter> installStatusReporter_;
@@ -106,6 +128,7 @@ private:
     Fl_Box* statusBox_ = nullptr;
     Fl_Button* clearFiltersButton_ = nullptr;
     Fl_Button* installButton_ = nullptr;
+    Fl_Button* uninstallButton_ = nullptr;
     Fl_Button* closeButton_ = nullptr;
 
     int moduleBrowserColWidths_[10] = {36, 130, 260, 120, 130, 150, 90, 90, 55, 0};
@@ -118,6 +141,7 @@ private:
     std::vector<std::string> activeSourceCaptions_;
     bool hasExplicitSourceFilter_ = false;
     bool promptedToLoadInitialSources_ = false;
+    bool sourceRefreshBusy_ = false;
     std::unordered_map<const Fl_Tree_Item*, TreeFilter> treeFilters_;
     TreeFilter treeFilter_;
 
@@ -126,13 +150,16 @@ private:
     void initializeInstallMgr();
     void maybePromptToLoadInitialSources();
     void refreshSources(bool refreshRemoteContent);
+    void refreshSourcesInternal(bool refreshRemoteContent);
     void refreshModules();
+    bool isSourceRefreshBusy() const { return sourceRefreshBusy_; }
     void repopulateLanguageChoice();
     void repopulateFilterTree();
     void repopulateModuleBrowser();
     void updateModuleBrowserColumns();
     void updateStatusBox();
     void updateInstallButton();
+    void updateUninstallButton();
     void updateSourceFilterButton();
     int selectedVisibleRow() const;
     std::vector<int> checkedModuleRows() const;
@@ -172,6 +199,7 @@ private:
 
     void clearFilters();
     void installOrUpdateSelectedModules();
+    void uninstallSelectedModules();
     bool confirmRemoteNetworkUse();
 
     static void onChooseSources(Fl_Widget* w, void* data);
@@ -180,6 +208,7 @@ private:
     static void onClearFilters(Fl_Widget* w, void* data);
     static void onModuleSelectionChanged(Fl_Widget* w, void* data);
     static void onInstallUpdate(Fl_Widget* w, void* data);
+    static void onUninstall(Fl_Widget* w, void* data);
 
     friend class SourceManagerDialog;
     friend class SourceManagerTable;
