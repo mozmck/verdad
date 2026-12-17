@@ -24,6 +24,8 @@ struct WriteContext {
     int fd;
     sword::SWBuf* destBuf;
     bool writeError;
+    // Maximum bytes to accept for this transfer; 0 = unlimited.
+    long maxBytes;
 };
 
 size_t writeCallback(void* buffer, size_t size, size_t nmemb, void* userp) {
@@ -36,6 +38,18 @@ size_t writeCallback(void* buffer, size_t size, size_t nmemb, void* userp) {
 
     if (ctx->destBuf) {
         auto* buf = ctx->destBuf;
+        // Enforce the per-transfer bound while receiving: a server that
+        // sends no Content-Length would otherwise bypass
+        // CURLOPT_MAXFILESIZE_LARGE and grow the buffer without limit.
+        if (ctx->maxBytes > 0) {
+            const long long next =
+                static_cast<long long>(buf->size()) +
+                static_cast<long long>(total);
+            if (next > ctx->maxBytes) {
+                ctx->writeError = true;
+                return 0;  // abort transfer
+            }
+        }
         int oldSize = static_cast<int>(buf->size());
         buf->size(oldSize + static_cast<int>(total));
         std::memcpy(buf->getRawData() + oldSize, buffer, total);
@@ -247,6 +261,7 @@ char VerdadHTTPTransport::getURL(const char* destPath,
     wctx.fd = -1;
     wctx.destBuf = destBuf;
     wctx.writeError = false;
+    wctx.maxBytes = maxBodyBytes_;
 
     // --- Progress context ---
     ProgressContext pctx{};
@@ -296,6 +311,11 @@ char VerdadHTTPTransport::getURL(const char* destPath,
 
     // Fail on HTTP error codes (so 4xx/5xx are caught as CURLE_HTTP_RETURNED_ERROR)
     ::curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);
+
+    // Byte limit for this transfer (0 = unlimited). The size known up front
+    // is rejected by curl; the streamed size is enforced in writeCallback.
+    ::curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE,
+                       static_cast<curl_off_t>(maxBodyBytes_));
 
     // User agent
     ::curl_easy_setopt(curl, CURLOPT_USERAGENT,
@@ -386,7 +406,10 @@ char VerdadHTTPTransport::getURL(const char* destPath,
             return -1;
         }
         case CURLE_WRITE_ERROR: {
-            if (wctx.writeError) {
+            if (wctx.writeError && maxBodyBytes_ > 0) {
+                setDiagnostics(FailureKind::Other, httpStatus,
+                               "response body exceeds maximum size");
+            } else if (wctx.writeError) {
                 setDiagnostics(FailureKind::Other, httpStatus,
                                "file write error");
             } else {
@@ -407,31 +430,20 @@ std::vector<struct sword::DirEntry> VerdadHTTPTransport::getDirList(
     const char* dirURL) {
     std::vector<struct sword::DirEntry> dirList;
 
-    // Set a download size limit before fetching the directory listing HTML.
-    // This bounds memory use during the download itself (curl will abort
-    // with CURLE_FILESIZE_EXCEEDED if the server sends more).
-    CURL* curl = static_cast<CURL*>(curl_);
-    if (curl) {
-        ::curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE,
-                           static_cast<curl_off_t>(kMaxDirListBodyBytes));
-    }
+    // Bound the download for this transfer only. CURLOPT_MAXFILESIZE_LARGE
+    // alone is advisory (curl only enforces it when the server sends a
+    // Content-Length), so writeCallback also enforces maxBodyBytes_ while
+    // receiving; CURLOPT_MAXFILESIZE_LARGE stops curl early when the size is
+    // known up front.
+    maxBodyBytes_ = kMaxDirListBodyBytes;
 
     sword::SWBuf dirBuf;
     char ret = getURL("", dirURL, &dirBuf);
 
-    // Reset the size bound for subsequent calls (0 = unlimited)
-    if (curl) {
-        ::curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE,
-                           static_cast<curl_off_t>(0));
-    }
+    maxBodyBytes_ = 0;  // unlimited again for subsequent transfers
 
     if (ret != 0) {
         return dirList;  // empty on failure
-    }
-
-    // Finally, clamp the buffer to the bound as a secondary safeguard
-    if (dirBuf.size() > kMaxDirListBodyBytes) {
-        dirBuf.size(kMaxDirListBodyBytes);
     }
 
     std::string_view html(dirBuf.c_str(), static_cast<size_t>(dirBuf.size()));

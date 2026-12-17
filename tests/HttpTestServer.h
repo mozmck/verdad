@@ -99,6 +99,9 @@ struct HttpResponse {
     std::map<std::string, std::string> extraHeaders;  // e.g. Location for redirect
     bool hangForever = false;   // simulate timeout by never responding
     unsigned delayMs = 0;       // delay before sending response
+    // Omit Content-Length so the body is streamed until the connection closes
+    // (chunked-style clients and servers that don't know the size up front).
+    bool omitContentLength = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -365,7 +368,9 @@ private:
         oss << "HTTP/1.1 " << resp.statusCode << " "
             << statusText(resp.statusCode) << "\r\n";
         oss << "Content-Type: " << resp.contentType << "\r\n";
-        oss << "Content-Length: " << resp.body.size() << "\r\n";
+        if (!resp.omitContentLength) {
+            oss << "Content-Length: " << resp.body.size() << "\r\n";
+        }
         oss << "Connection: close\r\n";
         for (const auto& [k, v] : resp.extraHeaders) {
             oss << k << ": " << v << "\r\n";
@@ -393,7 +398,9 @@ private:
         oss << "HTTP/1.1 " << resp.statusCode << " "
             << statusText(resp.statusCode) << "\r\n";
         oss << "Content-Type: " << resp.contentType << "\r\n";
-        oss << "Content-Length: " << resp.body.size() << "\r\n";
+        if (!resp.omitContentLength) {
+            oss << "Content-Length: " << resp.body.size() << "\r\n";
+        }
         oss << "Connection: close\r\n";
         for (const auto& [k, v] : resp.extraHeaders) {
             oss << k << ": " << v << "\r\n";

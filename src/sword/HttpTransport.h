@@ -42,6 +42,8 @@ private:
     int* outHttpStatus_;
     std::string* outDetail_;
     void* curl_;
+    // Maximum response body size for the current transfer; 0 = unlimited.
+    long maxBodyBytes_ = 0;
 };
 
 }  // namespace verdad
