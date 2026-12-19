@@ -71,7 +71,7 @@ jobs:
           sudo apt-get update
           mkdir -p "${APT_CACHE_DIR}"
           sudo apt-get -o dir::cache::archives="${APT_CACHE_DIR}" install -y \
-            libsword-dev libsqlite3-dev \
+            libsqlite3-dev libicu-dev libcurl4-gnutls-dev libbz2-dev \
             libx11-dev libxft-dev libxrender-dev libfontconfig1-dev \
             libxinerama-dev libxcursor-dev libxfixes-dev \
             libpng-dev libjpeg-dev zlib1g-dev \
@@ -118,6 +118,9 @@ jobs:
       - name: Package (AppImage)
         run: cmake --build build --config Release --target appimage
 
+      - name: Package (.deb)
+        run: cmake --build build --config Release --target deb
+
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
@@ -125,6 +128,7 @@ jobs:
           path: |
             build/verdad-*.tar.gz
             build/verdad-*.AppImage
+            build/verdad_*.deb
 
   # ===========================================================================
   # macOS (ARM64)
@@ -172,52 +176,12 @@ jobs:
           ccache --set-config=max_size="${CCACHE_MAXSIZE}"
           ccache --zero-stats
 
-      - name: Get SWORD mirror commit SHA
-        id: sword-sha
-        run: echo "sha=$(git ls-remote https://github.com/bibletime/crosswire-sword-mirror HEAD | cut -f1)" >> $GITHUB_OUTPUT
-
-      - name: Cache SWORD install
-        id: cache-sword
-        uses: actions/cache@v5
-        with:
-          path: deps/sword
-          key: sword-macos-arm64-${{ steps.sword-sha.outputs.sha }}
-
-      - name: Clone SWORD mirror
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        run: git clone --depth=1 https://github.com/bibletime/crosswire-sword-mirror sword-src
-
-      - name: Patch SWORD CMakeLists.txt
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        run: sed -i '' '/include(FindSubversion)/d; /Subversion_WC_INFO/d' sword-src/CMakeLists.txt
-
-      - name: Build SWORD from source
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        run: |
-          cmake -S sword-src -B sword-build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_STANDARD=11 \
-            -DLIBSWORD_LIBRARY_TYPE=Static \
-            -DSWORD_BUILD_UTILS=No \
-            -DSWORD_BUILD_EXAMPLES=No \
-            -DSWORD_BUILD_TESTS=OFF \
-            -DSWORD_NO_CLUCENE=Yes \
-            -DSWORD_NO_XZ=Yes \
-            -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/deps/sword" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
-          cmake --build sword-build --config Release -j$(sysctl -n hw.logicalcpu)
-          cmake --install sword-build --config Release
-
       - name: Configure Verdad
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_PREFIX_PATH="${{ github.workspace }}/deps/sword" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0
 
       - name: Build Verdad
@@ -285,52 +249,12 @@ jobs:
           ccache --set-config=max_size="${CCACHE_MAXSIZE}"
           ccache --zero-stats
 
-      - name: Get SWORD mirror commit SHA
-        id: sword-sha
-        run: echo "sha=$(git ls-remote https://github.com/bibletime/crosswire-sword-mirror HEAD | cut -f1)" >> $GITHUB_OUTPUT
-
-      - name: Cache SWORD install
-        id: cache-sword
-        uses: actions/cache@v5
-        with:
-          path: deps/sword
-          key: sword-macos-x86_64-${{ steps.sword-sha.outputs.sha }}
-
-      - name: Clone SWORD mirror
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        run: git clone --depth=1 https://github.com/bibletime/crosswire-sword-mirror sword-src
-
-      - name: Patch SWORD CMakeLists.txt
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        run: sed -i '' '/include(FindSubversion)/d; /Subversion_WC_INFO/d' sword-src/CMakeLists.txt
-
-      - name: Build SWORD from source
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        run: |
-          cmake -S sword-src -B sword-build \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_STANDARD=11 \
-            -DLIBSWORD_LIBRARY_TYPE=Static \
-            -DSWORD_BUILD_UTILS=No \
-            -DSWORD_BUILD_EXAMPLES=No \
-            -DSWORD_BUILD_TESTS=OFF \
-            -DSWORD_NO_CLUCENE=Yes \
-            -DSWORD_NO_XZ=Yes \
-            -DCMAKE_INSTALL_PREFIX="${{ github.workspace }}/deps/sword" \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
-          cmake --build sword-build --config Release -j$(sysctl -n hw.logicalcpu)
-          cmake --install sword-build --config Release
-
       - name: Configure Verdad
         run: |
           cmake -S . -B build \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_PREFIX_PATH="${{ github.workspace }}/deps/sword" \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15
 
       - name: Build Verdad
@@ -380,62 +304,13 @@ jobs:
         run: |
           vcpkg install sqlite3[fts5]:x64-windows-static curl:x64-windows-static zlib:x64-windows-static bzip2:x64-windows-static
 
-      - name: Get SWORD mirror commit SHA
-        id: sword-sha
-        shell: pwsh
-        run: |
-          $sha = (git ls-remote https://github.com/bibletime/crosswire-sword-mirror HEAD) -split '\s+' | Select-Object -First 1
-          echo "sha=$sha" >> $env:GITHUB_OUTPUT
-
-      - name: Cache SWORD install
-        id: cache-sword
-        uses: actions/cache@v5
-        with:
-          path: deps/sword
-          key: sword-windows-x64-static-v3-${{ steps.sword-sha.outputs.sha }}
-
-      - name: Clone SWORD mirror
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        run: git clone --depth=1 https://github.com/bibletime/crosswire-sword-mirror sword-src
-
-      - name: Patch SWORD CMakeLists.txt
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          $f = 'sword-src/CMakeLists.txt'
-          (Get-Content $f) | Where-Object { $_ -notmatch 'FindSubversion|Subversion_WC_INFO' } | Set-Content $f
-
-      - name: Build SWORD from source
-        if: steps.cache-sword.outputs.cache-hit != 'true'
-        shell: cmd
-        run: |
-          cmake -S sword-src -B sword-build ^
-            -DCMAKE_BUILD_TYPE=Release ^
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ^
-            -DCMAKE_CXX_STANDARD=11 ^
-            -DLIBSWORD_LIBRARY_TYPE=Static ^
-            -DSWORD_BUILD_UTILS=No ^
-            -DSWORD_BUILD_EXAMPLES=No ^
-            -DSWORD_BUILD_TESTS=OFF ^
-            -DSWORD_NO_CLUCENE=Yes ^
-            -DSWORD_NO_XZ=Yes ^
-            -DZLIB_ROOT=C:/vcpkg/installed/x64-windows-static ^
-            -DCURL_ROOT=C:/vcpkg/installed/x64-windows-static ^
-            -DBZip2_ROOT=C:/vcpkg/installed/x64-windows-static ^
-            -DVCPKG_TARGET_TRIPLET=x64-windows-static ^
-            -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ^
-            -DCMAKE_INSTALL_PREFIX=%GITHUB_WORKSPACE%\deps\sword
-          cmake --build sword-build --config Release
-          cmake --install sword-build --config Release
-
       - name: Configure Verdad
         shell: cmd
         run: |
           cmake -S . -B build ^
             -DCMAKE_BUILD_TYPE=Release ^
             -DVCPKG_TARGET_TRIPLET=x64-windows-static ^
-            -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake ^
-            -DCMAKE_PREFIX_PATH=%GITHUB_WORKSPACE%\deps\sword
+            -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake
 
       - name: Build Verdad
         run: cmake --build build --config Release

@@ -164,7 +164,7 @@ sidecar files while the application is running.
 
 ## Build, test, and run
 
-Verdad is a C++17 CMake project. FLTK and litehtml are included as submodules.
+Verdad is a C++17 CMake project. FLTK, litehtml, and SWORD are included as submodules.
 
 ```bash
 git submodule update --init --recursive
@@ -185,24 +185,27 @@ cmake -S . -B build-debug -DCMAKE_BUILD_TYPE=Debug
 cmake --build build-debug --config Debug -j$(nproc)
 ```
 
+To build against a local SWORD checkout instead of the submodule, pass
+`-DVERDAD_SWORD_SOURCE_DIR=/path/to/sword` when configuring.
+
 ### Debian and Ubuntu build dependencies
 
 ```bash
 sudo apt install build-essential cmake pkg-config git python3 \
-    libsword-dev libsqlite3-dev \
+    libsqlite3-dev libicu-dev libcurl4-gnutls-dev libbz2-dev zlib1g-dev \
     libx11-dev libxext-dev libxinerama-dev libxfixes-dev \
     libxcursor-dev libxrender-dev libxft-dev \
     libfontconfig-dev libfreetype-dev
 ```
 
-FLTK 1.4.4 is built statically from `libs/fltk`, and litehtml is built from
-`libs/litehtml`. `data/master.css` and `data/help.html` are copied into the
-build tree automatically.
+FLTK 1.4.4 is built statically from `libs/fltk`, litehtml is built from
+`libs/litehtml`, and SWORD is built statically from `libs/sword`.
+`data/master.css` and `data/help.html` are copied into the build tree
+automatically.
 
-Linux packages and prebuilt bundles include the SWORD shared library and its
-common runtime data. They still use the host system for SWORD's lower-level
-dependencies and Verdad's other runtime libraries. On Debian and Ubuntu, a
-typical runtime set is:
+Linux packages and prebuilt bundles include the ICU runtime next to the
+executable and the SWORD common runtime data. They still use the host system for
+Verdad's other runtime libraries. On Debian and Ubuntu, a typical runtime set is:
 
 ```bash
 sudo apt install libsqlite3-0 \
@@ -211,7 +214,8 @@ sudo apt install libsqlite3-0 \
 ```
 
 The generated Debian package declares the exact additional dependencies needed
-by the bundled SWORD build on the packaging host.
+by the build host, except for ICU, which is bundled because distros ship
+mutually incompatible ICU major versions.
 
 ## Packaging
 
@@ -229,13 +233,13 @@ cmake --build build --config Release --target bundle
 cmake --build build --config Release --target deb
 ```
 
-The Linux AppImage, archive, and Debian package bundle the SWORD runtime and
-common data but not Bible or other SWORD modules. Verdad still discovers
-modules in the standard system and user SWORD locations. The private library is
-installed under `lib/verdad`; Debian common data is kept under
-`share/verdad/sword` to avoid colliding with `libsword-common`. Other
-applications continue using the system SWORD library. GitHub Actions builds and
-packages Linux, macOS, and Windows artifacts.
+The Linux AppImage, archive, and Debian package bundle the ICU runtime and
+SWORD common data but not Bible or other SWORD modules. SWORD itself is linked
+statically. Verdad still discovers modules in the standard system and user
+SWORD locations. The private ICU libraries are installed under `lib/verdad`;
+Debian SWORD data is kept under `share/verdad/sword` to avoid colliding with
+`libsword-common`. GitHub Actions builds and packages Linux, macOS, and Windows
+artifacts.
 
 ## Install on Linux
 

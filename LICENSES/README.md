@@ -14,6 +14,7 @@ Direct third-party components used by Verdad:
   exception and the LGPL text it ships with.
 - `SWORD-LICENSE.txt`: CrossWire SWORD license text from the local SWORD source
   tree.
+- `ICU-LICENSE.txt`: ICU (International Components for Unicode) license text.
 - `litehtml-BSD-3-Clause.txt`: litehtml license text.
 - `gumbo-Apache-2.0.txt`: gumbo parser license text.
 - `SQLite-Public-Domain.txt`: SQLite public-domain notice.

@@ -1,18 +1,15 @@
-if("$ENV{VERDAD_SKIP_BUNDLED_SWORD_INSTALL}" STREQUAL "1")
+if("$ENV{VERDAD_SKIP_BUNDLED_RUNTIME_INSTALL}" STREQUAL "1")
     return()
 endif()
 
-set(sword_library "@SWORD_LIBRARIES@")
 set(sword_share_dir "@VERDAD_SWORD_SHARE_DIR@")
 set(sword_globals_conf "@VERDAD_SWORD_GLOBALS_CONF@")
+set(icu_libraries "@VERDAD_ICU_LIBRARIES@")
 set(skip_sword_data OFF)
 if("$ENV{VERDAD_SKIP_BUNDLED_SWORD_DATA_INSTALL}" STREQUAL "1")
     set(skip_sword_data ON)
 endif()
 
-if(NOT EXISTS "${sword_library}")
-    message(FATAL_ERROR "Missing shared SWORD library: ${sword_library}")
-endif()
 if(NOT skip_sword_data)
     if(NOT IS_DIRECTORY "${sword_share_dir}/locales.d")
         message(FATAL_ERROR
@@ -23,16 +20,30 @@ if(NOT skip_sword_data)
     endif()
 endif()
 
-set(sword_library_dir
+set(private_library_dir
     "${CMAKE_INSTALL_PREFIX}/@CMAKE_INSTALL_LIBDIR@/verdad")
+
+# ICU's C++ ABI is tied to its major version, so the copy must travel with the
+# application instead of being taken from the host system.
+foreach(icu_library IN LISTS icu_libraries)
+    if(NOT EXISTS "${icu_library}")
+        message(FATAL_ERROR "Missing shared ICU library: ${icu_library}")
+    endif()
+    get_filename_component(icu_real "${icu_library}" REALPATH)
+    get_filename_component(icu_real_name "${icu_real}" NAME)
+    if(icu_real_name MATCHES "^([^.]+\\.so\\.[0-9]+)")
+        set(icu_soname "${CMAKE_MATCH_1}")
+    else()
+        set(icu_soname "${icu_real_name}")
+    endif()
+    file(INSTALL "${icu_real}"
+        DESTINATION "${private_library_dir}"
+        RENAME "${icu_soname}"
+        USE_SOURCE_PERMISSIONS)
+endforeach()
+
 set(sword_data_dir
     "${CMAKE_INSTALL_PREFIX}/@CMAKE_INSTALL_DATADIR@/sword")
-
-# Preserve the SONAME symlink chain so the executable's DT_NEEDED entry resolves.
-file(INSTALL "${sword_library}"
-    DESTINATION "${sword_library_dir}"
-    USE_SOURCE_PERMISSIONS
-    FOLLOW_SYMLINK_CHAIN)
 if(skip_sword_data)
     message(STATUS "Skipping bundled SWORD data install; normal SWORD data already exists.")
 else()

@@ -310,14 +310,14 @@ if [[ "$source_layout" == "bundle" ]]; then
     [[ -d "$source_sword/locales.d" ]] || die "Missing SWORD locales: $source_sword/locales.d"
     [[ -f "$source_sword/mods.d/globals.conf" ]] || die "Missing SWORD globals.conf: $source_sword/mods.d/globals.conf"
 
-    sword_runtime_found=0
-    for candidate in "$source_lib"/libsword.so*; do
+    icu_runtime_found=0
+    for candidate in "$source_lib"/libicu*.so*; do
         if [[ -f "$candidate" && ! -L "$candidate" ]]; then
-            sword_runtime_found=1
+            icu_runtime_found=1
             break
         fi
     done
-    [[ $sword_runtime_found -eq 1 ]] || die "Missing private libsword runtime in: $source_lib"
+    [[ $icu_runtime_found -eq 1 ]] || die "Missing private ICU runtime in: $source_lib"
 else
     command -v cmake >/dev/null 2>&1 || die "Installing from a source build requires cmake on PATH."
     [[ -f "$source_build_dir/cmake_install.cmake" ]] || die "Missing CMake install script: $source_build_dir/cmake_install.cmake"

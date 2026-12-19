@@ -106,7 +106,7 @@ jobs:
 
           mapfile -t files < <(
             find release-assets -type f \
-              \( -name '*.tar.gz' -o -name '*.AppImage' -o -name '*.dmg' -o -name '*.zip' -o -name '*.msi' \) \
+              \( -name '*.tar.gz' -o -name '*.AppImage' -o -name '*.deb' -o -name '*.dmg' -o -name '*.zip' -o -name '*.msi' \) \
               | sort
           )
           if [ "${#files[@]}" -eq 0 ]; then

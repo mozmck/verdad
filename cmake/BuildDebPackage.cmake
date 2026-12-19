@@ -10,6 +10,7 @@ foreach(var
         PACKAGE_MAINTAINER
         PACKAGE_SUMMARY
         PACKAGE_DESCRIPTION
+        PRIVATE_LIBDIR
         DPKG_DEB_EXECUTABLE
         DPKG_SHLIBDEPS_EXECUTABLE)
     if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
@@ -21,22 +22,22 @@ if(NOT EXISTS "${PACKAGE_ROOT}/usr/bin/verdad")
     message(FATAL_ERROR "Missing staged executable: ${PACKAGE_ROOT}/usr/bin/verdad")
 endif()
 
-set(private_library_dir "${PACKAGE_ROOT}/usr/lib/verdad")
+set(private_library_dir "${PACKAGE_ROOT}/usr/${PRIVATE_LIBDIR}/verdad")
 if(NOT IS_DIRECTORY "${private_library_dir}")
     message(FATAL_ERROR
         "Missing staged private library directory: ${private_library_dir}")
 endif()
 
-file(GLOB private_sword_candidates "${private_library_dir}/libsword.so*")
-set(private_sword_libraries "")
-foreach(candidate IN LISTS private_sword_candidates)
+file(GLOB private_icu_candidates "${private_library_dir}/libicu*.so*")
+set(private_icu_libraries "")
+foreach(candidate IN LISTS private_icu_candidates)
     if(NOT IS_SYMLINK "${candidate}")
-        list(APPEND private_sword_libraries "${candidate}")
+        list(APPEND private_icu_libraries "${candidate}")
     endif()
 endforeach()
-if(NOT private_sword_libraries)
+if(NOT private_icu_libraries)
     message(FATAL_ERROR
-        "Missing staged private libsword runtime under ${private_library_dir}")
+        "Missing staged private ICU runtime under ${private_library_dir}")
 endif()
 
 set(private_sword_data_dir "${PACKAGE_ROOT}/usr/share/verdad/sword")
@@ -74,8 +75,8 @@ execute_process(
             -O
             -T${debian_substvars}
             -l${private_library_dir}
+            --ignore-missing-info
             ${PACKAGE_ROOT}/usr/bin/verdad
-            ${private_sword_libraries}
     WORKING_DIRECTORY ${WORK_DIR}
     RESULT_VARIABLE shlibdeps_result
     OUTPUT_VARIABLE shlibdeps_output
@@ -101,6 +102,23 @@ if(DEFINED PACKAGE_EXTRA_DEPENDS AND NOT "${PACKAGE_EXTRA_DEPENDS}" STREQUAL "")
         set(package_depends "${package_depends}, ${PACKAGE_EXTRA_DEPENDS}")
     endif()
 endif()
+
+# ICU travels in the package's private library directory, so it must not be
+# declared as a system dependency (distros ship incompatible ICU majors).
+string(REPLACE "," ";" package_depends_list "${package_depends}")
+set(filtered_depends "")
+foreach(dep IN LISTS package_depends_list)
+    string(STRIP "${dep}" dep)
+    if(dep STREQUAL "")
+        continue()
+    endif()
+    if(dep MATCHES "^libicu[0-9]+")
+        continue()
+    endif()
+    list(APPEND filtered_depends "${dep}")
+endforeach()
+list(JOIN filtered_depends ", " package_depends)
+
 if(package_depends MATCHES "(^|,)[ \t]*libsword")
     message(FATAL_ERROR
         "Generated package still depends on a system libsword package: "
