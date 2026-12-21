@@ -128,7 +128,7 @@ static void writeTarEntry(gzFile gz, const TarSpec& spec) {
 
     gzwrite(gz, header, sizeof(header));
     if (!spec.content.empty()) {
-        gzwrite(gz, spec.content.data(),
+        gzwrite(gz, const_cast<char*>(spec.content.data()),
                 static_cast<unsigned int>(spec.content.size()));
         const size_t remainder = spec.content.size() % 512;
         if (remainder != 0) {

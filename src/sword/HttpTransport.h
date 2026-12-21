@@ -41,7 +41,7 @@ private:
     FailureKind* outFailure_;
     int* outHttpStatus_;
     std::string* outDetail_;
-    void* curl_;
+    void* curl_ = nullptr;
     // Maximum response body size for the current transfer; 0 = unlimited.
     long maxBodyBytes_ = 0;
 };

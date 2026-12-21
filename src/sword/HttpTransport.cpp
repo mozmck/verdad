@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -15,6 +16,17 @@
 #include <swlog.h>
 
 namespace {
+
+void ensureCurlGlobalInit() {
+    static const bool initialized = [] {
+        if (::curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
+            return false;
+        }
+        std::atexit(::curl_global_cleanup);
+        return true;
+    }();
+    (void)initialized;
+}
 
 // ---------------------------------------------------------------------------
 // Write callback: writes to file (destPath) or SWBuf (destBuf)
@@ -192,6 +204,27 @@ bool isSafeLinkName(const std::string& name) {
     return true;
 }
 
+// Validate the percent-decoded name. The raw href check above cannot see
+// traversal sequences such as %2E%2E%2F, so this must run after decoding.
+bool isSafeDecodedName(const std::string& name) {
+    if (name.empty()) return false;
+
+    std::string check = name;
+    if (check.back() == '/') {
+        check.pop_back();  // directory entry
+    }
+    if (check.empty()) return false;
+
+    for (unsigned char c : check) {
+        if (c == '\0' || c < 0x20) return false;
+        // No path separators, drive letters, or Windows alternate streams.
+        if (c == ':' || c == '\\' || c == '/') return false;
+    }
+
+    if (check == "." || check == "..") return false;
+    return true;
+}
+
 // ---------------------------------------------------------------------------
 // Normalize directory name: remove trailing slash
 // ---------------------------------------------------------------------------
@@ -224,8 +257,9 @@ VerdadHTTPTransport::VerdadHTTPTransport(
     : sword::RemoteTransport(host, statusReporter),
       outFailure_(outFailure),
       outHttpStatus_(outHttpStatus),
-      outDetail_(outDetail),
-      curl_(::curl_easy_init()) {
+      outDetail_(outDetail) {
+    ensureCurlGlobalInit();
+    curl_ = ::curl_easy_init();
     setDiagnostics(FailureKind::None, 0, {});
 }
 
@@ -303,6 +337,8 @@ char VerdadHTTPTransport::getURL(const char* destPath,
         ::curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT_MS, timeoutMillis);
         ::curl_easy_setopt(curl, CURLOPT_TIMEOUT_MS, timeoutMillis);
     }
+    // Timeouts must not rely on signals in a multithreaded application.
+    ::curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L);
 
     // Progress reporting
     ::curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
@@ -314,8 +350,10 @@ char VerdadHTTPTransport::getURL(const char* destPath,
 
     // Byte limit for this transfer (0 = unlimited). The size known up front
     // is rejected by curl; the streamed size is enforced in writeCallback.
-    ::curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE,
-                       static_cast<curl_off_t>(maxBodyBytes_));
+    if (maxBodyBytes_ > 0) {
+        ::curl_easy_setopt(curl, CURLOPT_MAXFILESIZE_LARGE,
+                           static_cast<curl_off_t>(maxBodyBytes_));
+    }
 
     // User agent
     ::curl_easy_setopt(curl, CURLOPT_USERAGENT,
@@ -325,9 +363,17 @@ char VerdadHTTPTransport::getURL(const char* destPath,
     CURLcode res = ::curl_easy_perform(curl);
 
     // Close file if we opened one
-    if (wctx.fd >= 0) {
+    const bool openedFile = (wctx.fd >= 0);
+    if (openedFile) {
         sword::FileMgr::closeFile(wctx.fd);
     }
+
+    // Don't leave a partially downloaded file behind on any failure.
+    auto removePartialFile = [&]() {
+        if (openedFile && destPath && *destPath) {
+            std::remove(destPath);
+        }
+    };
 
     // Check effective URL for HTTPS-to-HTTP downgrade
     if (res == CURLE_OK) {
@@ -338,8 +384,8 @@ char VerdadHTTPTransport::getURL(const char* destPath,
             // Check if originalURL was https:// but effective is http://
             std::string_view sourceURLStr(sourceURL);
             if (sourceURLStr.substr(0, 8) == "https://" &&
-                url.substr(0, 7) == "http://" &&
-                url.substr(0, 8) != "https://") {
+                url.substr(0, 7) == "http://") {
+                removePartialFile();
                 setDiagnostics(FailureKind::Redirect, 0,
                                "HTTPS-to-HTTP redirect downgrade rejected");
                 return -1;
@@ -348,6 +394,8 @@ char VerdadHTTPTransport::getURL(const char* destPath,
         // Success
         return 0;
     }
+
+    removePartialFile();
 
     // Map errors
     int httpStatus = 0;
@@ -471,13 +519,10 @@ std::vector<struct sword::DirEntry> VerdadHTTPTransport::getDirList(
         size_t tagEnd = html.find('>', anchorStart);
         if (tagEnd == std::string_view::npos) break;
 
-        // Find link text between > and </a>
+        // Find closing </a>
         size_t textStart = tagEnd + 1;
         size_t closeAnchor = html.find("</a>", textStart);
         if (closeAnchor == std::string_view::npos) break;
-
-        std::string_view linkText(html.data() + textStart,
-                                   closeAnchor - textStart);
 
         pos = closeAnchor + 4;
 
@@ -511,6 +556,9 @@ std::vector<struct sword::DirEntry> VerdadHTTPTransport::getDirList(
         std::string decodedName = percentDecode(linkHref);
 
         if (decodedName.empty()) continue;
+
+        // Validate again after decoding: %2E%2E%2F bypasses the raw check.
+        if (!isSafeDecodedName(decodedName)) continue;
 
         // Determine if directory (trailing slash)
         bool isDir = (decodedName.back() == '/');
