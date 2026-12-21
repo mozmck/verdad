@@ -15,7 +15,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Callable, Iterable, Iterator, Sequence
+from typing import Callable, Iterable, Iterator, Optional, Sequence
 
 
 SCHEMA_VERSION = 2
@@ -40,7 +40,7 @@ class PackConfig:
     aggregate_variants: bool = False
 
 
-AnalysisParser = Callable[[str, str, int, str], MorphRecord | None]
+AnalysisParser = Callable[[str, str, int, str], Optional[MorphRecord]]
 
 
 def normalize_token(text: str) -> str:

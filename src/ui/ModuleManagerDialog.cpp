@@ -2,6 +2,8 @@
 
 #include "app/VerdadApp.h"
 #include "search/SearchIndexer.h"
+#include "sword/ModuleInstallManager.h"
+#include "sword/ModuleSourceConfig.h"
 #include "sword/SwordManager.h"
 #include "sword/SwordPaths.h"
 #include "ui/FilterableChoiceWidget.h"
@@ -23,6 +25,7 @@
 #include <FL/fl_ask.H>
 #include <FL/fl_draw.H>
 
+#include <iostream>
 #include <installmgr.h>
 #include <markupfiltmgr.h>
 #include <remotetrans.h>
@@ -53,6 +56,7 @@ constexpr int kBottomBarHeight = 42;
 constexpr int kStatusBoxHeight = 26;
 constexpr int kInstallButtonWidth = 120;
 constexpr int kCloseButtonWidth = 80;
+constexpr int kUninstallButtonWidth = 80;
 constexpr int kTimeoutButtonWidth = 110;
 constexpr int kDefaultInstallTimeoutMillis = 180000;
 constexpr int kMinInstallTimeoutMillis = 10000;
@@ -213,8 +217,7 @@ std::string sourceSchemeFromType(const std::string& type) {
     const std::string normalized = lowerCopy(trimCopy(type));
     if (normalized == "ftp" ||
         normalized == "http" ||
-        normalized == "https" ||
-        normalized == "sftp") {
+        normalized == "https") {
         return normalized;
     }
     return "https";
@@ -223,8 +226,7 @@ std::string sourceSchemeFromType(const std::string& type) {
 bool isSupportedRemoteScheme(const std::string& scheme) {
     return scheme == "ftp" ||
            scheme == "http" ||
-           scheme == "https" ||
-           scheme == "sftp";
+           scheme == "https";
 }
 
 std::string fallbackSourceCaptionFromPath(const std::string& path) {
@@ -812,6 +814,7 @@ public:
     void activateClose();
     int rowIndexForCaption(const std::string& caption) const;
     void setSelectedCaption(const std::string& caption);
+    bool isOwnerBusy() const;
     void updateButtons();
     void updateTimeoutButton();
     const ModuleManagerDialog::SourceRow* rowAt(int row) const;
@@ -905,7 +908,7 @@ public:
     }
 
     void beginEditing(int row, int col) {
-        if (!dialog_ || col < 1 || col > 2) return;
+        if (!dialog_ || dialog_->isOwnerBusy() || col < 1 || col > 2) return;
         if (!finishEditing(true)) return;
 
         editRow_ = row;
@@ -926,6 +929,11 @@ public:
 
     bool finishEditing(bool commit) {
         if (!editorVisible()) return true;
+        if (commit && dialog_ && dialog_->isOwnerBusy()) {
+            // Do not mutate source configuration while a refresh/install holds
+            // InstallSource pointers; cancel the pending edit instead.
+            commit = false;
+        }
         if (commit && dialog_) {
             const std::string value = safeText(editor_->value());
             committingEdit_ = true;
@@ -1056,6 +1064,8 @@ private:
     }
 
     void handleTableEvent() {
+        if (dialog_ && dialog_->isOwnerBusy()) return;
+
         const int row = callback_row();
         const int col = callback_col();
         const TableContext context = callback_context();
@@ -1167,7 +1177,12 @@ void SourceManagerDialog::openModal() {
     }
 }
 
+bool SourceManagerDialog::isOwnerBusy() const {
+    return owner_ && owner_->isSourceRefreshBusy();
+}
+
 void SourceManagerDialog::refreshFromOwner(const std::string& preferredCaption) {
+    if (isOwnerBusy()) return;
     if (!preferredCaption.empty()) {
         selectedCaption_ = preferredCaption;
     }
@@ -1184,6 +1199,7 @@ void SourceManagerDialog::refreshFromOwner(const std::string& preferredCaption) 
 bool SourceManagerDialog::applyCellEdit(int row,
                                         int col,
                                         const std::string& text) {
+    if (isOwnerBusy()) return true;
     if (!owner_ || row < 0 || row >= static_cast<int>(owner_->sources_.size())) {
         return true;
     }
@@ -1215,7 +1231,7 @@ bool SourceManagerDialog::applyCellEdit(int row,
 }
 
 void SourceManagerDialog::toggleFilter(int row) {
-    if (!owner_) return;
+    if (!owner_ || isOwnerBusy()) return;
     const auto* source = rowAt(row);
     if (!source) return;
 
@@ -1225,7 +1241,7 @@ void SourceManagerDialog::toggleFilter(int row) {
 }
 
 void SourceManagerDialog::activateRowRefresh(int row) {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
     const auto* source = rowAt(row);
     if (!source) return;
@@ -1236,7 +1252,7 @@ void SourceManagerDialog::activateRowRefresh(int row) {
 }
 
 void SourceManagerDialog::activateRemove() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
 
     const int row = table_->selectedRow();
@@ -1247,7 +1263,7 @@ void SourceManagerDialog::activateRemove() {
 }
 
 void SourceManagerDialog::activateAddRemote() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
 
     const std::string caption = owner_->addRemoteSourceRow();
@@ -1258,7 +1274,7 @@ void SourceManagerDialog::activateAddRemote() {
 }
 
 void SourceManagerDialog::activateAddLocal() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
 
     const std::string caption = owner_->addLocalSourceRow();
@@ -1267,7 +1283,7 @@ void SourceManagerDialog::activateAddLocal() {
 }
 
 void SourceManagerDialog::activateRefreshAll() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
     if (owner_->refreshAllSources()) {
         refreshFromOwner(selectedCaption_);
@@ -1275,7 +1291,7 @@ void SourceManagerDialog::activateRefreshAll() {
 }
 
 void SourceManagerDialog::activateTimeout() {
-    if (!owner_ || !table_) return;
+    if (!owner_ || !table_ || isOwnerBusy()) return;
     if (!table_->finishEditing(true)) return;
     owner_->promptForInstallTimeout();
     updateTimeoutButton();
@@ -1471,93 +1487,6 @@ private:
     std::string lastMessage_;
 };
 
-class VerdadInstallMgr : public sword::InstallMgr {
-public:
-    using sword::InstallMgr::InstallMgr;
-
-    void resetLastTransferState() {
-        lastTransferResult_ = 0;
-        lastTransferSourceCaption_.clear();
-        lastTransferSourceHost_.clear();
-        lastTransferSourceType_.clear();
-        lastTransferPath_.clear();
-        lastTransferWasDirectory_ = false;
-    }
-
-    int lastTransferResult() const {
-        return lastTransferResult_;
-    }
-
-    const std::string& lastTransferSourceCaption() const {
-        return lastTransferSourceCaption_;
-    }
-
-    const std::string& lastTransferSourceHost() const {
-        return lastTransferSourceHost_;
-    }
-
-    const std::string& lastTransferSourceType() const {
-        return lastTransferSourceType_;
-    }
-
-    const std::string& lastTransferPath() const {
-        return lastTransferPath_;
-    }
-
-    bool lastTransferWasDirectory() const {
-        return lastTransferWasDirectory_;
-    }
-
-    int remoteCopy(sword::InstallSource* is,
-                   const char* src,
-                   const char* dest,
-                   bool dirTransfer = false,
-                   const char* suffix = "") override {
-        resetLastTransferState();
-        if (is) {
-            lastTransferSourceCaption_ = safeText(is->caption.c_str());
-            lastTransferSourceHost_ = safeText(is->source.c_str());
-            lastTransferSourceType_ = safeText(is->type.c_str());
-        }
-        lastTransferPath_ = safeText(src);
-        lastTransferWasDirectory_ = dirTransfer;
-        lastTransferResult_ =
-            sword::InstallMgr::remoteCopy(is, src, dest, dirTransfer, suffix);
-        return lastTransferResult_;
-    }
-
-protected:
-    sword::RemoteTransport* createFTPTransport(
-        const char* host,
-        sword::StatusReporter* statusReporter) override {
-        sword::RemoteTransport* transport =
-            sword::InstallMgr::createFTPTransport(host, statusReporter);
-        if (transport) {
-            transport->setTimeoutMillis(getTimeoutMillis());
-        }
-        return transport;
-    }
-
-    sword::RemoteTransport* createHTTPTransport(
-        const char* host,
-        sword::StatusReporter* statusReporter) override {
-        sword::RemoteTransport* transport =
-            sword::InstallMgr::createHTTPTransport(host, statusReporter);
-        if (transport) {
-            transport->setTimeoutMillis(getTimeoutMillis());
-        }
-        return transport;
-    }
-
-private:
-    int lastTransferResult_ = 0;
-    std::string lastTransferSourceCaption_;
-    std::string lastTransferSourceHost_;
-    std::string lastTransferSourceType_;
-    std::string lastTransferPath_;
-    bool lastTransferWasDirectory_ = false;
-};
-
 VerdadInstallMgr* verdadInstallMgr(sword::InstallMgr* installMgr) {
     return static_cast<VerdadInstallMgr*>(installMgr);
 }
@@ -1571,74 +1500,73 @@ std::string joinMessageBlocks(const std::vector<std::string>& blocks) {
     return out.str();
 }
 
-std::string transferErrorSummary(int rc) {
-    switch (rc) {
-    case -1:
-        return "The requested item could not be copied from the remote source.";
-    case -2:
-        return "The connection failed or timed out while contacting the remote source.";
-    case -3:
-        return "The remote source denied access to the requested item.";
-    case -4:
-        return "The requested file was not found on the remote source.";
-    case -5:
-        return "The remote source returned a protocol error response.";
-    case -9:
-        return "The remote transfer failed for an unspecified network reason.";
-    default:
-        return "The remote transfer failed with error code " + std::to_string(rc) + ".";
-    }
-}
-
-std::string transferErrorBrief(int rc) {
-    switch (rc) {
-    case -1:
-        return "remote copy failed";
-    case -2:
-        return "connection failed or timed out";
-    case -3:
-        return "access denied";
-    case -4:
-        return "remote file not found";
-    case -5:
-        return "server returned an error";
-    case -9:
-        return "remote transfer failed";
-    default:
-        return "error " + std::to_string(rc);
-    }
-}
-
 std::string installErrorBrief(int installRc,
                               const VerdadInstallMgr* installMgr) {
     const int transferRc =
         installMgr ? installMgr->lastTransferResult() : 0;
+    std::string result;
     if (transferRc != 0) {
-        return transferErrorBrief(transferRc);
+        result = transferErrorBrief(transferRc);
+    } else {
+        switch (installRc) {
+        case kTransferErrorInvalidMetadata:
+            result = "invalid source metadata"; break;
+        case 1:
+            result = "module not found in source"; break;
+        case -1:
+            result = "local .sword copy failed"; break;
+        case -9:
+            result = "install aborted"; break;
+        default:
+            result = installRc < 0 ? "install failed" : "local file copy failed"; break;
+        }
     }
 
-    switch (installRc) {
-    case 1:
-        return "module not found in source";
-    case -1:
-        return "local .sword copy failed";
-    case -9:
-        return "install aborted";
-    default:
-        return installRc < 0 ? "install failed" : "local file copy failed";
+    if (installMgr && installMgr->lastFailureKind() != FailureKind::None) {
+        std::string detail;
+        switch (installMgr->lastFailureKind()) {
+            case FailureKind::NotFound: detail = "not found"; break;
+            case FailureKind::NetworkTimeout: detail = "connection timed out"; break;
+            case FailureKind::Tls: detail = "TLS/SSL verification failed"; break;
+            case FailureKind::Redirect: detail = "redirect error"; break;
+            case FailureKind::HttpStatus: detail = "HTTP " + std::to_string(installMgr->lastHttpStatus()); break;
+            case FailureKind::Cancelled: detail = "cancelled"; break;
+            default: detail = installMgr->lastFailureDetail(); break;
+        }
+        if (!detail.empty()) result = detail + " (" + result + ")";
     }
+    return result;
 }
 
 std::string refreshErrorBrief(int refreshRc,
                               const VerdadInstallMgr* installMgr) {
     const int transferRc =
         installMgr ? installMgr->lastTransferResult() : 0;
+    std::string result;
     if (transferRc != 0) {
-        return transferErrorBrief(transferRc);
+        result = transferErrorBrief(transferRc);
+    } else if (refreshRc == kTransferErrorInvalidMetadata) {
+        result = "invalid source metadata";
+    } else {
+        result = refreshRc == -1
+            ? std::string("source metadata could not be updated")
+            : "error " + std::to_string(refreshRc);
     }
-    return refreshRc == -1
-        ? std::string("source metadata could not be updated")
-        : "error " + std::to_string(refreshRc);
+
+    if (installMgr && installMgr->lastFailureKind() != FailureKind::None) {
+        std::string detail;
+        switch (installMgr->lastFailureKind()) {
+            case FailureKind::NotFound: detail = "not found"; break;
+            case FailureKind::NetworkTimeout: detail = "connection timed out"; break;
+            case FailureKind::Tls: detail = "TLS/SSL verification failed"; break;
+            case FailureKind::Redirect: detail = "redirect error"; break;
+            case FailureKind::HttpStatus: detail = "HTTP " + std::to_string(installMgr->lastHttpStatus()); break;
+            case FailureKind::Cancelled: detail = "cancelled"; break;
+            default: detail = installMgr->lastFailureDetail(); break;
+        }
+        if (!detail.empty()) result = detail + " (" + result + ")";
+    }
+    return result;
 }
 
 std::string describeInstallFailure(const std::string& moduleName,
@@ -1655,7 +1583,9 @@ std::string describeInstallFailure(const std::string& moduleName,
     const int transferRc =
         installMgr ? installMgr->lastTransferResult() : 0;
     if (transferRc != 0) {
-        message << transferErrorSummary(transferRc);
+        message << transferErrorSummary(
+            transferRc,
+            installMgr ? installMgr->lastTransferSourceType() : std::string());
         const std::string sourceName =
             !installMgr->lastTransferSourceCaption().empty()
                 ? installMgr->lastTransferSourceCaption()
@@ -1671,30 +1601,45 @@ std::string describeInstallFailure(const std::string& moduleName,
         }
         message << "\nTransfer error code: " << transferRc;
         message << "\nInstall error code: " << installRc;
-        return message.str();
-    }
-
-    switch (installRc) {
-    case 1:
-        message << "The selected module was not found in the source metadata.";
-        break;
-    case -1:
-        message << "The download completed, but copying the module into "
-                << userSwordRootDir() << " failed.";
-        break;
-    case -9:
-        message << "The install was aborted before completion.";
-        break;
-    default:
-        if (installRc < 0) {
-            message << "The installer failed after the download step.";
-        } else {
-            message << "A local file operation failed while installing the module.";
+    } else {
+        switch (installRc) {
+        case kTransferErrorInvalidMetadata:
+            message << "The downloaded source metadata was invalid or empty.";
+            break;
+        case 1:
+            message << "The selected module was not found in the source metadata.";
+            break;
+        case -1:
+            message << "The download completed, but copying the module into "
+                    << userSwordRootDir() << " failed.";
+            break;
+        case -9:
+            message << "The install was aborted before completion.";
+            break;
+        default:
+            if (installRc < 0) {
+                message << "The installer failed after the download step.";
+            } else {
+                message << "A local file operation failed while installing the module.";
+            }
+            break;
         }
-        break;
+        message << "\nInstall error code: " << installRc;
     }
 
-    message << "\nInstall error code: " << installRc;
+    if (installMgr && installMgr->lastFailureKind() != FailureKind::None) {
+        message << "\n\nTransport diagnostic: ";
+        switch (installMgr->lastFailureKind()) {
+            case FailureKind::NotFound: message << "not found"; break;
+            case FailureKind::NetworkTimeout: message << "connection timed out"; break;
+            case FailureKind::Tls: message << "TLS/SSL verification failed"; break;
+            case FailureKind::Redirect: message << "redirect error"; break;
+            case FailureKind::HttpStatus: message << "HTTP " << installMgr->lastHttpStatus(); break;
+            case FailureKind::Cancelled: message << "cancelled"; break;
+            default: message << installMgr->lastFailureDetail(); break;
+        }
+    }
+
     return message.str();
 }
 
@@ -1707,7 +1652,9 @@ std::string describeRefreshFailure(const std::string& caption,
     const int transferRc =
         installMgr ? installMgr->lastTransferResult() : 0;
     if (transferRc != 0) {
-        message << transferErrorSummary(transferRc);
+        message << transferErrorSummary(
+            transferRc,
+            installMgr ? installMgr->lastTransferSourceType() : std::string());
         const std::string sourceName =
             !installMgr->lastTransferSourceCaption().empty()
                 ? installMgr->lastTransferSourceCaption()
@@ -1722,14 +1669,28 @@ std::string describeRefreshFailure(const std::string& caption,
             message << "\nRemote path: " << installMgr->lastTransferPath();
         }
         message << "\nRefresh error code: " << refreshRc;
-        return message.str();
+    } else {
+        if (refreshRc == kTransferErrorInvalidMetadata) {
+            message << "The downloaded source metadata was invalid or empty.";
+        } else if (refreshRc == -1) {
+            message << "The source metadata could not be updated.";
+        } else {
+            message << "The source refresh failed with error code "
+                    << refreshRc << ".";
+        }
     }
 
-    if (refreshRc == -1) {
-        message << "The source metadata could not be updated.";
-    } else {
-        message << "The source refresh failed with error code "
-                << refreshRc << ".";
+    if (installMgr && installMgr->lastFailureKind() != FailureKind::None) {
+        message << "\n\nTransport diagnostic: ";
+        switch (installMgr->lastFailureKind()) {
+            case FailureKind::NotFound: message << "not found"; break;
+            case FailureKind::NetworkTimeout: message << "connection timed out"; break;
+            case FailureKind::Tls: message << "TLS/SSL verification failed"; break;
+            case FailureKind::Redirect: message << "redirect error"; break;
+            case FailureKind::HttpStatus: message << "HTTP " << installMgr->lastHttpStatus(); break;
+            case FailureKind::Cancelled: message << "cancelled"; break;
+            default: message << installMgr->lastFailureDetail(); break;
+        }
     }
 
     return message.str();
@@ -1977,13 +1938,21 @@ void ModuleManagerDialog::resize(int X, int Y, int W, int H) {
     if (statusBox_) {
         statusBox_->resize(kMargin, H - 38,
                            W - (2 * kMargin) - kInstallButtonWidth -
-                               kCloseButtonWidth - 20,
+                               kUninstallButtonWidth - kCloseButtonWidth - 30,
                            kStatusBoxHeight);
     }
     if (installButton_) {
-        installButton_->resize(W - kMargin - kCloseButtonWidth - 10 - kInstallButtonWidth,
-                               H - kBottomBarHeight,
-                               kInstallButtonWidth, 30);
+        installButton_->resize(
+            W - kMargin - kCloseButtonWidth - 10 - kUninstallButtonWidth -
+                10 - kInstallButtonWidth,
+            H - kBottomBarHeight,
+            kInstallButtonWidth, 30);
+    }
+    if (uninstallButton_) {
+        uninstallButton_->resize(
+            W - kMargin - kCloseButtonWidth - 10 - kUninstallButtonWidth,
+            H - kBottomBarHeight,
+            kUninstallButtonWidth, 30);
     }
     if (closeButton_) {
         closeButton_->resize(W - kMargin - kCloseButtonWidth,
@@ -2102,9 +2071,13 @@ void ModuleManagerDialog::buildUi() {
     statusBox_ = new Fl_Box(10, h() - 38, w() - 250, 26, "");
     statusBox_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
-    installButton_ = new Fl_Button(w() - 220, h() - 42, kInstallButtonWidth, 30,
+    installButton_ = new Fl_Button(w() - 310, h() - 42, kInstallButtonWidth, 30,
                                    "Install/Update");
     installButton_->callback(onInstallUpdate, this);
+
+    uninstallButton_ = new Fl_Button(w() - 170, h() - 42, kUninstallButtonWidth, 30,
+                                     "Uninstall");
+    uninstallButton_->callback(onUninstall, this);
 
     closeButton_ = new Fl_Button(w() - 90, h() - 42, kCloseButtonWidth, 30, "Close");
     closeButton_->callback(
@@ -2118,6 +2091,7 @@ void ModuleManagerDialog::buildUi() {
     resizable(this);
     updateSourceFilterButton();
     updateInstallButton();
+    updateUninstallButton();
     updateStatusBox();
 }
 
@@ -2141,6 +2115,7 @@ void ModuleManagerDialog::syncInstallMgrTimeout() {
 
 void ModuleManagerDialog::setInstallTimeoutMillis(int timeoutMillis,
                                                   bool rememberChoice) {
+    if (sourceRefreshBusy_) return;
     const int effectiveTimeout = rememberChoice
         ? clampInstallTimeoutMillis(timeoutMillis)
         : kDefaultInstallTimeoutMillis;
@@ -2155,7 +2130,7 @@ void ModuleManagerDialog::setInstallTimeoutMillis(int timeoutMillis,
     if (installMgr_ && installMgr_->installConf) {
         const std::string value = std::to_string(effectiveTimeout);
         (*installMgr_->installConf)["General"]["TimeoutMillis"] = value.c_str();
-        installMgr_->saveInstallConf();
+        saveInstallConfPreservingLocalSources(*installMgr_);
         installMgr_->setTimeoutMillis(effectiveTimeout);
     } else {
         persistInstallMgrTimeoutMillis(installMgrPath_, effectiveTimeout);
@@ -2168,6 +2143,7 @@ void ModuleManagerDialog::setInstallTimeoutMillis(int timeoutMillis,
 }
 
 void ModuleManagerDialog::promptForInstallTimeout() {
+    if (sourceRefreshBusy_) return;
     const int currentSeconds = std::max(1, effectiveInstallTimeoutMillis() / 1000);
     const int defaultSeconds = kDefaultInstallTimeoutMillis / 1000;
 
@@ -2219,6 +2195,7 @@ void ModuleManagerDialog::initializeInstallMgr() {
     installMgr_->setUserDisclaimerConfirmed(true);
     installMgr_->readInstallConf();
     syncInstallMgrTimeout();
+    verdadInstallMgr(installMgr_.get())->enforceSecureInstallConfig();
 }
 
 void ModuleManagerDialog::maybePromptToLoadInitialSources() {
@@ -2242,12 +2219,19 @@ void ModuleManagerDialog::maybePromptToLoadInitialSources() {
 }
 
 void ModuleManagerDialog::refreshSources(bool refreshRemoteContent) {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return;
+    refreshSourcesInternal(refreshRemoteContent);
+}
+
+void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent) {
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return;
 
     sources_.clear();
     installMgr_->readInstallConf();
     syncInstallMgrTimeout();
+    verdadInstallMgr(installMgr_.get())->enforceSecureInstallConfig();
 
     for (auto it = installMgr_->sources.begin(); it != installMgr_->sources.end(); ++it) {
         sword::InstallSource* src = it->second;
@@ -2309,24 +2293,63 @@ void ModuleManagerDialog::refreshSources(bool refreshRemoteContent) {
 
     if (refreshRemoteContent) {
         std::vector<std::string> refreshFailures;
-        for (const auto& src : sources_) {
-            if (src.isLocal || !src.remoteSource || trimCopy(src.source).empty()) continue;
-            statusBox_->copy_label(("Refreshing " + src.caption + "...").c_str());
+        std::vector<std::string> fullFailures;
+        for (size_t i = 0; i < sources_.size(); ++i) {
+            // Copy everything needed before Fl::check() or the network call;
+            // never hold a SourceRow reference across either.
+            const bool isLocal = sources_[i].isLocal;
+            const std::string caption = sources_[i].caption;
+            const std::string sourceText = sources_[i].source;
+            sword::InstallSource* remoteSource = sources_[i].remoteSource;
+            if (isLocal || !remoteSource || trimCopy(sourceText).empty()) continue;
+            statusBox_->copy_label(("Refreshing " + caption + "...").c_str());
             Fl::check();
             if (auto* manager = verdadInstallMgr(installMgr_.get())) {
                 manager->resetLastTransferState();
             }
-            const int rc = installMgr_->refreshRemoteSource(src.remoteSource);
+            const int rc = installMgr_->refreshRemoteSource(remoteSource);
             if (rc != 0) {
-                refreshFailures.push_back(
+                fullFailures.push_back(
                     describeRefreshFailure(
-                        src.caption,
-                        rc,
+                        caption, rc,
                         verdadInstallMgr(installMgr_.get())));
+
+                // Build a short per-source summary line.
+                const auto* mgr = verdadInstallMgr(installMgr_.get());
+                std::string brief = refreshErrorBrief(rc, mgr);
+                if (!sourceText.empty()) brief = sourceText + " — " + brief;
+                if (mgr && mgr->lastFailureKind() != FailureKind::None) {
+                    std::string detail;
+                    switch (mgr->lastFailureKind()) {
+                        case FailureKind::NetworkTimeout: detail = "timed out"; break;
+                        case FailureKind::Tls:             detail = "TLS error"; break;
+                        case FailureKind::Redirect:        detail = "redirect error"; break;
+                        case FailureKind::HttpStatus:      detail = "HTTP " + std::to_string(mgr->lastHttpStatus()); break;
+                        case FailureKind::Cancelled:       detail = "cancelled"; break;
+                        default: break;
+                    }
+                    if (!detail.empty()) brief += " (" + detail + ")";
+                }
+                refreshFailures.push_back(brief);
             }
         }
         if (!refreshFailures.empty()) {
-            fl_alert("%s", joinMessageBlocks(refreshFailures).c_str());
+            // Truncate dialog to at most 2 entries; full details go to stderr.
+            std::ostringstream alertMsg;
+            const size_t shown = std::min<size_t>(refreshFailures.size(), 2);
+            for (size_t i = 0; i < shown; ++i) {
+                if (i > 0) alertMsg << '\n';
+                alertMsg << refreshFailures[i];
+            }
+            if (refreshFailures.size() > 2) {
+                alertMsg << "\n\n... and " << (refreshFailures.size() - 2)
+                         << " more.";
+            }
+            for (const auto& full : fullFailures) {
+                std::cerr << "[verdad] Source refresh failure:\n"
+                          << full << std::endl;
+            }
+            fl_alert("%s", alertMsg.str().c_str());
             statusBox_->copy_label("One or more sources failed to refresh.");
         } else {
             statusBox_->copy_label("Sources refreshed.");
@@ -3045,6 +3068,7 @@ bool ModuleManagerDialog::confirmInstallPlan(
     if (moduleIndices.size() != 1) message << "s";
     message << "?\n\n";
 
+    bool hasInsecureSource = false;
     size_t downgradeCount = 0;
     const size_t limit = 14;
     for (size_t i = 0; i < moduleIndices.size(); ++i) {
@@ -3062,6 +3086,10 @@ bool ModuleManagerDialog::confirmInstallPlan(
 
         const ModuleRow& row = modules_[static_cast<size_t>(moduleIndex)];
         if (row.wouldDowngrade) ++downgradeCount;
+        if (!row.sourceType.empty() && row.sourceType != "DIR" &&
+            isInsecureRemoteSourceType(row.sourceType)) {
+            hasInsecureSource = true;
+        }
 
         message << row.moduleName;
         if (!row.shortDescription.empty()) {
@@ -3077,6 +3105,11 @@ bool ModuleManagerDialog::confirmInstallPlan(
         message << "\nWarning: " << downgradeCount << " selected module";
         if (downgradeCount != 1) message << "s";
         message << " will replace a newer local version with an older source version.\n";
+    }
+
+    if (hasInsecureSource) {
+        message << "\nWarning: Some modules are from an insecure source (HTTP/FTP). "
+                << "Data will be transmitted without encryption.\n";
     }
 
     message << "\nContinue?";
@@ -3124,6 +3157,7 @@ void ModuleManagerDialog::persistModuleManagerSettings() {
 }
 
 void ModuleManagerDialog::openSourceManager() {
+    if (sourceRefreshBusy_) return;
     SourceManagerDialog dialog(this);
     dialog.openModal();
 }
@@ -3190,7 +3224,7 @@ bool ModuleManagerDialog::applySourceUrl(SourceRow& row,
     if (schemePos == std::string::npos) {
         if (errorMessage) {
             *errorMessage =
-                "Remote URLs must include ftp://, http://, https://, or sftp://.";
+                "Remote URLs must include ftp://, http://, or https://.";
         }
         return false;
     }
@@ -3199,7 +3233,7 @@ bool ModuleManagerDialog::applySourceUrl(SourceRow& row,
     if (!isSupportedRemoteScheme(scheme)) {
         if (errorMessage) {
             *errorMessage =
-                "Unsupported remote URL scheme. Use ftp://, http://, https://, or sftp://.";
+                "Unsupported remote URL scheme. Use ftp://, http://, or https://.";
         }
         return false;
     }
@@ -3233,10 +3267,13 @@ bool ModuleManagerDialog::applySourceUrl(SourceRow& row,
 }
 
 bool ModuleManagerDialog::rewriteSourceConfiguration() {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return false;
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return false;
 
     installMgr_->readInstallConf();
+    verdadInstallMgr(installMgr_.get())->enforceSecureInstallConfig();
     installMgr_->clearSources();
     syncInstallMgrTimeout();
 
@@ -3274,7 +3311,7 @@ bool ModuleManagerDialog::rewriteSourceConfiguration() {
     }
     conf.save();
 
-    refreshSources(false);
+    refreshSourcesInternal(false);
     refreshModules();
     persistModuleManagerSettings();
     return true;
@@ -3283,6 +3320,10 @@ bool ModuleManagerDialog::rewriteSourceConfiguration() {
 bool ModuleManagerDialog::updateSourceCaption(size_t index,
                                               const std::string& text,
                                               std::string* errorMessage) {
+    if (sourceRefreshBusy_) {
+        if (errorMessage) *errorMessage = "A source refresh is in progress.";
+        return false;
+    }
     if (index >= sources_.size()) return false;
 
     const std::string caption = trimCopy(text);
@@ -3322,6 +3363,10 @@ bool ModuleManagerDialog::updateSourceCaption(size_t index,
 bool ModuleManagerDialog::updateSourceUrl(size_t index,
                                           const std::string& text,
                                           std::string* errorMessage) {
+    if (sourceRefreshBusy_) {
+        if (errorMessage) *errorMessage = "A source refresh is in progress.";
+        return false;
+    }
     if (index >= sources_.size()) return false;
 
     const std::vector<SourceRow> previousSources = sources_;
@@ -3384,6 +3429,7 @@ void ModuleManagerDialog::replaceSelectedSourceCaption(const std::string& oldCap
 }
 
 std::string ModuleManagerDialog::addRemoteSourceRow() {
+    if (sourceRefreshBusy_) return "";
     auto makeUniqueCaption = [&](const std::string& base) {
         std::string candidate = base;
         int suffix = 2;
@@ -3433,6 +3479,7 @@ std::string ModuleManagerDialog::addRemoteSourceRow() {
 }
 
 std::string ModuleManagerDialog::addLocalSourceRow() {
+    if (sourceRefreshBusy_) return "";
     std::string startDir = userHomeDir().empty() ? "." : userHomeDir();
     const char* dirRaw = fl_dir_chooser("Select local module source directory",
                                         startDir.c_str());
@@ -3491,6 +3538,7 @@ std::string ModuleManagerDialog::addLocalSourceRow() {
 }
 
 bool ModuleManagerDialog::removeSourceRow(size_t index) {
+    if (sourceRefreshBusy_) return false;
     if (index >= sources_.size()) return false;
 
     const std::string caption = sources_[index].caption;
@@ -3520,58 +3568,78 @@ bool ModuleManagerDialog::removeSourceRow(size_t index) {
 }
 
 bool ModuleManagerDialog::refreshSourceRow(size_t index) {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return false;
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return false;
     if (index >= sources_.size()) return false;
 
-    const SourceRow& source = sources_[index];
-    if (source.isLocal) {
-        refreshSources(false);
+    // Copy row fields and the InstallSource pointer before any dialog,
+    // Fl::check(), or SWORD call so no reference or pointer is read after
+    // events can run.
+    const bool isLocal = sources_[index].isLocal;
+    const std::string caption = sources_[index].caption;
+    const std::string sourceType = sources_[index].type;
+    const std::string sourceHost = sources_[index].source;
+    sword::InstallSource* remoteSource = sources_[index].remoteSource;
+
+    if (isLocal) {
+        refreshSourcesInternal(false);
         refreshModules();
         if (statusBox_) statusBox_->copy_label("Sources refreshed.");
         return true;
     }
 
-    if (trimCopy(source.source).empty()) {
-        fl_alert("Enter a remote URL for %s first.", source.caption.c_str());
+    if (trimCopy(sourceHost).empty()) {
+        fl_alert("Enter a remote URL for %s first.", caption.c_str());
         return false;
     }
 
-    if (!source.remoteSource) {
-        fl_alert("Remote source is not available for %s yet.", source.caption.c_str());
+    if (!remoteSource) {
+        fl_alert("Remote source is not available for %s yet.", caption.c_str());
         return false;
     }
 
     if (!confirmRemoteNetworkUse()) return false;
+
+    if (!sourceType.empty() && isInsecureRemoteSourceType(sourceType)) {
+        const int choice = fl_choice(
+            "Refresh from %s will use unencrypted HTTP/FTP. Continue?",
+            "Cancel", "Continue", nullptr, caption.c_str());
+        if (choice != 1) return false;
+    }
+
     syncInstallMgrTimeout();
-    statusBox_->copy_label(("Refreshing " + source.caption + "...").c_str());
+    statusBox_->copy_label(("Refreshing " + caption + "...").c_str());
     Fl::check();
     if (auto* manager = verdadInstallMgr(installMgr_.get())) {
         manager->resetLastTransferState();
     }
-    const int rc = installMgr_->refreshRemoteSource(source.remoteSource);
+    const int rc = installMgr_->refreshRemoteSource(remoteSource);
     if (rc != 0) {
         const std::string message =
             describeRefreshFailure(
-                source.caption,
+                caption,
                 rc,
                 verdadInstallMgr(installMgr_.get()));
         fl_alert("%s", message.c_str());
         statusBox_->copy_label(
             ("Refresh failed: " +
              refreshErrorBrief(rc, verdadInstallMgr(installMgr_.get()))).c_str());
-        refreshSources(false);
+        refreshSourcesInternal(false);
         refreshModules();
         return false;
     }
 
     statusBox_->copy_label("Sources refreshed.");
-    refreshSources(false);
+    refreshSourcesInternal(false);
     refreshModules();
     return true;
 }
 
 bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation) {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return false;
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return false;
     if (!skipNetworkConfirmation && !confirmRemoteNetworkUse()) return false;
@@ -3593,17 +3661,39 @@ bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation) {
                  refreshErrorBrief(
                      rc,
                      verdadInstallMgr(installMgr_.get()))).c_str());
-            refreshSources(false);
+            refreshSourcesInternal(false);
             refreshModules();
             return false;
         }
     }
-    refreshSources(true);
+
+    // Warn about insecure sources before per-source refresh.
+    {
+        bool hasInsecureSource = false;
+        for (const auto& source : sources_) {
+            if (!source.isLocal &&
+                isInsecureRemoteSourceType(source.type)) {
+                hasInsecureSource = true;
+                break;
+            }
+        }
+        if (hasInsecureSource) {
+            const int choice = fl_choice(
+                "One or more sources use unencrypted HTTP/FTP. "
+                "Data will be transmitted without encryption. Continue?",
+                "Cancel", "Continue", nullptr);
+            if (choice != 1) return false;
+        }
+    }
+
+    refreshSourcesInternal(true);
     refreshModules();
     return true;
 }
 
 void ModuleManagerDialog::installOrUpdateSelectedModules() {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return;
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return;
 
@@ -3620,7 +3710,7 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
             continue;
         }
 
-        const ModuleRow& row = modules_[static_cast<size_t>(moduleIndex)];
+        const ModuleRow row = modules_[static_cast<size_t>(moduleIndex)];
         if (row.sourceType == "DIR") {
             if (row.sourcePath.empty()) {
                 fl_alert("Local source path is missing for %s.",
@@ -3673,7 +3763,7 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
             continue;
         }
 
-        const ModuleRow& row = modules_[static_cast<size_t>(moduleIndex)];
+        const ModuleRow row = modules_[static_cast<size_t>(moduleIndex)];
         statusBox_->copy_label(
             ("Installing " + std::to_string(i + 1) + "/" +
              std::to_string(moduleIndices.size()) + ": " +
@@ -3730,7 +3820,7 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
                     continue;
                 }
 
-                const ModuleRow& row = modules_[static_cast<size_t>(moduleIndex)];
+                const ModuleRow row = modules_[static_cast<size_t>(moduleIndex)];
                 if (isSearchableResourceTypeToken(
                         searchResourceTypeTokenForModuleType(row.moduleType))) {
                     app_->searchIndexer()->queueModuleIndex(row.moduleName, true);
@@ -3739,7 +3829,7 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
         }
     }
 
-    refreshSources(false);
+    refreshSourcesInternal(false);
     refreshModules();
 
     if (failureMessages.empty()) {
@@ -3762,6 +3852,157 @@ void ModuleManagerDialog::installOrUpdateSelectedModules() {
         successfulRows.empty()
             ? "Install failed."
             : "Install completed with errors.");
+}
+
+void ModuleManagerDialog::updateUninstallButton() {
+    if (!uninstallButton_) return;
+
+    const auto checkedRows = checkedModuleRows();
+    if (!checkedRows.empty()) {
+        size_t installedCount = 0;
+        for (int idx : checkedRows) {
+            if (idx >= 0 && idx < static_cast<int>(modules_.size()) &&
+                modules_[idx].installed) {
+                ++installedCount;
+            }
+        }
+        if (installedCount > 0) {
+            std::string label = "Uninstall " + std::to_string(installedCount);
+            uninstallButton_->copy_label(label.c_str());
+            uninstallButton_->activate();
+            return;
+        }
+    }
+
+    const int moduleIndex = selectedVisibleRow();
+    if (moduleIndex >= 0 &&
+        moduleIndex < static_cast<int>(modules_.size()) &&
+        modules_[moduleIndex].installed) {
+        uninstallButton_->copy_label("Uninstall");
+        uninstallButton_->activate();
+        return;
+    }
+
+    uninstallButton_->copy_label("Uninstall");
+    uninstallButton_->deactivate();
+}
+
+void ModuleManagerDialog::uninstallSelectedModules() {
+    RefreshBusyGuard guard(sourceRefreshBusy_);
+    if (!guard) return;
+    if (!installMgr_) initializeInstallMgr();
+    if (!installMgr_) return;
+
+    const std::vector<int> moduleIndices = selectedOrCheckedModuleRows();
+    if (moduleIndices.empty()) {
+        fl_alert("Select at least one module first.");
+        return;
+    }
+
+    // Filter to only installed modules
+    std::vector<int> installedIndices;
+    for (int idx : moduleIndices) {
+        if (idx >= 0 && idx < static_cast<int>(modules_.size()) &&
+            modules_[idx].installed) {
+            installedIndices.push_back(idx);
+        }
+    }
+    if (installedIndices.empty()) {
+        fl_alert("None of the selected modules are installed.");
+        return;
+    }
+
+    // Confirm
+    std::ostringstream msg;
+    msg << "Uninstall " << installedIndices.size() << " module";
+    if (installedIndices.size() != 1) msg << "s";
+    msg << "?\n\n";
+    const size_t limit = 14;
+    for (size_t i = 0; i < std::min(installedIndices.size(), limit); ++i) {
+        const ModuleRow& row = modules_[installedIndices[i]];
+        msg << row.moduleName;
+        if (!row.installedVersion.empty()) msg << " (" << row.installedVersion << ")";
+        msg << "\n";
+    }
+    if (installedIndices.size() > limit) {
+        msg << "... and " << (installedIndices.size() - limit) << " more.\n";
+    }
+    msg << "\nThis cannot be undone. Continue?";
+    if (fl_choice("%s", "Cancel", "Uninstall", nullptr, msg.str().c_str()) != 1) {
+        return;
+    }
+
+    // Pause indexing during removal
+    SearchIndexer::ScopedSuspend suspendedIndexing =
+        (app_ && app_->searchIndexer())
+            ? app_->searchIndexer()->suspendBackgroundIndexing()
+            : SearchIndexer::ScopedSuspend();
+
+    const std::string localSwordRoot = userSwordRootDir();
+    sword::SWMgr destMgr(localSwordRoot.c_str(),
+                         true,
+                         new sword::MarkupFilterMgr(sword::FMT_XHTML),
+                         false,
+                         false);
+
+    std::vector<int> successfulRows;
+    std::vector<std::string> failureMessages;
+    for (size_t i = 0; i < installedIndices.size(); ++i) {
+        const int moduleIndex = installedIndices[i];
+        const ModuleRow& row = modules_[moduleIndex];
+
+        statusBox_->copy_label(
+            ("Uninstalling " + std::to_string(i + 1) + "/" +
+             std::to_string(installedIndices.size()) + ": " +
+             row.moduleName + "...")
+                .c_str());
+        Fl::check();
+
+        const int rc = installMgr_->removeModule(&destMgr, row.moduleName.c_str());
+        if (rc != 0) {
+            std::ostringstream failMsg;
+            failMsg << "Uninstalling " << row.moduleName << " failed.";
+            if (!row.installedVersion.empty()) {
+                failMsg << " Version: " << row.installedVersion;
+            }
+            failMsg << " Error code: " << rc;
+            failureMessages.push_back(failMsg.str());
+            continue;
+        }
+
+        successfulRows.push_back(moduleIndex);
+    }
+
+    if (!successfulRows.empty()) {
+        app_->swordManager().initialize();
+        if (app_->mainWindow()) {
+            app_->mainWindow()->refresh();
+        }
+        if (app_) {
+            app_->refreshSearchIndexCatalog(false);
+        }
+    }
+
+    refreshSourcesInternal(false);
+    refreshModules();
+
+    if (failureMessages.empty()) {
+        std::string done = "Uninstalled " + std::to_string(successfulRows.size()) +
+                           " module";
+        if (successfulRows.size() != 1) done += "s";
+        statusBox_->copy_label(done.c_str());
+    } else {
+        std::ostringstream summary;
+        if (!successfulRows.empty()) {
+            summary << "Uninstalled " << successfulRows.size() << " module";
+            if (successfulRows.size() != 1) summary << "s";
+            summary << ".\n\n";
+        }
+        summary << joinMessageBlocks(failureMessages);
+        fl_alert("%s", summary.str().c_str());
+        statusBox_->copy_label(
+            successfulRows.empty() ? "Uninstall failed." : "Uninstall completed with errors.");
+    }
 }
 
 void ModuleManagerDialog::onChooseSources(Fl_Widget* /*widget*/, void* data) {
@@ -3809,12 +4050,19 @@ void ModuleManagerDialog::onModuleSelectionChanged(Fl_Widget* /*widget*/, void* 
     if (!self) return;
     self->updateStatusBox();
     self->updateInstallButton();
+    self->updateUninstallButton();
 }
 
 void ModuleManagerDialog::onInstallUpdate(Fl_Widget* /*widget*/, void* data) {
     auto* self = static_cast<ModuleManagerDialog*>(data);
     if (!self) return;
     self->installOrUpdateSelectedModules();
+}
+
+void ModuleManagerDialog::onUninstall(Fl_Widget* /*widget*/, void* data) {
+    auto* self = static_cast<ModuleManagerDialog*>(data);
+    if (!self) return;
+    self->uninstallSelectedModules();
 }
 
 } // namespace verdad
