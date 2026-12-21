@@ -79,13 +79,24 @@ set(FLTK_USE_SYSTEM_LIBPNG OFF CACHE BOOL "Use system libpng" FORCE)
 set(FLTK_USE_SYSTEM_ZLIB OFF CACHE BOOL "Use system zlib" FORCE)
 add_subdirectory(libs/fltk)
 
-# SWORD library
-find_package(SWORD REQUIRED)
+# SWORD library (vendored and built statically from libs/sword)
+set(VERDAD_SWORD_SOURCE_DIR "${CMAKE_SOURCE_DIR}/libs/sword"
+    CACHE PATH "SWORD source tree")
+set(VERDAD_SWORD_BINARY_DIR "${CMAKE_BINARY_DIR}/libs/sword"
+    CACHE PATH "SWORD build tree")
+if(NOT EXISTS "${VERDAD_SWORD_SOURCE_DIR}/CMakeLists.txt")
+    message(FATAL_ERROR
+        "SWORD submodule not found. Run: git submodule update --init --recursive")
+endif()
+set(VERDAD_SWORD_INCLUDE_DIRS
+    "${VERDAD_SWORD_SOURCE_DIR}/include"
+    "${VERDAD_SWORD_BINARY_DIR}/include")
 
 find_path(VERDAD_SWORD_SHARE_DIR
     NAMES locales.d
+    HINTS
+        ${VERDAD_SWORD_SOURCE_DIR}
     PATHS
-        ${SWORD_PREFIX}/share/sword
         /usr/share/sword
         /usr/local/share/sword
         /opt/homebrew/share/sword
@@ -94,31 +105,26 @@ find_path(VERDAD_SWORD_SHARE_DIR
 find_file(VERDAD_SWORD_GLOBALS_CONF
     NAMES globals.conf
     PATH_SUFFIXES mods.d
-    HINTS ${VERDAD_SWORD_SHARE_DIR}
+    HINTS
+        ${VERDAD_SWORD_SHARE_DIR}
+        ${VERDAD_SWORD_SOURCE_DIR}/samples
 )
 
-set(VERDAD_BUNDLE_SHARED_SWORD OFF)
+# The Linux packages carry their own ICU because the ICU C++ ABI is tied to
+# the major version and distros ship incompatible major versions.
 if(UNIX AND NOT APPLE)
-    list(LENGTH SWORD_LIBRARIES VERDAD_SWORD_LIBRARY_COUNT)
-    if(VERDAD_SWORD_LIBRARY_COUNT EQUAL 1)
-        get_filename_component(VERDAD_SWORD_LIBRARY_REALPATH
-            "${SWORD_LIBRARIES}" REALPATH)
-        if(VERDAD_SWORD_LIBRARY_REALPATH MATCHES "\\.so(\\.[0-9]+)*$")
-            set(VERDAD_BUNDLE_SHARED_SWORD ON)
-        endif()
-    endif()
-
-    if(VERDAD_BUNDLE_SHARED_SWORD)
-        configure_file(
-            "${CMAKE_SOURCE_DIR}/cmake/InstallBundledSword.cmake.in"
-            "${CMAKE_BINARY_DIR}/InstallBundledSword.cmake"
-            @ONLY
-        )
-    else()
-        message(STATUS
-            "Linux bundle and deb targets disabled because SWORD_LIBRARIES "
-            "does not resolve to one shared library: ${SWORD_LIBRARIES}")
-    endif()
+    find_package(ICU COMPONENTS data i18n io uc REQUIRED)
+    set(VERDAD_ICU_LIBRARIES
+        "${ICU_DATA_LIBRARY}"
+        "${ICU_I18N_LIBRARY}"
+        "${ICU_IO_LIBRARY}"
+        "${ICU_UC_LIBRARY}"
+    )
+    configure_file(
+        "${CMAKE_SOURCE_DIR}/cmake/InstallBundledRuntime.cmake.in"
+        "${CMAKE_BINARY_DIR}/InstallBundledRuntime.cmake"
+        @ONLY
+    )
 endif()
 
 # SQLite3 (FTS5 search index)
@@ -147,7 +153,9 @@ find_package(ZLIB REQUIRED)
 find_package(CURL REQUIRED)
 
 # OpenSSL (test HTTPS server only)
-find_package(OpenSSL REQUIRED)
+if(BUILD_TESTING AND NOT WIN32)
+    find_package(OpenSSL)
+endif()
 
 # --- Source files ---
 set(SOURCES
@@ -264,10 +272,14 @@ add_executable(verdad-bench
     src/ui/HtmlWidget.cpp
 )
 
-if(UNIX AND NOT APPLE AND VERDAD_BUNDLE_SHARED_SWORD)
+if(UNIX AND NOT APPLE)
+    # The bundled ICU libraries live next to the executable's private
+    # library directory. Use DT_RPATH rather than DT_RUNPATH so the bundled
+    # libraries can also resolve each other (RUNPATH is not inherited).
     set_target_properties(verdad PROPERTIES
         INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}/verdad"
     )
+    target_link_options(verdad PRIVATE "-Wl,--disable-new-dtags")
 endif()
 
 if(WIN32)
@@ -277,34 +289,23 @@ if(WIN32)
     target_compile_definitions(verdad-bench PRIVATE NOMINMAX)
 endif()
 
-# Static SWORD (Windows and macOS CI builds) has unresolved refs to zlib and
-# bzip2; every target linking SWORD_LIBRARIES must link them as well.
-if(WIN32 OR APPLE)
-    find_package(ZLIB REQUIRED)
-    find_package(BZip2 REQUIRED)
-    set(VERDAD_SWORD_EXTRA_LIBS ZLIB::ZLIB BZip2::BZip2)
-else()
-    set(VERDAD_SWORD_EXTRA_LIBS "")
-endif()
-
 target_include_directories(verdad PRIVATE
     ${CMAKE_BINARY_DIR}/generated
     ${CMAKE_SOURCE_DIR}/src
-    ${SWORD_INCLUDE_DIRS}
+    ${VERDAD_SWORD_INCLUDE_DIRS}
 )
 
 target_include_directories(verdad-bench PRIVATE
     ${CMAKE_BINARY_DIR}/generated
     ${CMAKE_SOURCE_DIR}/src
-    ${SWORD_INCLUDE_DIRS}
+    ${VERDAD_SWORD_INCLUDE_DIRS}
 )
 
 # Link libraries
 target_link_libraries(verdad PRIVATE
     fltk::images
     CURL::libcurl
-    ${SWORD_LIBRARIES}
-    ${VERDAD_SWORD_EXTRA_LIBS}
+    sword_static
     SQLite::SQLite3
     litehtml
     Threads::Threads
@@ -314,8 +315,7 @@ target_link_libraries(verdad PRIVATE
 target_link_libraries(verdad-bench PRIVATE
     fltk::images
     CURL::libcurl
-    ${SWORD_LIBRARIES}
-    ${VERDAD_SWORD_EXTRA_LIBS}
+    sword_static
     SQLite::SQLite3
     litehtml
     Threads::Threads
@@ -327,10 +327,9 @@ if(BUILD_TESTING)
     add_executable(verdad-sword-text-tests tests/SwordTextTests.cpp)
     target_include_directories(verdad-sword-text-tests PRIVATE
         ${CMAKE_SOURCE_DIR}/src
-        ${SWORD_INCLUDE_DIRS}
+        ${VERDAD_SWORD_INCLUDE_DIRS}
     )
-    target_link_libraries(verdad-sword-text-tests PRIVATE
-        ${SWORD_LIBRARIES} ${VERDAD_SWORD_EXTRA_LIBS})
+    target_link_libraries(verdad-sword-text-tests PRIVATE sword_static)
     add_test(NAME sword-text-compatibility COMMAND verdad-sword-text-tests)
 
     add_executable(verdad-module-manager-tests
@@ -341,40 +340,35 @@ if(BUILD_TESTING)
     )
     target_include_directories(verdad-module-manager-tests PRIVATE
         ${CMAKE_SOURCE_DIR}/src
-        ${SWORD_INCLUDE_DIRS}
+        ${VERDAD_SWORD_INCLUDE_DIRS}
     )
     target_link_libraries(verdad-module-manager-tests PRIVATE
         ZLIB::ZLIB
         CURL::libcurl
-        ${SWORD_LIBRARIES}
-        ${VERDAD_SWORD_EXTRA_LIBS}
+        sword_static
     )
     if(WIN32)
         target_compile_definitions(verdad-module-manager-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME module-manager COMMAND verdad-module-manager-tests)
 
-    if(NOT WIN32)
+    if(NOT WIN32 AND OpenSSL_FOUND)
         add_executable(verdad-http-transport-tests
             tests/HttpTransportTests.cpp
             src/sword/HttpTransport.cpp
         )
         target_include_directories(verdad-http-transport-tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src
-            ${SWORD_INCLUDE_DIRS}
+            ${VERDAD_SWORD_INCLUDE_DIRS}
         )
         target_link_libraries(verdad-http-transport-tests PRIVATE
             CURL::libcurl
             OpenSSL::SSL
             OpenSSL::Crypto
             ZLIB::ZLIB
-            ${SWORD_LIBRARIES}
-            ${VERDAD_SWORD_EXTRA_LIBS}
+            sword_static
             Threads::Threads
         )
-        if(WIN32)
-            target_compile_definitions(verdad-http-transport-tests PRIVATE NOMINMAX)
-        endif()
         add_test(NAME http-transport COMMAND verdad-http-transport-tests)
 
         add_executable(verdad-transport-integration-tests
@@ -385,15 +379,14 @@ if(BUILD_TESTING)
         )
         target_include_directories(verdad-transport-integration-tests PRIVATE
             ${CMAKE_SOURCE_DIR}/src
-            ${SWORD_INCLUDE_DIRS}
+            ${VERDAD_SWORD_INCLUDE_DIRS}
         )
         target_link_libraries(verdad-transport-integration-tests PRIVATE
             ZLIB::ZLIB
             CURL::libcurl
             OpenSSL::SSL
             OpenSSL::Crypto
-            ${SWORD_LIBRARIES}
-            ${VERDAD_SWORD_EXTRA_LIBS}
+            sword_static
             Threads::Threads
         )
         if(WIN32)
@@ -438,11 +431,10 @@ if(BUILD_TESTING)
     )
     target_include_directories(verdad-search-tests PRIVATE
         ${CMAKE_SOURCE_DIR}/src
-        ${SWORD_INCLUDE_DIRS}
+        ${VERDAD_SWORD_INCLUDE_DIRS}
     )
     target_link_libraries(verdad-search-tests PRIVATE
-        ${SWORD_LIBRARIES}
-        ${VERDAD_SWORD_EXTRA_LIBS}
+        sword_static
         SQLite::SQLite3
         Threads::Threads
     )
@@ -674,8 +666,8 @@ else()
             DESTINATION ${CMAKE_INSTALL_DATADIR}/sword/mods.d
             RENAME globals.conf)
     endif()
-    if(VERDAD_BUNDLE_SHARED_SWORD)
-        install(SCRIPT "${CMAKE_BINARY_DIR}/InstallBundledSword.cmake")
+    if(UNIX AND NOT APPLE)
+        install(SCRIPT "${CMAKE_BINARY_DIR}/InstallBundledRuntime.cmake")
     endif()
 endif()
 
@@ -698,7 +690,7 @@ endif()
 # ============================================================================
 # Linux packaging targets (bundle, deb, AppImage)
 # ============================================================================
-if(UNIX AND NOT APPLE AND VERDAD_BUNDLE_SHARED_SWORD)
+if(UNIX AND NOT APPLE)
     set(VERDAD_BUNDLE_ARCHIVE "${CMAKE_BINARY_DIR}/${VERDAD_BUNDLE_NAME}.tar.gz")
 
     add_custom_command(
@@ -721,10 +713,9 @@ if(UNIX AND NOT APPLE AND VERDAD_BUNDLE_SHARED_SWORD)
         DEPENDS
             verdad
             copy_runtime_assets
-            "${SWORD_LIBRARIES}"
             "${VERDAD_SWORD_GLOBALS_CONF}"
             "${CMAKE_SOURCE_DIR}/install.sh"
-            "${CMAKE_BINARY_DIR}/InstallBundledSword.cmake"
+            "${CMAKE_BINARY_DIR}/InstallBundledRuntime.cmake"
         VERBATIM
     )
 
@@ -781,6 +772,7 @@ if(UNIX AND NOT APPLE AND VERDAD_BUNDLE_SHARED_SWORD)
                     -DPACKAGE_MAINTAINER=Verdad\ maintainers
                     -DPACKAGE_SUMMARY=Desktop\ Bible\ study\ application\ for\ CrossWire\ SWORD\ modules
                     -DPACKAGE_DESCRIPTION=Verdad\ is\ a\ desktop\ Bible\ study\ application\ for\ CrossWire\ SWORD\ modules.
+                    -DPRIVATE_LIBDIR=${CMAKE_INSTALL_LIBDIR}
                     -DDPKG_DEB_EXECUTABLE=${VERDAD_DPKG_DEB_EXECUTABLE}
                     -DDPKG_SHLIBDEPS_EXECUTABLE=${VERDAD_DPKG_SHLIBDEPS_EXECUTABLE}
                     -P ${CMAKE_SOURCE_DIR}/cmake/BuildDebPackage.cmake
@@ -830,7 +822,7 @@ if(UNIX AND NOT APPLE)
         COMMAND ${CMAKE_COMMAND} -E make_directory ${VERDAD_APPIMAGE_WORK_DIR}
         COMMAND ${CMAKE_COMMAND} -E env
                 DESTDIR=${VERDAD_APPIMAGE_APPDIR}
-                VERDAD_SKIP_BUNDLED_SWORD_INSTALL=1
+                VERDAD_SKIP_BUNDLED_RUNTIME_INSTALL=1
                 ${CMAKE_COMMAND}
                 -DCMAKE_INSTALL_PREFIX=/usr
                 -DCMAKE_INSTALL_CONFIG_NAME=$<CONFIG>
@@ -850,7 +842,6 @@ if(UNIX AND NOT APPLE)
                 --desktop-file ${VERDAD_APPIMAGE_APPDIR}/usr/share/applications/verdad.desktop
                 --icon-file ${VERDAD_APPIMAGE_APPDIR}/usr/share/icons/hicolor/128x128/apps/verdad.png
                 --executable ${VERDAD_APPIMAGE_APPDIR}/usr/bin/verdad
-                --library ${SWORD_LIBRARIES}
                 --output appimage
         COMMAND ${CMAKE_COMMAND}
                 -DWORK_DIR=${VERDAD_APPIMAGE_WORK_DIR}
@@ -983,3 +974,16 @@ if(WIN32)
         VERBATIM
     )
 endif()
+
+# ============================================================================
+# SWORD (vendored, static)
+# ============================================================================
+# Keep this block last: cmake/SwordBuild swallows SWORD's install rules, and
+# install() commands are only recorded before that override takes effect.
+set(LIBSWORD_LIBRARY_TYPE Static CACHE STRING "SWORD library type" FORCE)
+set(SWORD_BUILD_UTILS No CACHE STRING "Build SWORD utilities" FORCE)
+set(SWORD_BUILD_EXAMPLES No CACHE STRING "Build SWORD examples" FORCE)
+set(SWORD_BUILD_TESTS OFF CACHE BOOL "Build SWORD tests" FORCE)
+set(SWORD_NO_CLUCENE Yes CACHE STRING "Disable SWORD CLucene support" FORCE)
+set(SWORD_NO_XZ Yes CACHE STRING "Disable SWORD XZ support" FORCE)
+add_subdirectory(cmake/SwordBuild)

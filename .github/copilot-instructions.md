@@ -8,9 +8,9 @@ Verdad is a desktop Bible study application written in **C++17**. It provides a 
 
 | Library | Purpose |
 |---------|---------|
-| [FLTK](https://www.fltk.org/) ≥ 1.3 | GUI toolkit (statically linked) |
-| [litehtml](https://github.com/litehtml/litehtml) | XHTML/CSS rendering of Bible text |
-| [SWORD](https://crosswire.org/sword/) ≥ 1.8 | Bible module access and FMT_XHTML rendering |
+| [FLTK](https://www.fltk.org/) ≥ 1.3 | GUI toolkit (vendored in `libs/fltk`, statically linked) |
+| [litehtml](https://github.com/litehtml/litehtml) | XHTML/CSS rendering of Bible text (vendored in `libs/litehtml`) |
+| [SWORD](https://crosswire.org/sword/) ≥ 1.8 | Bible module access and FMT_XHTML rendering (vendored in `libs/sword`, statically linked) |
 
 ## Building
 
@@ -23,14 +23,15 @@ make -j$(nproc)
 **Dependencies (Debian/Ubuntu):**
 ```bash
 sudo apt-get install -y \
-    libfltk1.3-dev libsword-dev \
+    libsqlite3-dev libicu-dev libcurl4-gnutls-dev libbz2-dev zlib1g-dev \
     libx11-dev libxft-dev libxrender-dev libfontconfig1-dev \
     libxinerama-dev libxcursor-dev libxfixes-dev \
-    libpng-dev libjpeg-dev zlib1g-dev \
+    libpng-dev libjpeg-dev \
     cmake g++ pkg-config
 ```
 
-There are no automated tests; build and manually run `./verdad` to verify changes.
+Run `ctest --test-dir build --output-on-failure` after building, and manually
+run `./verdad` for UI changes.
 
 ## Architecture
 

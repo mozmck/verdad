@@ -4,3 +4,6 @@
 [submodule "libs/fltk"]
 	path = libs/fltk
 	url = https://github.com/fltk/fltk.git
+[submodule "libs/sword"]
+	path = libs/sword
+	url = http://git.crosswire.org/main/sword.git
