@@ -2099,6 +2099,11 @@ void SearchPanel::sortResultsForDisplay(const std::string& canonicalModuleHint) 
 void SearchPanel::setSelectedModule(const std::string& moduleName) {
     std::string name = trimCopy(moduleName);
     if (!moduleChoice_ || name.empty()) return;
+    if (module_choice::selectedModuleName(moduleChoice_, moduleChoiceModules_) == name) {
+        // The selection did not change; only the current-book label of the Bible scope can differ.
+        populateBibleScopes();
+        return;
+    }
     for (const auto& module : searchableModules_) {
         if (module.name != name) continue;
         if (targetChoice_) {

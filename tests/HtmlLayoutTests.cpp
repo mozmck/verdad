@@ -1,6 +1,7 @@
 #include <litehtml.h>
 #include <litehtml/master_css.h>
 
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
@@ -35,36 +36,65 @@ public:
         }
         return count * 10;
     }
-    void draw_text(litehtml::uint_ptr, const char* text, litehtml::uint_ptr,
-            litehtml::web_color, const litehtml::position& pos) override {
-        runs.push_back({text, pos});
+    void draw_text(litehtml::uint_ptr, const char* text,
+            const litehtml::draw_text_opt& opt) override {
+        runs.push_back({text, opt.pos});
     }
     litehtml::pixel_t pt_to_px(float pt) const override { return pt; }
     litehtml::pixel_t get_default_font_size() const override { return 20; }
     const char* get_default_font_name() const override { return "test"; }
-    void draw_list_marker(litehtml::uint_ptr, const litehtml::list_marker&) override {}
-    void load_image(const char*, const char*, bool) override {}
-    void get_image_size(const char*, const char*, litehtml::size& size) override { size = {0, 0}; }
-    void draw_image(litehtml::uint_ptr, const litehtml::background_layer&, const std::string&, const std::string&) override {}
-    void draw_solid_fill(litehtml::uint_ptr, const litehtml::background_layer&, const litehtml::web_color&) override {}
-    void draw_linear_gradient(litehtml::uint_ptr, const litehtml::background_layer&, const litehtml::background_layer::linear_gradient&) override {}
-    void draw_radial_gradient(litehtml::uint_ptr, const litehtml::background_layer&, const litehtml::background_layer::radial_gradient&) override {}
-    void draw_conic_gradient(litehtml::uint_ptr, const litehtml::background_layer&, const litehtml::background_layer::conic_gradient&) override {}
-    void draw_borders(litehtml::uint_ptr, const litehtml::borders&, const litehtml::position&, bool) override {}
+    void draw_list_marker(litehtml::uint_ptr, const litehtml::list_marker&, const litehtml::clipping*) override {}
+    litehtml::uint_ptr load_image(const std::string&, const std::string&, bool) override { return 0; }
+    void get_image_size(litehtml::uint_ptr, litehtml::size& size) override { size = {0, 0}; }
+    void draw_image(litehtml::uint_ptr, const litehtml::background_layer&, litehtml::uint_ptr, const litehtml::clipping*) override {}
+    void draw_solid_fill(litehtml::uint_ptr, const litehtml::background_layer&, const litehtml::web_color&, const litehtml::clipping*) override {}
+    void draw_linear_gradient(litehtml::uint_ptr, const litehtml::background_layer&, const litehtml::background_layer::linear_gradient&, const litehtml::clipping*) override {}
+    void draw_radial_gradient(litehtml::uint_ptr, const litehtml::background_layer&, const litehtml::background_layer::radial_gradient&, const litehtml::clipping*) override {}
+    void draw_conic_gradient(litehtml::uint_ptr, const litehtml::background_layer&, const litehtml::background_layer::conic_gradient&, const litehtml::clipping*) override {}
+    void draw_borders(litehtml::uint_ptr, const litehtml::borders&, const litehtml::position&, bool, const litehtml::clipping*) override {}
+    void draw_combobox_marker(litehtml::uint_ptr, const litehtml::position&, const litehtml::web_color&, const litehtml::clipping*) override {}
+    void draw_checkbox(litehtml::uint_ptr, const litehtml::position&, bool, bool, const litehtml::clipping*) override {}
+    void draw_radio(litehtml::uint_ptr, const litehtml::position&, bool, bool, const litehtml::clipping*) override {}
     void set_caption(const char*) override {}
     void set_base_url(const char*) override {}
     void link(const std::shared_ptr<litehtml::document>&, const litehtml::element::ptr&) override {}
     void on_anchor_click(const char*, const litehtml::element::ptr&) override {}
     void on_mouse_event(const litehtml::element::ptr&, litehtml::mouse_event) override {}
     void set_cursor(const char*) override {}
-    void transform_text(litehtml::string&, litehtml::text_transform) override {}
-    void import_css(litehtml::string&, const litehtml::string&, litehtml::string&) override {}
-    void set_clip(const litehtml::position&, const litehtml::border_radiuses&) override {}
-    void del_clip() override {}
+    void transform_text(std::string& text, litehtml::text_transform tt) override {
+        switch (tt) {
+        case litehtml::text_transform_uppercase:
+            for (char& ch : text) {
+                ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+            }
+            break;
+        case litehtml::text_transform_lowercase:
+            for (char& ch : text) {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            break;
+        case litehtml::text_transform_capitalize: {
+            bool newWord = true;
+            for (char& ch : text) {
+                const unsigned char uc = static_cast<unsigned char>(ch);
+                if (newWord && std::isalpha(uc)) {
+                    ch = static_cast<char>(std::toupper(uc));
+                    newWord = false;
+                } else if (std::isspace(uc)) {
+                    newWord = true;
+                }
+            }
+            break;
+        }
+        default:
+            break;
+        }
+    }
+    void import_css(std::string&, const std::string&, std::string&) override {}
     void get_viewport(litehtml::position& viewport) const override { viewport = {0, 0, 800, 600}; }
     litehtml::element::ptr create_element(const char*, const litehtml::string_map&, const std::shared_ptr<litehtml::document>&) override { return nullptr; }
     void get_media_features(litehtml::media_features& media) const override { media.type = litehtml::media_type_screen; media.width = 800; media.height = 600; }
-    void get_language(litehtml::string& language, litehtml::string& culture) const override { language = "en"; culture = ""; }
+    void get_language(std::string& language, std::string& culture) const override { language = "en"; culture = ""; }
 
     void layout(const std::string& html, int width) {
         const std::string css = std::string(litehtml::master_css) +
@@ -74,6 +104,23 @@ public:
         doc->render(width);
         runs.clear();
         doc->draw(0, 0, 0, nullptr);
+    }
+
+    std::string innerText(const std::string& html, const std::string& selector) {
+        const std::string css = std::string(litehtml::master_css) +
+            "body { margin: 0; font-size: 20px; line-height: 1.5; }";
+        auto doc = litehtml::document::createFromString(html.c_str(), this, css.c_str());
+        auto el = doc->root()->select_one(selector);
+        return el ? el->get_inner_text() : "<missing>";
+    }
+
+    std::string selectionText(const std::string& html) {
+        const std::string css = std::string(litehtml::master_css) +
+            "body { margin: 0; font-size: 20px; line-height: 1.5; }";
+        auto doc = litehtml::document::createFromString(html.c_str(), this, css.c_str());
+        doc->render(800);
+        doc->select_all_text();
+        return doc->get_selection();
     }
 };
 
@@ -93,11 +140,13 @@ void attached(const std::string& html, const std::string& word,
     }
     if (!a || !b || b->pos.x < a->pos.x + a->pos.width - 0.1f ||
         b->pos.y >= a->pos.y + a->pos.height ||
-        (width >= 70 && b->pos.x + b->pos.width > width + 0.1f)) {
+        (width >= 70 && static_cast<float>(b->pos.x + b->pos.width) > width + 0.1f)) {
         std::cerr << "Split attached text at width " << width << ": " << html << '\n';
         for (const auto& run : container.runs) {
-            std::cerr << "  [" << run.text << "] " << run.pos.x << ',' << run.pos.y
-                      << " " << run.pos.width << 'x' << run.pos.height << '\n';
+            std::cerr << "  [" << run.text << "] " << static_cast<float>(run.pos.x)
+                      << ',' << static_cast<float>(run.pos.y)
+                      << " " << static_cast<float>(run.pos.width)
+                      << 'x' << static_cast<float>(run.pos.height) << '\n';
         }
         ++failures;
     }
@@ -167,6 +216,32 @@ int main() {
     breaksBetween("中文", "中", "文", 10);
     breaksBetween("中word", "中", "word", 40);
     attached("中。", "中", "。", 10);
+
+    // Collapsible space runs keep the width of a single space, including folded trailing spaces.
+    attached("a   b", "a", "b", 30);
+    breaksBetween("a   b", "a", "b", 25);
+    attached("<b>a</b>   <i>b</i>", "a", "b", 30);
+    breaksBetween("<b>a</b>   <i>b</i>", "a", "b", 25);
+
+    {
+        LayoutContainer container;
+        const auto checkInner = [&](const std::string& html, const std::string& expected) {
+            const std::string actual = container.innerText(html, "#t");
+            if (actual != expected) {
+                std::cerr << "innerText mismatch: expected [" << expected
+                          << "] got [" << actual << "]\n";
+                ++failures;
+            }
+        };
+        checkInner("<div id='t'>hello   world</div>", "hello world");
+        checkInner("<div id='t' style='text-transform:uppercase'>hello world</div>", "HELLO WORLD");
+        checkInner("<div id='t' style='text-transform:capitalize'>hello world</div>", "Hello World");
+        if (container.selectionText("<p>hello   world</p>") != "hello world") {
+            std::cerr << "selection does not include collapsed spaces\n";
+            ++failures;
+        }
+    }
+
     if (failures) return EXIT_FAILURE;
     std::cout << "HTML wrapping regressions passed.\n";
     return EXIT_SUCCESS;

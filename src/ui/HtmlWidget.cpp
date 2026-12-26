@@ -16,6 +16,7 @@
 #include <limits>
 #include <list>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <string_view>
 #include <vector>
@@ -30,6 +31,50 @@ constexpr size_t kTextWidthCacheMaxTokenBytes = 160;
 
 bool isTextWidthCacheable(std::string_view text) {
     return !text.empty() && text.size() <= kTextWidthCacheMaxTokenBytes;
+}
+
+// Parses a stylesheet once and shares the immutable result between documents and
+// widgets. litehtml never mutates a parsed stylesheet after sort_selectors().
+std::shared_ptr<litehtml::css> preparsedStylesheet(const std::string& source,
+                                                    std::uint32_t cascadeScope) {
+    if (source.empty()) return nullptr;
+
+    struct Entry {
+        std::string source;
+        std::uint32_t scope = 0;
+        std::shared_ptr<litehtml::css> sheet;
+    };
+    static std::mutex mutex;
+    static std::vector<Entry> cache;
+
+    std::lock_guard<std::mutex> lock(mutex);
+    for (const auto& entry : cache) {
+        if (entry.scope == cascadeScope && entry.source == source) {
+            return entry.sheet;
+        }
+    }
+
+    auto parsed = std::make_shared<litehtml::css>();
+    parsed->set_cascade_scope(cascadeScope);
+    parsed->parse_css_stylesheet(source, "", nullptr);
+    parsed->sort_selectors();
+    if (cache.size() >= 8) {
+        cache.erase(cache.begin());
+    }
+    cache.push_back({source, cascadeScope, parsed});
+    return parsed;
+}
+
+// Stylesheets with @media/@import need the document to register media query lists while parsing.
+bool stylesheetNeedsDocument(const std::string& source) {
+    if (source.empty()) return false;
+    std::string lower;
+    lower.reserve(source.size());
+    for (char ch : source) {
+        lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+    return lower.find("@media") != std::string::npos ||
+           lower.find("@import") != std::string::npos;
 }
 
 struct SharedTextWidthCacheKey {
@@ -295,12 +340,38 @@ Fl_Font styledFontVariant(Fl_Font base, int weight, bool italic) {
 
 std::string fontDescriptionCacheKey(const litehtml::font_description& descr) {
     std::string key = descr.family;
-    key += ":sz=" + std::to_string(descr.size);
+    key += ":sz=" + std::to_string(static_cast<float>(descr.size));
     key += ":st=" + std::to_string(static_cast<int>(descr.style));
     key += ":w=" + std::to_string(descr.weight);
     key += ":dl=" + std::to_string(descr.decoration_line);
     return key;
 }
+
+// Applies a litehtml clipping chain to the current FLTK draw context.
+class FlClipScope {
+public:
+    explicit FlClipScope(const litehtml::clipping* clip) {
+        litehtml::clipping::apply(clip, [this](const litehtml::clipping& region) {
+            const auto& pos = region.pos();
+            fl_push_clip(static_cast<int>(pos.x),
+                          static_cast<int>(pos.y),
+                          static_cast<int>(pos.width),
+                          static_cast<int>(pos.height));
+            ++depth_;
+        });
+    }
+    ~FlClipScope() {
+        while (depth_ > 0) {
+            fl_pop_clip();
+            --depth_;
+        }
+    }
+    FlClipScope(const FlClipScope&) = delete;
+    FlClipScope& operator=(const FlClipScope&) = delete;
+
+private:
+    int depth_ = 0;
+};
 
 bool containsWhitespace(const std::string& text) {
     for (char c : text) {
@@ -434,7 +505,7 @@ bool findElementHitBoxAtPoint(
     node->run_on_renderers([&](const std::shared_ptr<litehtml::render_item>& ri) -> bool {
         if (!ri) return true;
         litehtml::position box = ri->get_placement();
-        if (box.width <= 0 || box.height <= 0) return true;
+        if (static_cast<float>(box.width) <= 0.0f || static_cast<float>(box.height) <= 0.0f) return true;
         if (!box.is_point_inside(docX, docY)) return true;
 
         double area = static_cast<double>(box.width) * static_cast<double>(box.height);
@@ -491,7 +562,7 @@ HitElement findDeepestElementAtPoint(
             continue;
         }
 
-        litehtml::string nodeText;
+        std::string nodeText;
         cur.element->get_text(nodeText);
         if (!trimCopy(nodeText).empty()) {
             bool betterArea = area + 0.01 < bestArea;
@@ -523,7 +594,7 @@ std::string chooseWordByHitX(const std::string& text,
     std::vector<std::string> words = splitWordCandidates(text);
     words = removeLeadingNumericTokens(words);
     if (words.empty()) return "";
-    if (placement.width <= 0) return words.front();
+    if (static_cast<float>(placement.width) <= 0.0f) return words.front();
 
     fl_font(FL_TIMES, 14);
     std::vector<double> wordWidths;
@@ -547,7 +618,7 @@ std::string chooseWordByHitX(const std::string& text,
     }
 
     int localX = docX - placement.x;
-    if (localX < 0 || localX >= placement.width) return "";
+    if (localX < 0 || static_cast<float>(localX) >= static_cast<float>(placement.width)) return "";
     if (words.size() == 1) {
         double ww = std::max(1.0, static_cast<double>(fl_width(words.front().c_str())));
         if (static_cast<double>(localX) <= ww + 1.0) return words.front();
@@ -772,6 +843,8 @@ HtmlWidget::HtmlWidget(int X, int Y, int W, int H, const char* label)
     masterCSS_ = std::string(litehtml::master_css) + "\n"
         "body { font-family: serif; font-size: 14px; }\n"
         "sup { font-size: 0.7em; vertical-align: super; }\n";
+    masterCssNeedsDocument_ = stylesheetNeedsDocument(masterCSS_);
+    masterStylesheet_ = preparsedStylesheet(masterCSS_, litehtml::cascade_scope_user_agent);
 }
 
 HtmlWidget::~HtmlWidget() {
@@ -960,7 +1033,9 @@ void HtmlWidget::populateTextFragmentMetrics(TextFragment& fragment,
     fragment.xOffsets.push_back(0);
 
     auto fontIt = fonts_.find(hFont);
+    const CachedFont* cachedFont = nullptr;
     if (fontIt != fonts_.end()) {
+        cachedFont = fontIt->second.get();
         selectFltkFont(*fontIt->second);
     } else {
         fl_font(FL_TIMES, static_cast<int>(get_default_font_size()));
@@ -972,7 +1047,34 @@ void HtmlWidget::populateTextFragmentMetrics(TextFragment& fragment,
         if (len <= 0 || i + static_cast<size_t>(len) > fragment.text.size()) {
             len = 1;
         }
-        cursorX += static_cast<int>(fl_width(fragment.text.data() + i, len));
+        const unsigned char first =
+            static_cast<unsigned char>(fragment.text[i]);
+        int charWidth = -1;
+        if (cachedFont && len == 1 && first < 128) {
+            int& slot = cachedFont->asciiWidths[first];
+            if (slot < 0) {
+                slot = static_cast<int>(fl_width(fragment.text.data() + i, 1));
+            }
+            charWidth = slot;
+        } else if (cachedFont && len <= 4) {
+            std::uint32_t key = 0;
+            for (int b = 0; b < len; ++b) {
+                key = (key << 8) |
+                      static_cast<unsigned char>(fragment.text[i + static_cast<size_t>(b)]);
+            }
+            auto found = cachedFont->utf8Widths.find(key);
+            if (found != cachedFont->utf8Widths.end()) {
+                charWidth = found->second;
+            } else {
+                charWidth =
+                    static_cast<int>(fl_width(fragment.text.data() + i, len));
+                cachedFont->utf8Widths.emplace(key, charWidth);
+            }
+        } else {
+            charWidth =
+                static_cast<int>(fl_width(fragment.text.data() + i, len));
+        }
+        cursorX += charWidth;
         i += static_cast<size_t>(len);
         fragment.byteOffsets.push_back(static_cast<int>(i));
         fragment.xOffsets.push_back(cursorX);
@@ -1001,7 +1103,7 @@ void HtmlWidget::rebuildTextFragments() {
         auto el = ri->src_el();
         if (!el->is_text()) continue;
 
-        litehtml::string text;
+        std::string text;
         el->get_text(text);
         if (text.empty()) continue;
 
@@ -1324,7 +1426,7 @@ int HtmlWidget::verseAtScreenPoint(int screenX, int screenY) const {
     int docX = screenX - x() + scrollX_;
     int docY = screenY - y() + scrollY_;
     auto el = doc_->root_render()->get_element_by_point(
-        docX, docY, docX, docY,
+        docX, docY, docX, docY, docX, docY,
         [](const std::shared_ptr<litehtml::render_item>&) { return true; });
     if (!el) return 0;
 
@@ -1553,16 +1655,35 @@ void HtmlWidget::setHtml(const std::string& html, const std::string& baseUrl) {
     textWidthCacheStoreSkips_ = 0;
 
     // Wrap in basic HTML if not already
-    std::string fullHtml = html;
+    std::string fullHtml;
     if (html.find("<html") == std::string::npos &&
         html.find("<HTML") == std::string::npos) {
-        fullHtml = "<html><body>" + html + "</body></html>";
+        fullHtml.reserve(html.size() + 26);
+        fullHtml = "<html><body>";
+        fullHtml += html;
+        fullHtml += "</body></html>";
+    } else {
+        fullHtml = html;
     }
 
     perf::StepTimer step;
-    // Create litehtml document
-    doc_ = litehtml::document::createFromString(
-        fullHtml, this, masterCSS_, styleOverrideCSS_);
+    // Create litehtml document, reusing the pre-parsed stylesheets across documents.
+    if (!masterStylesheet_ && !masterCSS_.empty()) {
+        masterStylesheet_ = preparsedStylesheet(masterCSS_, litehtml::cascade_scope_user_agent);
+    }
+    if (!userStylesheet_ && !styleOverrideCSS_.empty()) {
+        userStylesheet_ = preparsedStylesheet(styleOverrideCSS_, litehtml::cascade_scope_user);
+    }
+    if (masterCssNeedsDocument_ || userCssNeedsDocument_) {
+        doc_ = litehtml::document::createFromString(
+            fullHtml, this, masterCSS_, styleOverrideCSS_);
+    } else {
+        doc_ = litehtml::document::createFromString(
+            fullHtml, this, masterStylesheet_, userStylesheet_);
+    }
+    // Selection and copy are implemented by HtmlWidget itself using the text fragments
+    // collected while drawing; disable litehtml's built-in selection gesture handling.
+    doc_->allow_selection(false);
     perf::logf("HtmlWidget::setHtml createFromString: %.3f ms", step.elapsedMs());
     step.reset();
 
@@ -1599,11 +1720,15 @@ void HtmlWidget::setMasterCSS(const std::string& css) {
     // Prepend litehtml's built-in user-agent styles so standard HTML elements
     // (b, i, div, p, hr, etc.) get proper defaults before our overrides.
     masterCSS_ = std::string(litehtml::master_css) + "\n" + css;
+    masterCssNeedsDocument_ = stylesheetNeedsDocument(masterCSS_);
+    masterStylesheet_ = preparsedStylesheet(masterCSS_, litehtml::cascade_scope_user_agent);
 }
 
 void HtmlWidget::setStyleOverrideCss(const std::string& css) {
     if (styleOverrideCSS_ == css) return;
     styleOverrideCSS_ = css;
+    userCssNeedsDocument_ = stylesheetNeedsDocument(styleOverrideCSS_);
+    userStylesheet_ = preparsedStylesheet(styleOverrideCSS_, litehtml::cascade_scope_user);
 
     if (!currentHtml_.empty()) {
         int oldScrollX = scrollX_;
@@ -1662,6 +1787,7 @@ void HtmlWidget::updateElementClassById(const std::string& removeId,
     int oldContentHeight = contentHeight_;
     root->refresh_styles();
     root->compute_styles();
+    doc_->invalidate_layout_cache();
     renderDocument();
     if (!relayout) {
         redraw();
@@ -1738,6 +1864,7 @@ void HtmlWidget::updateElementTreeStyleSnippetById(const std::string& removeId,
     updateTree(removeId, false);
     updateTree(addId, true);
     if (!changed) return;
+    doc_->invalidate_layout_cache();
 
     int oldScrollX = scrollX_;
     int oldScroll = scrollY_;
@@ -1780,6 +1907,7 @@ void HtmlWidget::updateElementClassAndStyleSnippetById(const std::string& remove
 
     root->refresh_styles();
     root->compute_styles();
+    doc_->invalidate_layout_cache();
 
     int oldScrollX = scrollX_;
     int oldScroll = scrollY_;
@@ -1988,7 +2116,8 @@ void HtmlWidget::restoreSnapshot(const Snapshot& snapshot) {
         }
         updateScrollbar(true);
     } else {
-        rebuildTextFragments();
+        parallelBoundariesComputed_ = false;
+        parallelColumnBoundaries_.clear();
     }
     setScrollX(scrollX_);
     setScrollY(scrollY_);
@@ -2067,7 +2196,8 @@ void HtmlWidget::restoreSnapshot(Snapshot&& snapshot) {
         }
         updateScrollbar(true);
     } else {
-        rebuildTextFragments();
+        parallelBoundariesComputed_ = false;
+        parallelColumnBoundaries_.clear();
     }
     setScrollX(scrollX_);
     setScrollY(scrollY_);
@@ -2082,10 +2212,11 @@ void HtmlWidget::renderDocument() {
     int renderWidth = viewportWidth();
     lastRenderWidth_ = renderWidth;
 
-    doc_->render(renderWidth);
+    doc_->render_if_needed(renderWidth);
     contentWidth_ = std::max(0, static_cast<int>(doc_->width()));
     contentHeight_ = std::max(0, static_cast<int>(doc_->height()));
-    rebuildTextFragments();
+    // Text fragments are only needed for hover/selection hit testing and are rebuilt lazily.
+    textFragments_.clear();
 }
 
 void HtmlWidget::applyScrollbarState(bool needV, bool needH) {
@@ -2209,7 +2340,6 @@ void HtmlWidget::draw() {
     fl_rectf(x(), y(), w(), h());
 
     if (doc_) {
-        if (textFragments_.empty()) rebuildTextFragments();
         // Set up clip for content area (exclude scrollbar)
         int viewW = viewportWidth();
         int viewH = viewportHeight();
@@ -2243,14 +2373,15 @@ int HtmlWidget::handle(int event) {
     switch (event) {
     case FL_PUSH: {
         take_focus();
+        if (doc_ && textFragments_.empty()) rebuildTextFragments();
         if (Fl::event_button() == FL_RIGHT_MOUSE && contextCallback_) {
             // Right-click context menu
             if (doc_) {
                 int docX = Fl::event_x() - x() + scrollX_;
                 int docY = Fl::event_y() - y() + scrollY_;
-                litehtml::position::vector redraw;
                 std::vector<litehtml::position> clientRects;
                 auto el = doc_->root_render()->get_element_by_point(
+                    docX, docY,
                     docX, docY,
                     docX, docY,
                     [](const std::shared_ptr<litehtml::render_item>&) { return true; });
@@ -2270,7 +2401,7 @@ int HtmlWidget::handle(int event) {
                             fl_font(FL_TIMES, static_cast<int>(get_default_font_size()));
                         }
 
-                        litehtml::string elText;
+                        std::string elText;
                         el->get_text(elText);
                         word = elText;
                         if (hit.hasBox) {
@@ -2350,12 +2481,11 @@ int HtmlWidget::handle(int event) {
         }
 
         if (doc_) {
-            litehtml::position::vector redraw;
             if (doc_->on_lbutton_down(Fl::event_x() - x() + scrollX_,
                                        Fl::event_y() - y() + scrollY_,
                                        Fl::event_x() - x() + scrollX_,
                                        Fl::event_y() - y() + scrollY_,
-                                       redraw)) {
+                                       [](const litehtml::position&) {})) {
                 this->redraw();
             }
         }
@@ -2396,12 +2526,11 @@ int HtmlWidget::handle(int event) {
         }
 
         if (doc_) {
-            litehtml::position::vector redraw;
             if (doc_->on_lbutton_up(Fl::event_x() - x() + scrollX_,
                                      Fl::event_y() - y() + scrollY_,
                                      Fl::event_x() - x() + scrollX_,
                                      Fl::event_y() - y() + scrollY_,
-                                     redraw)) {
+                                     [](const litehtml::position&) {})) {
                 this->redraw();
             }
         }
@@ -2410,18 +2539,20 @@ int HtmlWidget::handle(int event) {
 
     case FL_MOVE: {
         if (doc_) {
-            litehtml::position::vector redraw;
+            if (textFragments_.empty()) rebuildTextFragments();
             if (doc_->on_mouse_over(Fl::event_x() - x() + scrollX_,
                                      Fl::event_y() - y() + scrollY_,
                                      Fl::event_x() - x() + scrollX_,
                                      Fl::event_y() - y() + scrollY_,
-                                     redraw)) {
+                                     [](const litehtml::position&) {})) {
                 this->redraw();
             }
 
             // Check for hover over links/words
             if (hoverCallback_) {
                 auto el = doc_->root_render()->get_element_by_point(
+                    Fl::event_x() - x() + scrollX_,
+                    Fl::event_y() - y() + scrollY_,
                     Fl::event_x() - x() + scrollX_,
                     Fl::event_y() - y() + scrollY_,
                     Fl::event_x() - x() + scrollX_,
@@ -2435,7 +2566,7 @@ int HtmlWidget::handle(int event) {
                     word = wordAtScreenPoint(Fl::event_x(), Fl::event_y());
                     if (word.empty()) {
                         // Get text content of the element under the cursor.
-                        litehtml::string elText;
+                        std::string elText;
                         el->get_text(elText);
 
                         // Fall back to the older element-based heuristic if we
@@ -2578,7 +2709,9 @@ int HtmlWidget::handle(int event) {
         if (ctrl && (key == 'c' || key == 'C')) {
             return copySelectionToClipboard() ? 1 : 0;
         }
-        if (ctrl && (key == 'a' || key == 'A') && !textFragments_.empty()) {
+        if (ctrl && (key == 'a' || key == 'A')) {
+            if (doc_ && textFragments_.empty()) rebuildTextFragments();
+            if (textFragments_.empty()) break;
             selectionParallelColumn_ = -1;
             selectionAnchor_.fragmentIndex = 0;
             selectionAnchor_.charIndex = 0;
@@ -2756,7 +2889,7 @@ litehtml::pixel_t HtmlWidget::text_width(const char* text, litehtml::uint_ptr hF
     }
 
     selectFltkFont(*cachedFont);
-    litehtml::pixel_t width = static_cast<litehtml::pixel_t>(fl_width(safeText));
+    litehtml::pixel_t width = litehtml::pixel_t(static_cast<float>(fl_width(safeText)));
 
     if (cacheable) {
         if (sharedTextWidthCache().store(static_cast<const void*>(cachedFont.get()),
@@ -2772,73 +2905,81 @@ litehtml::pixel_t HtmlWidget::text_width(const char* text, litehtml::uint_ptr hF
 }
 
 void HtmlWidget::draw_text(litehtml::uint_ptr hdc, const char* text,
-                            litehtml::uint_ptr hFont, litehtml::web_color color,
-                            const litehtml::position& pos) {
+                            const litehtml::draw_text_opt& opt) {
     (void)hdc;
+    const litehtml::uint_ptr hFont = opt.font;
+    const litehtml::web_color color = opt.color;
+    const litehtml::position& pos = opt.pos;
     auto it = fonts_.find(hFont);
     if (it == fonts_.end()) return;
 
+    FlClipScope clipScope(opt.clip);
     selectFltkFont(*it->second);
 
-    TextFragment fragment;
-    fragment.text = text ? text : "";
-    fragment.pos = pos;
-    fragment.pos.x = fragment.pos.x - x() + scrollX_;
-    fragment.pos.y = fragment.pos.y - y() + scrollY_;
-    fragment.parallelColumn = -1;
-    populateTextFragmentMetrics(fragment, hFont);
-
-    if (isParallelDocument() && doc_ && doc_->root_render()) {
-        // Use the text run midpoint so line starts near a gutter don't fall
-        // into the previous column.
-        int docX = static_cast<int>(fragment.pos.x) +
-                   static_cast<int>(fragment.pos.width / 2);
-        fragment.parallelColumn = parallelColumnAtDocumentX(docX);
-    }
-
     const int baselineY = static_cast<int>(pos.y + pos.height) - fl_descent();
-    int fragmentIndex = findTextFragmentForDrawRun(fragment);
-
-    auto drawRun = [&](int startChar,
-                       int endChar,
-                       Fl_Color fg,
-                       bool selected) {
-        if (startChar >= endChar) return;
-        const TextFragment& current = fragment;
-        int byteStart = current.byteOffsets[startChar];
-        int byteEnd = current.byteOffsets[endChar];
-        std::string chunk = current.text.substr(byteStart, byteEnd - byteStart);
-        int drawX = static_cast<int>(pos.x) + current.xOffsets[startChar];
-        int drawW = current.xOffsets[endChar] - current.xOffsets[startChar];
-        if (selected) {
-            fl_color(FL_SELECTION_COLOR);
-            fl_rectf(drawX,
-                     static_cast<int>(pos.y),
-                     std::max(1, drawW),
-                     static_cast<int>(pos.height));
-        }
-        fl_color(fg);
-        fl_draw(chunk.c_str(), static_cast<int>(chunk.size()), drawX, baselineY);
-    };
-
-    int selStart = 0;
-    int selEnd = 0;
-    int drawCharCount = static_cast<int>(fragment.byteOffsets.size()) - 1;
-    if (fragmentIndex >= 0 &&
-        fragmentSelectionRange(fragmentIndex, selStart, selEnd)) {
-        selStart = std::clamp(selStart, 0, drawCharCount);
-        selEnd = std::clamp(selEnd, 0, drawCharCount);
-        Fl_Color normalColor = fl_rgb_color(color.red, color.green, color.blue);
-        Fl_Color selectedColor = FL_WHITE;
-        drawRun(0, selStart, normalColor, false);
-        drawRun(selStart, selEnd, selectedColor, true);
-        drawRun(selEnd,
-                drawCharCount,
-                normalColor,
-                false);
-    } else {
+    if (!hasSelection()) {
         fl_color(color.red, color.green, color.blue);
         fl_draw(text, static_cast<int>(pos.x), baselineY);
+    } else {
+        TextFragment fragment;
+        fragment.text = text ? text : "";
+        fragment.pos = pos;
+        fragment.pos.x = fragment.pos.x - x() + scrollX_;
+        fragment.pos.y = fragment.pos.y - y() + scrollY_;
+        fragment.parallelColumn = -1;
+        populateTextFragmentMetrics(fragment, hFont);
+
+        if (isParallelDocument() && doc_ && doc_->root_render()) {
+            // Use the text run midpoint so line starts near a gutter don't fall
+            // into the previous column.
+            int docX = static_cast<int>(fragment.pos.x) +
+                       static_cast<int>(fragment.pos.width / 2);
+            fragment.parallelColumn = parallelColumnAtDocumentX(docX);
+        }
+
+        int fragmentIndex = findTextFragmentForDrawRun(fragment);
+
+        auto drawRun = [&](int startChar,
+                           int endChar,
+                           Fl_Color fg,
+                           bool selected) {
+            if (startChar >= endChar) return;
+            const TextFragment& current = fragment;
+            int byteStart = current.byteOffsets[startChar];
+            int byteEnd = current.byteOffsets[endChar];
+            std::string chunk = current.text.substr(byteStart, byteEnd - byteStart);
+            int drawX = static_cast<int>(pos.x) + current.xOffsets[startChar];
+            int drawW = current.xOffsets[endChar] - current.xOffsets[startChar];
+            if (selected) {
+                fl_color(FL_SELECTION_COLOR);
+                fl_rectf(drawX,
+                         static_cast<int>(pos.y),
+                         std::max(1, drawW),
+                         static_cast<int>(pos.height));
+            }
+            fl_color(fg);
+            fl_draw(chunk.c_str(), static_cast<int>(chunk.size()), drawX, baselineY);
+        };
+
+        int selStart = 0;
+        int selEnd = 0;
+        int drawCharCount = static_cast<int>(fragment.byteOffsets.size()) - 1;
+        if (fragmentIndex >= 0 &&
+            fragmentSelectionRange(fragmentIndex, selStart, selEnd)) {
+            selStart = std::clamp(selStart, 0, drawCharCount);
+            selEnd = std::clamp(selEnd, 0, drawCharCount);
+            Fl_Color normalColor = fl_rgb_color(color.red, color.green, color.blue);
+            Fl_Color selectedColor = FL_WHITE;
+            drawRun(0, selStart, normalColor, false);
+            drawRun(selStart, selEnd, selectedColor, true);
+            drawRun(selEnd,
+                    drawCharCount,
+                    normalColor,
+                    false);
+        } else {
+            fl_color(color.red, color.green, color.blue);
+            fl_draw(text, static_cast<int>(pos.x), baselineY);
+        }
     }
 
     // Draw decorations
@@ -2870,8 +3011,10 @@ const char* HtmlWidget::get_default_font_name() const {
 }
 
 void HtmlWidget::draw_list_marker(litehtml::uint_ptr hdc,
-                                   const litehtml::list_marker& marker) {
+                                   const litehtml::list_marker& marker,
+                                   const litehtml::clipping* clip) {
     (void)hdc;
+    FlClipScope clipScope(clip);
     fl_color(marker.color.red, marker.color.green, marker.color.blue);
 
     if (marker.marker_type == litehtml::list_style_type_disc) {
@@ -2886,12 +3029,14 @@ void HtmlWidget::draw_list_marker(litehtml::uint_ptr hdc,
     }
 }
 
-void HtmlWidget::load_image(const char* /*src*/, const char* /*baseurl*/,
-                             bool /*redraw_on_ready*/) {
+litehtml::uint_ptr HtmlWidget::load_image(const std::string& /*src*/,
+                                          const std::string& /*baseurl*/,
+                                          bool /*redraw_on_ready*/) {
     // Image loading not implemented for Bible text
+    return 0;
 }
 
-void HtmlWidget::get_image_size(const char* /*src*/, const char* /*baseurl*/,
+void HtmlWidget::get_image_size(litehtml::uint_ptr /*image_id*/,
                                  litehtml::size& sz) {
     sz.width = 0;
     sz.height = 0;
@@ -2899,9 +3044,11 @@ void HtmlWidget::get_image_size(const char* /*src*/, const char* /*baseurl*/,
 
 void HtmlWidget::draw_solid_fill(litehtml::uint_ptr hdc,
                                   const litehtml::background_layer& layer,
-                                  const litehtml::web_color& color) {
+                                  const litehtml::web_color& color,
+                                  const litehtml::clipping* clip) {
     (void)hdc;
     if (color.alpha > 0) {
+        FlClipScope clipScope(clip);
         fl_color(color.red, color.green, color.blue);
         fl_rectf(static_cast<int>(layer.clip_box.x),
                  static_cast<int>(layer.clip_box.y),
@@ -2912,38 +3059,43 @@ void HtmlWidget::draw_solid_fill(litehtml::uint_ptr hdc,
 
 void HtmlWidget::draw_image(litehtml::uint_ptr /*hdc*/,
                              const litehtml::background_layer& /*layer*/,
-                             const std::string& /*url*/,
-                             const std::string& /*base_url*/) {
+                             litehtml::uint_ptr /*image_id*/,
+                             const litehtml::clipping* /*clip*/) {
     // Image drawing not implemented for Bible text
 }
 
 void HtmlWidget::draw_linear_gradient(litehtml::uint_ptr /*hdc*/,
                                        const litehtml::background_layer& /*layer*/,
-                                       const litehtml::background_layer::linear_gradient& /*gradient*/) {
+                                       const litehtml::background_layer::linear_gradient& /*gradient*/,
+                                       const litehtml::clipping* /*clip*/) {
     // Gradient drawing not implemented
 }
 
 void HtmlWidget::draw_radial_gradient(litehtml::uint_ptr /*hdc*/,
                                        const litehtml::background_layer& /*layer*/,
-                                       const litehtml::background_layer::radial_gradient& /*gradient*/) {
+                                       const litehtml::background_layer::radial_gradient& /*gradient*/,
+                                       const litehtml::clipping* /*clip*/) {
     // Gradient drawing not implemented
 }
 
 void HtmlWidget::draw_conic_gradient(litehtml::uint_ptr /*hdc*/,
                                       const litehtml::background_layer& /*layer*/,
-                                      const litehtml::background_layer::conic_gradient& /*gradient*/) {
+                                      const litehtml::background_layer::conic_gradient& /*gradient*/,
+                                      const litehtml::clipping* /*clip*/) {
     // Gradient drawing not implemented
 }
 
 void HtmlWidget::draw_borders(litehtml::uint_ptr hdc,
                                const litehtml::borders& borders,
                                const litehtml::position& draw_pos,
-                               bool /*root*/) {
+                               bool /*root*/,
+                               const litehtml::clipping* clip) {
     (void)hdc;
+    FlClipScope clipScope(clip);
 
     // Draw each border side
     auto drawSide = [&](const litehtml::border& b, int x1, int y1, int x2, int y2) {
-        if (b.width > 0 && b.style != litehtml::border_style_none &&
+        if (static_cast<float>(b.width) > 0.0f && b.style != litehtml::border_style_none &&
             b.style != litehtml::border_style_hidden) {
             fl_color(b.color.red, b.color.green, b.color.blue);
             fl_line_style(FL_SOLID, b.width);
@@ -2961,6 +3113,29 @@ void HtmlWidget::draw_borders(litehtml::uint_ptr hdc,
     drawSide(borders.bottom, x, y + h, x + w, y + h);
     drawSide(borders.left, x, y, x, y + h);
     drawSide(borders.right, x + w, y, x + w, y + h);
+}
+
+void HtmlWidget::draw_combobox_marker(litehtml::uint_ptr /*hdc*/,
+                                      const litehtml::position& /*pos*/,
+                                      const litehtml::web_color& /*color*/,
+                                      const litehtml::clipping* /*clip*/) {
+    // Form controls are not used in Bible text
+}
+
+void HtmlWidget::draw_checkbox(litehtml::uint_ptr /*hdc*/,
+                                const litehtml::position& /*pos*/,
+                                bool /*checked*/,
+                                bool /*disabled*/,
+                                const litehtml::clipping* /*clip*/) {
+    // Form controls are not used in Bible text
+}
+
+void HtmlWidget::draw_radio(litehtml::uint_ptr /*hdc*/,
+                             const litehtml::position& /*pos*/,
+                             bool /*checked*/,
+                             bool /*disabled*/,
+                             const litehtml::clipping* /*clip*/) {
+    // Form controls are not used in Bible text
 }
 
 void HtmlWidget::set_caption(const char* /*caption*/) {
@@ -3016,7 +3191,7 @@ void HtmlWidget::set_cursor(const char* cursor) {
     }
 }
 
-void HtmlWidget::transform_text(litehtml::string& text,
+void HtmlWidget::transform_text(std::string& text,
                                  litehtml::text_transform tt) {
     switch (tt) {
     case litehtml::text_transform_capitalize: {
@@ -3047,26 +3222,10 @@ void HtmlWidget::transform_text(litehtml::string& text,
     }
 }
 
-void HtmlWidget::import_css(litehtml::string& /*text*/,
-                             const litehtml::string& /*url*/,
-                             litehtml::string& /*baseurl*/) {
+void HtmlWidget::import_css(std::string& /*text*/,
+                             const std::string& /*url*/,
+                             std::string& /*baseurl*/) {
     // CSS import not needed for our use
-}
-
-void HtmlWidget::set_clip(const litehtml::position& pos,
-                           const litehtml::border_radiuses& /*bdr_radius*/) {
-    ClipRect cr{static_cast<int>(pos.x), static_cast<int>(pos.y),
-                static_cast<int>(pos.width), static_cast<int>(pos.height)};
-    clipStack_.push_back(cr);
-    fl_push_clip(static_cast<int>(pos.x), static_cast<int>(pos.y),
-                 static_cast<int>(pos.width), static_cast<int>(pos.height));
-}
-
-void HtmlWidget::del_clip() {
-    if (!clipStack_.empty()) {
-        clipStack_.pop_back();
-        fl_pop_clip();
-    }
 }
 
 void HtmlWidget::get_viewport(litehtml::position& client) const {
@@ -3095,8 +3254,8 @@ void HtmlWidget::get_media_features(litehtml::media_features& media) const {
     media.resolution = 96;
 }
 
-void HtmlWidget::get_language(litehtml::string& language,
-                               litehtml::string& culture) const {
+void HtmlWidget::get_language(std::string& language,
+                               std::string& culture) const {
     language = "en";
     culture = "";
 }

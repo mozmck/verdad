@@ -25,6 +25,7 @@
 #define False _SAVED_X11_FALSE
 #undef _SAVED_X11_FALSE
 #endif
+#include <array>
 #include <string>
 #include <functional>
 #include <deque>
@@ -182,37 +183,57 @@ public:
     void delete_font(litehtml::uint_ptr hFont) override;
     litehtml::pixel_t text_width(const char* text, litehtml::uint_ptr hFont) override;
     void draw_text(litehtml::uint_ptr hdc, const char* text,
-                   litehtml::uint_ptr hFont, litehtml::web_color color,
-                   const litehtml::position& pos) override;
+                   const litehtml::draw_text_opt& opt) override;
     litehtml::pixel_t pt_to_px(float pt) const override;
     litehtml::pixel_t get_default_font_size() const override;
     const char* get_default_font_name() const override;
     void draw_list_marker(litehtml::uint_ptr hdc,
-                          const litehtml::list_marker& marker) override;
-    void load_image(const char* src, const char* baseurl,
-                    bool redraw_on_ready) override;
-    void get_image_size(const char* src, const char* baseurl,
+                          const litehtml::list_marker& marker,
+                          const litehtml::clipping* clip) override;
+    litehtml::uint_ptr load_image(const std::string& src,
+                                  const std::string& baseurl,
+                                  bool redraw_on_ready) override;
+    void get_image_size(litehtml::uint_ptr image_id,
                         litehtml::size& sz) override;
     void draw_solid_fill(litehtml::uint_ptr hdc,
                          const litehtml::background_layer& layer,
-                         const litehtml::web_color& color) override;
+                         const litehtml::web_color& color,
+                         const litehtml::clipping* clip) override;
     void draw_image(litehtml::uint_ptr hdc,
                     const litehtml::background_layer& layer,
-                    const std::string& url,
-                    const std::string& base_url) override;
+                    litehtml::uint_ptr image_id,
+                    const litehtml::clipping* clip) override;
     void draw_linear_gradient(litehtml::uint_ptr hdc,
                               const litehtml::background_layer& layer,
-                              const litehtml::background_layer::linear_gradient& gradient) override;
+                              const litehtml::background_layer::linear_gradient& gradient,
+                              const litehtml::clipping* clip) override;
     void draw_radial_gradient(litehtml::uint_ptr hdc,
                               const litehtml::background_layer& layer,
-                              const litehtml::background_layer::radial_gradient& gradient) override;
+                              const litehtml::background_layer::radial_gradient& gradient,
+                              const litehtml::clipping* clip) override;
     void draw_conic_gradient(litehtml::uint_ptr hdc,
                              const litehtml::background_layer& layer,
-                             const litehtml::background_layer::conic_gradient& gradient) override;
+                             const litehtml::background_layer::conic_gradient& gradient,
+                             const litehtml::clipping* clip) override;
     void draw_borders(litehtml::uint_ptr hdc,
                       const litehtml::borders& borders,
                       const litehtml::position& draw_pos,
-                      bool root) override;
+                      bool root,
+                      const litehtml::clipping* clip) override;
+    void draw_combobox_marker(litehtml::uint_ptr hdc,
+                              const litehtml::position& pos,
+                              const litehtml::web_color& color,
+                              const litehtml::clipping* clip) override;
+    void draw_checkbox(litehtml::uint_ptr hdc,
+                       const litehtml::position& pos,
+                       bool checked,
+                       bool disabled,
+                       const litehtml::clipping* clip) override;
+    void draw_radio(litehtml::uint_ptr hdc,
+                    const litehtml::position& pos,
+                    bool checked,
+                    bool disabled,
+                    const litehtml::clipping* clip) override;
     void set_caption(const char* caption) override;
     void set_base_url(const char* base_url) override;
     void link(const std::shared_ptr<litehtml::document>& doc,
@@ -222,21 +243,18 @@ public:
     void on_mouse_event(const litehtml::element::ptr& el,
                         litehtml::mouse_event event) override;
     void set_cursor(const char* cursor) override;
-    void transform_text(litehtml::string& text,
+    void transform_text(std::string& text,
                         litehtml::text_transform tt) override;
-    void import_css(litehtml::string& text, const litehtml::string& url,
-                    litehtml::string& baseurl) override;
-    void set_clip(const litehtml::position& pos,
-                  const litehtml::border_radiuses& bdr_radius) override;
-    void del_clip() override;
+    void import_css(std::string& text, const std::string& url,
+                    std::string& baseurl) override;
     void get_viewport(litehtml::position& viewport) const override;
     std::shared_ptr<litehtml::element> create_element(
         const char* tag_name,
         const litehtml::string_map& attributes,
         const std::shared_ptr<litehtml::document>& doc) override;
     void get_media_features(litehtml::media_features& media) const override;
-    void get_language(litehtml::string& language,
-                      litehtml::string& culture) const override;
+    void get_language(std::string& language,
+                      std::string& culture) const override;
 
 protected:
     void draw(void) override;
@@ -246,6 +264,10 @@ private:
     std::shared_ptr<litehtml::document> doc_;
     std::string masterCSS_;
     std::string styleOverrideCSS_;
+    std::shared_ptr<litehtml::css> masterStylesheet_;
+    std::shared_ptr<litehtml::css> userStylesheet_;
+    bool masterCssNeedsDocument_ = false;
+    bool userCssNeedsDocument_ = false;
     std::string currentHtml_;
     std::string baseUrl_;
     int scrollX_ = 0;
@@ -267,6 +289,10 @@ private:
     struct CachedFont {
         FontInfo info;
         litehtml::font_metrics metrics;
+        // Cached single-character widths used when building text fragments.
+        mutable std::array<int, 128> asciiWidths;
+        mutable std::unordered_map<std::uint32_t, int> utf8Widths;
+        CachedFont() { asciiWidths.fill(-1); }
     };
     std::map<litehtml::uint_ptr, std::shared_ptr<const CachedFont>> fonts_;
     const CachedFont* activeFltkFont_ = nullptr;
@@ -332,12 +358,6 @@ private:
     bool dragSelecting_ = false;
     int selectionStartX_ = 0;
     int selectionStartY_ = 0;
-
-    // Clip stack
-    struct ClipRect {
-        int x, y, w, h;
-    };
-    std::vector<ClipRect> clipStack_;
 
     /// Render the document at the current widget size
     void renderDocument();
