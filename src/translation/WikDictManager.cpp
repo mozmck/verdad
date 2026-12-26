@@ -424,7 +424,11 @@ WikDictScanReport WikDictManager::scan(const std::string& directory) {
             continue;
         }
 
-        sqlite3_enable_load_extension(connection->db, 0);
+#if defined(SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION)
+        sqlite3_db_config(connection->db,
+                           SQLITE_DBCONFIG_ENABLE_LOAD_EXTENSION, 0,
+                           static_cast<int*>(nullptr));
+#endif
         char* pragmaError = nullptr;
         if (sqlite3_exec(connection->db, "PRAGMA query_only=ON", nullptr,
                          nullptr, &pragmaError) != SQLITE_OK) {
