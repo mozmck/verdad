@@ -23,11 +23,12 @@ make -j$(nproc)
 **Dependencies (Debian/Ubuntu):**
 ```bash
 sudo apt-get install -y \
-    libsqlite3-dev libicu-dev libcurl4-gnutls-dev libbz2-dev zlib1g-dev \
-    libx11-dev libxft-dev libxrender-dev libfontconfig1-dev \
-    libxinerama-dev libxcursor-dev libxfixes-dev \
-    libpng-dev libjpeg-dev \
-    cmake g++ pkg-config
+    build-essential git python3 cmake pkg-config \
+    libsqlite3-dev libicu-dev libcurl4-openssl-dev libssl-dev libbz2-dev zlib1g-dev \
+    libpango1.0-dev \
+    libx11-dev libxinerama-dev libxfixes-dev \
+    libxcursor-dev libxrender-dev libxft-dev \
+    libfontconfig-dev libfreetype-dev
 ```
 
 Run `ctest --test-dir build --output-on-failure` after building, and manually

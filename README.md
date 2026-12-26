@@ -39,7 +39,9 @@ AI assistance.
   Selected text offers copy actions with the reference first or last.
 - Light and dark themes, configurable application and text fonts, text size,
   pane and Studypad line heights, browser line spacing, hover delay, and editor
-  tab width.
+  tab width. Non-Latin scripts render in UI widgets such as the Module Manager
+  through Pango font fallback on Linux and the native Core Text (macOS) and GDI
+  font-linking/fallback (Windows) backends.
 - Keyboard navigation in the Bible pane: Up/Down move by verse, Left/Right by
   chapter, and Page Up/Page Down by book. Shortcuts include `Ctrl+T` (duplicate
   study tab), `Ctrl+P` (toggle parallel view), `Ctrl+N`/`Ctrl+S` (new/save
@@ -267,10 +269,17 @@ To build against a local SWORD checkout instead of the submodule, pass
 ```bash
 sudo apt install build-essential cmake pkg-config git python3 \
     libsqlite3-dev libicu-dev libcurl4-openssl-dev libssl-dev libbz2-dev zlib1g-dev \
+    libpango1.0-dev \
     libx11-dev libxinerama-dev libxfixes-dev \
     libxcursor-dev libxrender-dev libxft-dev \
     libfontconfig-dev libfreetype-dev
 ```
+
+`libpango1.0-dev` enables FLTK's Pango text backend on Linux, which provides font
+fallback across scripts so non-Latin module names, languages, and descriptions
+render in the Module Manager and other FLTK widgets. macOS uses FLTK's native
+Core Text backend, and Windows uses its native GDI font-linking/fallback
+support, so neither requires Pango packages.
 
 `libssl-dev` is needed for the HTTPS test server; without it, the top-level
 `find_package(OpenSSL)` reports `Could NOT find OpenSSL` and the HTTP transport
@@ -297,6 +306,7 @@ host system for Verdad's other runtime libraries. On Ubuntu 24.04 and Linux Mint
 
 ```bash
 sudo apt install libsqlite3-0 libcurl4t64 libbz2-1.0 zlib1g \
+    libpango-1.0-0 libpangocairo-1.0-0 libpangoxft-1.0-0 libcairo2 \
     libx11-6 libxext6 libxinerama1 libxfixes3 \
     libxcursor1 libxrender1 libxft2 libfontconfig1
 ```

@@ -2151,6 +2151,22 @@ Fl_Font VerdadApp::fltkFontFromFamily(const std::string& family) const {
     auto it = fontFamilyMap_.find(lower);
     if (it != fontFamilyMap_.end()) return it->second;
 
+    // Generic families are not guaranteed to appear in the enumerated system
+    // font list (notably on Windows and macOS). Map them to FLTK's built-in
+    // families, whose native backends provide per-glyph font fallback, before
+    // attempting a substring match that could pick an unrelated font.
+    if (lower == "sans" || lower == "sans-serif" ||
+        lower == "system-ui" || lower == "ui-sans-serif") {
+        return FL_HELVETICA;
+    }
+    if (lower == "serif" || lower == "ui-serif") {
+        return FL_TIMES;
+    }
+    if (lower == "monospace" || lower == "mono" ||
+        lower == "ui-monospace") {
+        return FL_COURIER;
+    }
+
     // Fallback: try partial match
     for (const auto& kv : fontFamilyMap_) {
         if (kv.first.find(lower) != std::string::npos ||

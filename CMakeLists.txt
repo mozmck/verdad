@@ -72,7 +72,16 @@ set(FLTK_BUILD_FORMS OFF CACHE BOOL "Build the forms compatibility library" FORC
 set(FLTK_BUILD_GL OFF CACHE BOOL "Build the OpenGL FLTK library" FORCE)
 set(FLTK_OPTION_PRINT_SUPPORT OFF CACHE BOOL "Enable FLTK print support" FORCE)
 set(FLTK_BACKEND_WAYLAND OFF CACHE BOOL "Enable FLTK Wayland backend" FORCE)
-set(FLTK_USE_PANGO OFF CACHE BOOL "Use Pango for FLTK text rendering" FORCE)
+if(UNIX AND NOT APPLE)
+    # FLTK's Pango text backend is X11-only and provides font fallback for
+    # non-Latin scripts in FLTK widgets. macOS uses Core Text and Windows uses
+    # GDI font linking/fallback natively.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(VERDAD_PANGO REQUIRED pangoxft pangocairo cairo)
+    set(FLTK_USE_PANGO ON CACHE BOOL "Use Pango for FLTK text rendering" FORCE)
+else()
+    set(FLTK_USE_PANGO OFF CACHE BOOL "Use Pango for FLTK text rendering" FORCE)
+endif()
 set(FLTK_GRAPHICS_CAIRO OFF CACHE BOOL "Use Cairo for FLTK drawing" FORCE)
 set(FLTK_USE_SYSTEM_LIBJPEG OFF CACHE BOOL "Use system libjpeg" FORCE)
 set(FLTK_USE_SYSTEM_LIBPNG OFF CACHE BOOL "Use system libpng" FORCE)
