@@ -1,4 +1,10 @@
 cmake_minimum_required(VERSION 3.16)
+
+# Must be set before project(). 10.15 is the first release with
+# std::filesystem. Ignored on other platforms.
+set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING
+    "Minimum macOS version to target")
+
 project(Verdad VERSION 0.8.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
@@ -890,6 +896,8 @@ if(APPLE)
                 "${VERDAD_APP_MACOS}/verdad"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_BINARY_DIR}/Info.plist"
                 "${VERDAD_APP_CONTENTS}/Info.plist"
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad.icns"
+                "${VERDAD_APP_RESOURCES}/verdad.icns"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/master.css"
                 "${VERDAD_APP_RESOURCES}/master.css"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/help.html"
@@ -907,16 +915,27 @@ if(APPLE)
         COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/LICENSES"
                 "${VERDAD_APP_RESOURCES}/LICENSES"
         ${VERDAD_MAC_SWORD_COMMON_DATA_COMMANDS}
+        # Ad-hoc sign the finished bundle so its resources are sealed. The
+        # linker only signs the bare executable on Apple silicon, which makes
+        # downloaded copies of the bundle show up as "damaged".
+        COMMAND codesign --force --sign - "${VERDAD_APP_BUNDLE}"
+        COMMAND codesign --verify --strict "${VERDAD_APP_BUNDLE}"
         DEPENDS verdad copy_runtime_assets
         COMMENT "Assembling Verdad.app bundle"
         VERBATIM
     )
 
     set(VERDAD_DMG_OUTPUT "${CMAKE_BINARY_DIR}/${VERDAD_BUNDLE_NAME}.dmg")
+    set(VERDAD_DMG_STAGING "${CMAKE_BINARY_DIR}/dmg-staging")
     add_custom_target(dmg
         COMMAND ${CMAKE_COMMAND} -E rm -f "${VERDAD_DMG_OUTPUT}"
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${VERDAD_DMG_STAGING}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${VERDAD_DMG_STAGING}"
+        COMMAND ditto "${VERDAD_APP_BUNDLE}" "${VERDAD_DMG_STAGING}/Verdad.app"
+        COMMAND ${CMAKE_COMMAND} -E create_symlink /Applications
+                "${VERDAD_DMG_STAGING}/Applications"
         COMMAND hdiutil create -volname "Verdad"
-                -srcfolder "${VERDAD_APP_BUNDLE}"
+                -srcfolder "${VERDAD_DMG_STAGING}"
                 -ov -format UDZO
                 "${VERDAD_DMG_OUTPUT}"
         DEPENDS app

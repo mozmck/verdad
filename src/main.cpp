@@ -1,3 +1,4 @@
+#include "app/PlatformPaths.h"
 #include "app/VerdadApp.h"
 
 #include <FL/Fl.H>
@@ -8,6 +9,8 @@
 
 
 int main(int argc, char* argv[]) {
+    verdad::extendToolSearchPath();
+
     verdad::VerdadApp app;
 //    Fl_File_Icon::load_system_icons();
 

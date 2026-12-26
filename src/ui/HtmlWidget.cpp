@@ -2704,12 +2704,12 @@ int HtmlWidget::handle(int event) {
 
     case FL_KEYBOARD:
     case FL_SHORTCUT: {
-        const bool ctrl = (Fl::event_state() & FL_CTRL) != 0;
+        const bool command = (Fl::event_state() & FL_COMMAND) != 0;
         const int key = Fl::event_key();
-        if (ctrl && (key == 'c' || key == 'C')) {
+        if (command && (key == 'c' || key == 'C')) {
             return copySelectionToClipboard() ? 1 : 0;
         }
-        if (ctrl && (key == 'a' || key == 'A')) {
+        if (command && (key == 'a' || key == 'A')) {
             if (doc_ && textFragments_.empty()) rebuildTextFragments();
             if (textFragments_.empty()) break;
             selectionParallelColumn_ = -1;

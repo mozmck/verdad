@@ -45,7 +45,8 @@ AI assistance.
 - Keyboard navigation in the Bible pane: Up/Down move by verse, Left/Right by
   chapter, and Page Up/Page Down by book. Shortcuts include `Ctrl+T` (duplicate
   study tab), `Ctrl+P` (toggle parallel view), `Ctrl+N`/`Ctrl+S` (new/save
-  Studypad), `Ctrl+Q` (quit), and `F1` (Help Topics).
+  Studypad), `Ctrl+Q` (quit), and `F1` (Help Topics). On macOS, use `Cmd`
+  instead of `Ctrl`.
 - Restored window geometry, study tabs, pane state, active Studypad, and scroll
   positions between sessions.
 
@@ -297,7 +298,7 @@ automatically.
 
 Optional runtime tools:
 
-- `pdftotext` (the `poppler-utils` package) for PDF import
+- `pdftotext` (the `poppler-utils` package, or `poppler` in Homebrew) for PDF import
 - `libreoffice` or `soffice` for Studypad ODT export
 - `zip` and `unzip` for settings export/import and semantic-pack installation
   on Linux and macOS (Windows uses PowerShell)

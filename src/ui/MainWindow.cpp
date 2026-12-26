@@ -3270,13 +3270,13 @@ int MainWindow::handle(int event) {
     }
 
     if (event == FL_SHORTCUT) {
-        const bool ctrl = (Fl::event_state() & FL_CTRL) != 0;
+        const bool command = (Fl::event_state() & FL_COMMAND) != 0;
         const int key = Fl::event_key();
-        if (ctrl && (key == 'p' || key == 'P')) {
+        if (command && (key == 'p' || key == 'P')) {
             onViewParallel(nullptr, this);
             return 1;
         }
-        if (ctrl && (key == 't' || key == 'T')) {
+        if (command && (key == 't' || key == 'T')) {
             onViewNewStudyTab(nullptr, this);
             return 1;
         }
@@ -3584,10 +3584,10 @@ bool MainWindow::requestClose() {
 }
 
 void MainWindow::buildMenu() {
-    menuBar_->add("&File/&New Studypad", FL_CTRL + 'n', onFileNewDocument, this);
-    menuBar_->add("&File/&Save Studypad", FL_CTRL + 's', onFileSaveDocument, this);
+    menuBar_->add("&File/&New Studypad", FL_COMMAND + 'n', onFileNewDocument, this);
+    menuBar_->add("&File/&Save Studypad", FL_COMMAND + 's', onFileSaveDocument, this);
     menuBar_->add("&File/&Export Studypad to ODT...", 0, onFileExportDocumentOdt, this);
-    menuBar_->add("&File/&Quit", FL_CTRL + 'q', onFileQuit, this);
+    menuBar_->add("&File/&Quit", FL_COMMAND + 'q', onFileQuit, this);
     menuBar_->add("&Tools/&Module Manager...", 0, onFileModuleManager, this);
     menuBar_->add("&Tools/&Import Files...", 0, onToolsImportFiles, this);
     menuBar_->add("&Tools/&Settings...", 0, onViewSettings, this);

@@ -152,7 +152,7 @@ jobs:
       - name: Configure Verdad
         run: |
           openssl_root=""
-          for candidate in /opt/homebrew/opt/openssl@1.1 /opt/homebrew/opt/openssl /opt/homebrew/opt/openssl@3 /usr/local/opt/openssl@1.1 /usr/local/opt/openssl; do
+          for candidate in /opt/homebrew/opt/openssl@3 /opt/homebrew/opt/openssl /opt/homebrew/opt/openssl@1.1; do
             if [ -f "$candidate/include/openssl/ssl.h" ]; then
               openssl_root="$candidate"
               break
@@ -184,6 +184,10 @@ jobs:
           name: verdad-macos-arm64
           path: build/verdad-*.dmg
 
+      # Runs last so a test failure still leaves the DMG available to inspect.
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
   # ===========================================================================
   # macOS (Intel x86_64)
   # ===========================================================================
@@ -203,7 +207,9 @@ jobs:
       - name: Configure Verdad
         run: |
           openssl_root=""
-          for candidate in /usr/local/opt/openssl@1.1 /usr/local/opt/openssl /usr/local/opt/openssl@3 /opt/homebrew/opt/openssl@1.1 /opt/homebrew/opt/openssl; do
+          # Prefer openssl@3: its headers are also the ones in /usr/local/include,
+          # so picking 1.1 can mix 3.x headers with 1.1 libraries.
+          for candidate in /usr/local/opt/openssl@3 /usr/local/opt/openssl /usr/local/opt/openssl@1.1; do
             if [ -f "$candidate/include/openssl/ssl.h" ]; then
               openssl_root="$candidate"
               break
@@ -234,6 +240,10 @@ jobs:
         with:
           name: verdad-macos-x86_64
           path: build/verdad-*.dmg
+
+      # Runs last so a test failure still leaves the DMG available to inspect.
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
 
   # ===========================================================================
   # Windows (x64, MSVC)

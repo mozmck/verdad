@@ -1,6 +1,7 @@
 #include "ui/StyledTabs.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <optional>
 
 #include <FL/Fl.H>

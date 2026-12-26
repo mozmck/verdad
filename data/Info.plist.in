@@ -4,11 +4,13 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>English</string>
+    <string>en</string>
     <key>CFBundleExecutable</key>
     <string>verdad</string>
     <key>CFBundleGetInfoString</key>
     <string>Verdad @PROJECT_VERSION@</string>
+    <key>CFBundleIconFile</key>
+    <string>verdad</string>
     <key>CFBundleIdentifier</key>
     <string>io.github.mozmck.Verdad</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -21,6 +23,10 @@
     <string>@PROJECT_VERSION@</string>
     <key>CFBundleVersion</key>
     <string>@PROJECT_VERSION@</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.reference</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>@CMAKE_OSX_DEPLOYMENT_TARGET@</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>

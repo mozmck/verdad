@@ -7,6 +7,7 @@
 #elif defined(__APPLE__)
 #include <mach-o/dyld.h>
 #include <climits>
+#include <cstdlib>
 #elif defined(__linux__)
 #include <climits>
 #include <unistd.h>
@@ -49,6 +50,25 @@ std::string executableDir() {
     std::string path = executablePath();
     if (path.empty()) return "";
     return std::filesystem::path(path).parent_path().string();
+}
+
+void extendToolSearchPath() {
+#if defined(__APPLE__)
+    const char* current = std::getenv("PATH");
+    std::string path = current && *current ? current
+                                           : "/usr/bin:/bin:/usr/sbin:/sbin";
+    // Appended, so anything the user already has on PATH still wins.
+    for (const char* dir : {"/opt/homebrew/bin",
+                            "/usr/local/bin",
+                            "/opt/local/bin",
+                            "/Applications/LibreOffice.app/Contents/MacOS"}) {
+        const std::string entry = std::string(":") + dir + ":";
+        if ((":" + path + ":").find(entry) == std::string::npos) {
+            path += std::string(":") + dir;
+        }
+    }
+    ::setenv("PATH", path.c_str(), 1);
+#endif
 }
 
 } // namespace verdad

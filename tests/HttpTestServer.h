@@ -117,6 +117,9 @@ public:
 
         useSsl_ = useSsl;
 
+        // Clients may abort mid-response; don't let that kill the test process.
+        ::signal(SIGPIPE, SIG_IGN);
+
         // Create listening socket
         serverFd_ = ::socket(AF_INET, SOCK_STREAM, 0);
         if (serverFd_ < 0) return false;
@@ -126,7 +129,8 @@ public:
 
         struct sockaddr_in addr{};
         addr.sin_family = AF_INET;
-        addr.sin_addr.s_addr = ::htonl(INADDR_LOOPBACK);
+        // htonl/ntohs are macros on macOS, so they cannot be qualified with ::
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         addr.sin_port = 0;  // ephemeral
 
         if (::bind(serverFd_, (struct sockaddr*)&addr, sizeof(addr)) < 0) {
@@ -142,7 +146,7 @@ public:
             serverFd_ = -1;
             return false;
         }
-        port_ = ::ntohs(addr.sin_port);
+        port_ = ntohs(addr.sin_port);
 
         if (::listen(serverFd_, 5) < 0) {
             ::close(serverFd_);

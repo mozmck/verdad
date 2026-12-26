@@ -1512,8 +1512,8 @@ int HtmlEditorTextArea::handle(int event) {
         }
         int pos = positionForPoint(Fl::event_x(), Fl::event_y());
         if (Fl::event_button() != FL_LEFT_MOUSE) return 0;
-        const bool ctrl = (Fl::event_state() & FL_CTRL) != 0;
-        if (ctrl && owner_->referenceClickCallback_) {
+        const bool command = (Fl::event_state() & FL_COMMAND) != 0;
+        if (command && owner_->referenceClickCallback_) {
             std::string verseRef = scripture::verseReferenceAtPosition(
                 currentText(), pos);
             if (!verseRef.empty()) {
@@ -1841,41 +1841,48 @@ void HtmlEditorTextArea::deleteForward() {
 bool HtmlEditorTextArea::handleKeyEvent() {
     if (!owner_) return false;
 
-    const int key = Fl::event_key();
+    int key = Fl::event_key();
     const bool ctrl = (Fl::event_state() & FL_CTRL) != 0;
+    // FL_COMMAND is Cmd on macOS and Ctrl elsewhere.
+    const bool command = (Fl::event_state() & FL_COMMAND) != 0;
+#if defined(__APPLE__)
+    const bool byWord = (Fl::event_state() & FL_ALT) != 0;
+#else
+    const bool byWord = ctrl;
+#endif
     const bool shift = (Fl::event_state() & FL_SHIFT) != 0;
 
-    if (ctrl && (key == 'z' || key == 'Z')) {
+    if (command && (key == 'z' || key == 'Z')) {
         return shift ? owner_->redo() : owner_->undo();
     }
-    if (ctrl && (key == 'y' || key == 'Y')) {
+    if (command && (key == 'y' || key == 'Y')) {
         return owner_->redo();
     }
-    if (ctrl && (key == 'b' || key == 'B')) {
+    if (command && (key == 'b' || key == 'B')) {
         owner_->toggleBold();
         return true;
     }
-    if (ctrl && (key == 'i' || key == 'I')) {
+    if (command && (key == 'i' || key == 'I')) {
         owner_->toggleItalic();
         return true;
     }
-    if (ctrl && (key == 'a' || key == 'A')) {
+    if (command && (key == 'a' || key == 'A')) {
         selectAll();
         return true;
     }
-    if (ctrl && (key == 'c' || key == 'C')) {
+    if (command && (key == 'c' || key == 'C')) {
         owner_->copy();
         return true;
     }
-    if (ctrl && (key == 'x' || key == 'X')) {
+    if (command && (key == 'x' || key == 'X')) {
         owner_->cut();
         return true;
     }
-    if (ctrl && (key == 'v' || key == 'V')) {
+    if (command && (key == 'v' || key == 'V')) {
         Fl::paste(*this, 1);
         return true;
     }
-    if (!ctrl && (key == FL_Enter || key == FL_KP_Enter)) {
+    if (!ctrl && !command && (key == FL_Enter || key == FL_KP_Enter)) {
         owner_->prepareForUserEdit();
         bool handled = owner_->handleEnterKey();
         owner_->finalizeUserEditAttempt();
@@ -1898,16 +1905,22 @@ bool HtmlEditorTextArea::handleKeyEvent() {
         return true;
     }
 
+#if defined(__APPLE__)
+    // Mac keyboards usually lack Home/End; Cmd+Left/Right is the convention.
+    if (command && key == FL_Left) key = FL_Home;
+    else if (command && key == FL_Right) key = FL_End;
+#endif
+
     std::string text = currentText();
     switch (key) {
     case FL_Left:
-        moveCursor(ctrl ? previousWordStart(buffer_, text, insertPos_)
+        moveCursor(byWord ? previousWordStart(buffer_, text, insertPos_)
                         : prevUtf8Boundary(text, insertPos_),
                    shift);
         preferredX_ = -1;
         return true;
     case FL_Right:
-        moveCursor(ctrl ? nextWordEnd(buffer_, text, insertPos_)
+        moveCursor(byWord ? nextWordEnd(buffer_, text, insertPos_)
                         : nextUtf8Boundary(text, insertPos_),
                    shift);
         preferredX_ = -1;
@@ -1939,7 +1952,7 @@ bool HtmlEditorTextArea::handleKeyEvent() {
         break;
     }
 
-    if (!ctrl && isPrintableUtf8Text(Fl::event_text(), Fl::event_length())) {
+    if (!ctrl && !command && isPrintableUtf8Text(Fl::event_text(), Fl::event_length())) {
         insertText(Fl::event_text(), Fl::event_length());
         preferredX_ = -1;
         return true;
