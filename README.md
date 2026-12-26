@@ -1,9 +1,9 @@
 # Verdad Bible Study
 
 Verdad is a desktop Bible study application built around CrossWire SWORD
-modules. It combines Bible reading, parallel texts, search, commentary,
-dictionaries, daily readings, imported documents, tags, and study notes in one
-workspace.
+modules. It combines Bible reading, parallel and interlinear texts, search,
+commentary, dictionaries, daily readings, reading plans, imported documents,
+tags, and study notes in one workspace.
 
 Verdad is in active development. The project has been developed with extensive
 AI assistance.
@@ -12,66 +12,117 @@ AI assistance.
 
 ### Study workspace
 
-- Multiple study tabs with independent Bible, reference, paragraph, parallel,
-  or interlinear mode, right-pane selections, splitter sizes, and scroll
-  positions.
-- A three-pane layout: modules, search, tags, and previews on the left; Bible
-  text in the center; commentary, Daily, general books, Studypad, and dictionary
-  content on the right.
-- Chapter and reference navigation, paragraph mode, red-letter display, up to
-  seven parallel Bible columns, and verse-aligned interlinear display of the
-  first four parallel Bibles, with clickable module names for swapping lines.
+- Multiple study tabs with independent Bible module, reference, paragraph,
+  parallel, or interlinear mode, parallel companions, commentary and dictionary
+  selections, per-tab navigation history, scroll positions, and splitter
+  widths. The Studypad is shared across study tabs.
+- A three-pane layout: the left pane has the always-visible search box,
+  Modules/Search/Tags tabs, and a shared preview pane; the center has the study
+  tabs, Bible text, and the daily reading-plan bar; the right pane has
+  Commentary, General Books, Daily, and Studypad tabs above a persistent
+  dictionary pane.
+- Chapter, book, and typed reference navigation, per-tab back/forward history,
+  paragraph mode, words of Jesus in red, up to seven parallel Bible columns,
+  and verse-aligned interlinear display of the main Bible plus up to three
+  companion Bibles, with clickable module names for swapping lines.
 - Persistent, ordered default companion modules shared by parallel and
   interlinear views.
-- Controls for Strong's numbers, morphology, footnotes, and cross references.
-- Word-hover previews and context actions for search, Strong's lookup,
-  dictionaries, copying verses or selections, and verse tagging.
+- Display controls for Strong's markers, morphology markers, footnotes, cross
+  references, and highlighting tagged verses with their tag colors. Hiding
+  markers does not disable hover lookups or context actions.
+- A daily reading-plan bar under the Bible text showing the selected day's
+  readings, with clickable readings, a Completed checkbox, and a button to open
+  the Daily workspace.
+- Word-hover previews (Strong's and morphology definitions, dictionary entries,
+  and optional offline English glosses) and context actions for search, Strong's
+  lookup, dictionary lookup, copying verses or selections, and tagging.
+  Selected text offers copy actions with the reference first or last.
+- Light and dark themes, configurable application and text fonts, text size,
+  pane and Studypad line heights, browser line spacing, hover delay, and editor
+  tab width.
+- Keyboard navigation in the Bible pane: Up/Down move by verse, Left/Right by
+  chapter, and Page Up/Page Down by book. Shortcuts include `Ctrl+T` (duplicate
+  study tab), `Ctrl+P` (toggle parallel view), `Ctrl+N`/`Ctrl+S` (new/save
+  Studypad), `Ctrl+Q` (quit), and `F1` (Help Topics).
 - Restored window geometry, study tabs, pane state, active Studypad, and scroll
   positions between sessions.
 
 ### Search and navigation
 
-- Background SQLite FTS5 indexing of Bibles, commentaries, dictionaries,
-  general books, and imported documents, with Bible-only, library-only, or
-  combined search scopes.
-- Multi-word, exact phrase, ECMAScript regex, and Strong's/lemma matching.
-- Exact, spelling-assisted, synonym-assisted, and smart fuzzy search modes,
-  with language-aware synonym expansion where supported.
-- Canonically ordered results with contextual snippets and a shared preview
-  pane.
-- Single-click preview, double-click navigation in the current tab, and
+- Background SQLite FTS5 indexing of Bibles, commentaries, general books, and
+  imported documents, plus a dictionary key index for the dictionary pane,
+  with Bible-only, library-only, or combined search scopes, Bible scope (All,
+  Old Testament, New Testament, Current Book), resource-type filters, and
+  Relevance, Canonical, or By module result ordering. A direct scan is used as
+  a fallback while a single module's index is still being built (and for
+  Bible-only searches before the index is ready).
+- Multi-word search (with optional trailing `*` prefixes), exact phrase search,
+  ECMAScript regex search, and Strong's/lemma matching.
+- Exact, spelling-assisted, synonym-assisted, and Smart search levels, with
+  language-aware synonym expansion for English, Spanish, Portuguese, German,
+  and French.
+- Smart search combines ranked lexical retrieval with Nave topic ranking and
+  expansion and TSK corroboration when those modules are installed.
+- Optional local semantic retrieval for Smart search. A verified model pack is
+  installed from Settings > Search, and per-language reference Bible indexes are
+  built in the background with checkpoint/resume and cancel support. Without a
+  pack or index, Smart search continues with lexical and topical retrieval. See
+  [`doc/semantic-search-pack.md`](doc/semantic-search-pack.md).
+- Single-click result previews, double-click navigation in the current tab, and
   middle-click navigation in a new tab.
-- Scripture links from commentary, general books, Studypad, daily content, and
-  imported files can open previews or populate search results.
+- Scripture links from commentary, general books, Studypad, Daily content, and
+  imported files can open previews or populate the Search tab with linked
+  verses.
 
 ### Study resources and personal data
 
 - Commentary follows the current verse, including navigation from commentary
-  verse numbers and support for editing writable commentary modules.
+  verse numbers, and supports editing writable commentary modules.
 - A persistent dictionary pane for Strong's lexicons and language-specific word
-  dictionaries.
-- Paged general-book navigation with a table-of-contents browser.
-- A Daily workspace for SWORD devotionals, SWORD reading-plan modules, and
-  editable reading plans with calendar navigation, completion tracking, and
-  rescheduling.
-- Verse tags with filtering, renaming, deletion, previews, and Bible markers.
-- Studypad HTML notes with rich-text editing, detected scripture links, verse
-  insertion, and optional ODT export through LibreOffice.
-- PDF, plain-text, and Markdown import. Files or whole folders can be added to
-  the library, optionally copied into Verdad's storage, indexed for search, and
-  browsed like general-book modules.
+  dictionaries, with previous/next navigation and a filterable key chooser.
+- Paged general-book navigation with previous/next buttons and a
+  table-of-contents browser, including imported documents.
+- A Daily workspace for SWORD devotionals and SWORD reading-plan modules, plus
+  editable reading plans. Editable plans can be generated for the whole Bible,
+  Old Testament, New Testament, or custom books (with repeat counts), over
+  days, weeks, months, one year, or two years, split by chapter or verse. Daily
+  views support calendar navigation, marking the selected day or all days
+  through the current day complete, editing, rescheduling, and deletion.
+- Hierarchical tags for verses, verse ranges, commentary entries, and general
+  books, with per-tag marker/highlight colors, filtering by text/reference and
+  resource type, an Include subtags option, rename/move/delete/remove actions,
+  and previews. Tagged verses show one marker in the Bible pane; highlighting
+  tagged verses with their tag colors is optional.
+- Studypad HTML notes with bold, italic, centering, bulleted and numbered
+  lists, text sizing, undo/redo, and horizontal rules; detected scripture
+  links, insertion of linked verse text, Ctrl+click reference lookup, and
+  optional ODT export through LibreOffice. Studypads are stored as `.studypad`
+  files and restored between sessions.
+- PDF, plain-text, and Markdown (`.txt`, `.md`, `.markdown`) import. Individual
+  files or whole folders can be added to the library, optionally copied into
+  Verdad's storage, given tags and notes, indexed for search, and browsed like
+  general-book modules. Imported files can be removed from the import dialog.
+  PDF import requires `pdftotext`.
 - Settings export and import for preferences, tags, reading plans, and
-  Studypads.
+  Studypads through `verdad_settings.zip`. Dictionaries, imported documents,
+  search indexes, and semantic packs are not included.
 - A configurable user-data directory suitable for Syncthing or another file
-  synchronization tool. Verdad detects external changes to tags, reading plans,
-  and clean Studypad files and protects unsaved notes with conflict copies.
+  synchronization tool. Verdad monitors it and reloads tags, reading plans, and
+  clean Studypad files after external changes settle; unsaved studypad edits are
+  preserved in a local conflict copy.
 
 ### Modules and offline language lookup
 
-- A built-in SWORD module manager for local and remote repositories, module
-  installation, and updates.
-- Configurable Greek and Hebrew Strong's dictionaries and language-specific
-  word dictionaries.
+- The Modules tab groups resources into Biblical Texts, Commentaries, Daily
+  Devotionals, Reading Plans, Dictionaries, and General Books, and previews
+  module metadata before activation.
+- A built-in SWORD module manager for local and remote sources: add, edit,
+  remove, and refresh sources; filter and sort modules; install/update or
+  uninstall modules; and set a transfer timeout. Remote sources use HTTPS, HTTP,
+  or FTP (HTTPS is preferred, and unencrypted HTTP/FTP sources show a warning);
+  local sources work offline.
+- Configurable Greek and Hebrew Strong's dictionaries and language-specific word
+  dictionaries.
 - Optional local-only English hover glosses from user-supplied WikDict SQLite
   databases. This is word lookup, not sentence translation.
 - Optional Apertium-derived Spanish and German morphology resolves inflected
@@ -81,10 +132,11 @@ AI assistance.
 ## SWORD modules
 
 Verdad can start without SWORD modules, but Bible, commentary, dictionary,
-general-book, devotional, and packaged reading-plan content requires installed
+general-book, devotional, and SWORD reading-plan content requires installed
 modules. Use `Tools > Module Manager...` or normal SWORD tools to install them.
 Remote module sources use the network; local sources remain available for
-offline installations.
+offline installations. Remote sources can reveal network activity, so use local
+sources when that matters.
 
 ## Offline dictionaries and morphology
 
@@ -102,6 +154,9 @@ dictionaries/
     de-morph-apertium.sqlite3
     de-morph-apertium.NOTICE
 ```
+
+You can change the dictionary folder, toggle offline English hover lookups, and
+rescan from `Tools > Settings... > Dictionaries`.
 
 Flat WikDict files directly under `dictionaries/` are also supported. Dictionary
 and morphology packs are user-managed data. They are not included in the
@@ -151,20 +206,28 @@ The default config directory is:
 Important files and directories include:
 
 - `preferences.conf`: preferences, window layout, and restored session state
-- `module_index.db`: generated search index
+- `module_index.db`: generated FTS5 search index and dictionary key index
+- `topic_index.db`: generated Nave topic index
+- `semantic_search/`: installed semantic model pack and generated semantic indexes
 - `imports.db` and `imports/`: imported-document catalog and copied source files
 - `dictionaries/`: user-managed WikDict and morphology databases
-- `tags.db`: verse tags, stored in the selected user-data directory
-- `reading_plans.db`: editable plans and completion state, stored in the
-  selected user-data directory
-- `studypad/`: study notes, stored in the selected user-data directory
+- `tags.db`: tags for verses and resource entries, stored in the selected
+  user-data directory
+- `reading_plans.db`: editable plans, completion state, and SWORD reading-plan
+  progress, stored in the selected user-data directory
+- `studypad/`: `.studypad` HTML notes, stored in the selected user-data directory
+
+By default the selected user-data directory is the config directory. It can be
+changed in `Tools > Settings... > Data`; `tags.db`, `reading_plans.db`, and
+`studypad/` are the files monitored for external sync changes.
 
 SQLite databases can also create temporary `-wal`, `-shm`, or `-journal`
 sidecar files while the application is running.
 
 ## Build, test, and run
 
-Verdad is a C++17 CMake project. FLTK, litehtml, and SWORD are included as submodules.
+Verdad is a C++17 CMake project. FLTK, litehtml, and SWORD are included as
+submodules (`libs/fltk`, `libs/litehtml`, and `libs/sword`).
 
 ```bash
 git submodule update --init --recursive
@@ -174,9 +237,20 @@ ctest --test-dir build -C Release --output-on-failure
 ./build/verdad
 ```
 
-The automated tests currently cover the morphology provider, WikDict fallback
-behavior, and Apertium morphology importer. UI and SWORD integration changes
-still require a manual application smoke test.
+When `BUILD_TESTING` is enabled (the default), `ctest` runs the C++ test
+executables and, when Python3 is found, the Python test scripts. The C++ tests
+cover SWORD text compatibility (`sword-text-compatibility`), module source
+parsing and install-manager behavior (`module-manager`), HTTP/HTTPS transport
+and transport integration (`http-transport`, `transport-integration`, built on
+non-Windows when OpenSSL is found), litehtml layout (`html-layout`), search,
+Smart search, semantic search, and topic regressions (`search-regressions`),
+scripture reference parsing (`scripture-references`), morphology and WikDict
+fallback (`morphology-provider`), and tags (`tag-manager`). The Python tests
+cover the Spanish and German Apertium morphology importers
+(`spanish-morphology-importer`, `german-morphology-importer`), the semantic
+pack builder (`semantic-pack-builder`), and the semantic worker protocol
+(`semantic-worker-protocol`). UI and SWORD integration changes still require a
+manual application smoke test.
 
 For a debug build:
 
@@ -192,30 +266,46 @@ To build against a local SWORD checkout instead of the submodule, pass
 
 ```bash
 sudo apt install build-essential cmake pkg-config git python3 \
-    libsqlite3-dev libicu-dev libcurl4-gnutls-dev libbz2-dev zlib1g-dev \
-    libx11-dev libxext-dev libxinerama-dev libxfixes-dev \
+    libsqlite3-dev libicu-dev libcurl4-openssl-dev libssl-dev libbz2-dev zlib1g-dev \
+    libx11-dev libxinerama-dev libxfixes-dev \
     libxcursor-dev libxrender-dev libxft-dev \
     libfontconfig-dev libfreetype-dev
 ```
 
-FLTK 1.4.4 is built statically from `libs/fltk`, litehtml is built from
-`libs/litehtml`, and SWORD is built statically from `libs/sword`.
-`data/master.css` and `data/help.html` are copied into the build tree
-automatically.
+`libssl-dev` is needed for the HTTPS test server; without it, the top-level
+`find_package(OpenSSL)` reports `Could NOT find OpenSSL` and the HTTP transport
+tests are skipped. With `-DBUILD_TESTING=OFF` it is not required.
+`libcurl4-openssl-dev` matches the Linux CI build. `ccache` is optional and is
+used automatically when installed.
 
-Linux packages and prebuilt bundles include the ICU runtime next to the
-executable and the SWORD common runtime data. They still use the host system for
-Verdad's other runtime libraries. On Debian and Ubuntu, a typical runtime set is:
+FLTK 1.4.4 is built statically from `libs/fltk` with its bundled PNG, JPEG,
+and zlib support, litehtml is built from `libs/litehtml`, and SWORD is built
+statically from `libs/sword`. `data/master.css`, `data/help.html`, and the icon
+files are copied into the build tree automatically.
+
+Optional runtime tools:
+
+- `pdftotext` (the `poppler-utils` package) for PDF import
+- `libreoffice` or `soffice` for Studypad ODT export
+- `zip` and `unzip` for settings export/import and semantic-pack installation
+  on Linux and macOS (Windows uses PowerShell)
+
+Linux packages and prebuilt bundles include the ICU runtime in a private
+`lib/verdad` directory and the SWORD common runtime data. They still use the
+host system for Verdad's other runtime libraries. On Ubuntu 24.04 and Linux Mint
+22, a typical runtime set is:
 
 ```bash
-sudo apt install libsqlite3-0 \
+sudo apt install libsqlite3-0 libcurl4t64 libbz2-1.0 zlib1g \
     libx11-6 libxext6 libxinerama1 libxfixes3 \
     libxcursor1 libxrender1 libxft2 libfontconfig1
 ```
 
-The generated Debian package declares the exact additional dependencies needed
-by the build host, except for ICU, which is bundled because distros ship
-mutually incompatible ICU major versions.
+On Ubuntu 22.04 and other releases predating the time_t transition, the curl
+runtime package is named `libcurl4` instead of `libcurl4t64`. The generated
+Debian package declares the exact additional dependencies needed by the build
+host, except for ICU, which is bundled because distros ship mutually
+incompatible ICU major versions.
 
 ## Packaging
 
@@ -233,13 +323,17 @@ cmake --build build --config Release --target bundle
 cmake --build build --config Release --target deb
 ```
 
+The `deb` target requires `dpkg`, `dpkg-deb`, and `dpkg-shlibdeps`. The
+`appimage` target uses the `tools/appimage-tools` downloads if they are not
+already present.
+
 The Linux AppImage, archive, and Debian package bundle the ICU runtime and
 SWORD common data but not Bible or other SWORD modules. SWORD itself is linked
 statically. Verdad still discovers modules in the standard system and user
 SWORD locations. The private ICU libraries are installed under `lib/verdad`;
 Debian SWORD data is kept under `share/verdad/sword` to avoid colliding with
-`libsword-common`. GitHub Actions builds and packages Linux, macOS, and Windows
-artifacts.
+`libsword-common`. Offline dictionaries and semantic model packs are not
+bundled. GitHub Actions builds and packages Linux, macOS, and Windows artifacts.
 
 ## Install on Linux
 
@@ -267,7 +361,8 @@ tar -xzf build/verdad-*.tar.gz -C /tmp
 The standalone installer uses `~/.local` by default. Run it with `sudo` for a
 system-wide installation under `/usr/local`. It skips bundled SWORD common data
 when an existing SWORD data directory is found in `SWORD_PATH`, `~/.sword`,
-`~/sword`, `/usr/local/share/sword`, or `/usr/share/sword`. Useful options:
+`~/sword`, `/usr/local/share/sword`, `/usr/share/sword`, or
+`/opt/homebrew/share/sword`. Useful options:
 
 - `./install.sh --user`
 - `./install.sh --system`
@@ -276,11 +371,14 @@ when an existing SWORD data directory is found in `SWORD_PATH`, `~/.sword`,
 
 ## Technical overview
 
-- UI: FLTK
-- HTML rendering: litehtml
-- Module access and XHTML generation: CrossWire SWORD
-- Search: SQLite FTS5
-- Tags, reading plans, imports, and morphology: separate SQLite databases
+- UI: FLTK (vendored in `libs/fltk`)
+- HTML rendering: litehtml (vendored in `libs/litehtml`)
+- Module access and XHTML generation: CrossWire SWORD (vendored in
+  `libs/sword`, linked statically)
+- Search: SQLite FTS5, with optional local semantic retrieval through an ONNX
+  Runtime worker
+- Tags, reading plans, imports, morphology, and dictionaries: separate SQLite
+  databases
 - Runtime styling and help: [`data/master.css`](data/master.css) and
   [`data/help.html`](data/help.html)
 
@@ -288,16 +386,20 @@ Project layout:
 
 - `src/app/`: startup, platform paths, preferences, and session restore
 - `src/ui/`: FLTK panes, widgets, dialogs, editors, and daily workspace
-- `src/sword/`: SWORD integration, markup normalization, and HTML generation
-- `src/search/`: indexing, snippets, and search
-- `src/tags/`: verse tagging and persistence
-- `src/reading/`: editable reading plans and completion state
+- `src/sword/`: SWORD integration, markup normalization, HTTP transport, and
+  HTML generation
+- `src/search/`: indexing, snippets, lexical/smart/topic/semantic search
+- `src/tags/`: tagging and persistence
+- `src/reading/`: reading-plan generation, editing, and completion state
 - `src/import/`: PDF, text, and Markdown library import
 - `src/translation/`: WikDict lookup and optional morphology providers
-- `tools/`: development and database-generation utilities
+- `src/semantic_worker/`: Python semantic-search worker packaged into the model
+  pack
+- `tools/`: development, morphology import, and semantic pack build utilities
 - `tests/`: C++ and Python automated tests
-- `cmake/`: custom find modules and packaging helpers
-- `libs/fltk/` and `libs/litehtml/`: vendored dependencies
+- `doc/`: offline dictionary/morphology and semantic search pack documentation
+- `cmake/`: build helpers, SWORD build wrapper, and packaging scripts
+- `libs/fltk/`, `libs/litehtml/`, and `libs/sword/`: vendored dependencies
 
 ## License
 

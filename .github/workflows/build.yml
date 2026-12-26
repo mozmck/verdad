@@ -72,11 +72,11 @@ jobs:
           sudo apt-get update
           mkdir -p "${APT_CACHE_DIR}"
           sudo apt-get -o dir::cache::archives="${APT_CACHE_DIR}" install -y \
-            libsqlite3-dev libicu-dev libcurl4-openssl-dev libssl-dev libbz2-dev \
-            libx11-dev libxft-dev libxrender-dev libfontconfig1-dev \
-            libxinerama-dev libxcursor-dev libxfixes-dev \
-            libpng-dev libjpeg-dev zlib1g-dev \
-            ccache cmake g++ pkg-config
+            build-essential git python3 cmake pkg-config ccache \
+            libsqlite3-dev libicu-dev libcurl4-openssl-dev libssl-dev libbz2-dev zlib1g-dev \
+            libx11-dev libxinerama-dev libxfixes-dev \
+            libxcursor-dev libxrender-dev libxft-dev \
+            libfontconfig-dev libfreetype-dev
 
       - name: Prepare apt cache for save
         if: always() && steps.cache-apt.outputs.cache-hit != 'true'
