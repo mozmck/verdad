@@ -1,6 +1,6 @@
 [submodule "libs/litehtml"]
 	path = libs/litehtml
-	url = https://github.com/mozmck/litehtml.git
+	url = git@github.com:mozmck/litehtml.git
 [submodule "libs/fltk"]
 	path = libs/fltk
 	url = https://github.com/fltk/fltk.git
