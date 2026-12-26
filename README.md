@@ -122,7 +122,9 @@ AI assistance.
   remove, and refresh sources; filter and sort modules; install/update or
   uninstall modules; and set a transfer timeout. Remote sources use HTTPS, HTTP,
   or FTP (HTTPS is preferred, and unencrypted HTTP/FTP sources show a warning);
-  local sources work offline.
+  local sources work offline. Verdad ships its own master source list with
+  HTTPS-first repositories and FTP fallbacks; CrossWire and Xiphos are enabled
+  by default, and the other listed repositories can be enabled in Sources.
 - Configurable Greek and Hebrew Strong's dictionaries and language-specific word
   dictionaries.
 - Optional local-only English hover glosses from user-supplied WikDict SQLite
@@ -289,8 +291,9 @@ used automatically when installed.
 
 FLTK 1.4.4 is built statically from `libs/fltk` with its bundled PNG, JPEG,
 and zlib support, litehtml is built from `libs/litehtml`, and SWORD is built
-statically from `libs/sword`. `data/master.css`, `data/help.html`, and the icon
-files are copied into the build tree automatically.
+statically from `libs/sword`. `data/master.css`, `data/help.html`,
+`data/masterRepoList.conf`, and the icon files are copied into the build tree
+automatically.
 
 Optional runtime tools:
 
@@ -391,6 +394,7 @@ when an existing SWORD data directory is found in `SWORD_PATH`, `~/.sword`,
   databases
 - Runtime styling and help: [`data/master.css`](data/master.css) and
   [`data/help.html`](data/help.html)
+- Shipped SWORD module source list: [`data/masterRepoList.conf`](data/masterRepoList.conf)
 
 Project layout:
 

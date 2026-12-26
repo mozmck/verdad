@@ -17,6 +17,8 @@ struct MasterRepoEntry {
     std::string pass;
     bool remove = false;
     bool explicitPreference = false;
+    // Alternate transports for the same caption, in fallback order.
+    std::vector<MasterRepoEntry> fallbacks;
 };
 
 std::vector<MasterRepoEntry> parseMasterRepoList(const std::string& text);
@@ -26,6 +28,7 @@ bool isInsecureRemoteSourceType(const std::string& type);
 std::vector<MasterRepoEntry> selectPreferredMasterEntries(
     std::vector<MasterRepoEntry> entries);
 void preferSecureTransport(MasterRepoEntry& entry);
+const std::vector<std::string>& defaultEnabledMasterRepoCaptions();
 
 bool sourceMetadataLooksUsable(const std::string& uidDir,
                                size_t* confCount = nullptr,

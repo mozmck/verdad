@@ -303,6 +303,7 @@ detect_source_layout || die "Could not find a complete Verdad bundle or source b
 [[ -x "$source_bin" ]] || die "Missing executable: $source_bin"
 [[ -f "$source_data/master.css" ]] || die "Missing runtime asset: $source_data/master.css"
 [[ -f "$source_data/help.html" ]] || die "Missing runtime asset: $source_data/help.html"
+[[ -f "$source_data/masterRepoList.conf" ]] || die "Missing runtime asset: $source_data/masterRepoList.conf"
 [[ -f "$source_data/verdad_icon.png" ]] || die "Missing runtime asset: $source_data/verdad_icon.png"
 
 if [[ "$source_layout" == "bundle" ]]; then
@@ -446,6 +447,7 @@ if [[ $skip_sword_data_install -eq 0 ]]; then
 fi
 install -m 0644 "$source_data/master.css" "$dest_data_dir/master.css"
 install -m 0644 "$source_data/help.html" "$dest_data_dir/help.html"
+install -m 0644 "$source_data/masterRepoList.conf" "$dest_data_dir/masterRepoList.conf"
 install -m 0644 "$source_data/verdad_icon.png" "$dest_data_dir/verdad_icon.png"
 
 if [[ -f "$source_data/verdad_icon_128.png" ]]; then

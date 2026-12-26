@@ -133,6 +133,58 @@ struct RefreshCacheGuard {
     bool committed = false;
 };
 
+void deleteInstallSourceChain(sword::InstallSource* head) {
+    while (head) {
+        sword::InstallSource* next = head->chainedSource;
+        head->chainedSource = nullptr;
+        delete head;
+        head = next;
+    }
+}
+
+bool copySourceShadow(const fs::path& fromDir, const fs::path& toDir) {
+    if (fromDir.lexically_normal() == toDir.lexically_normal()) return true;
+
+    std::error_code ec;
+    fs::create_directories(toDir, ec);
+    if (ec) return false;
+
+    const fs::path fromMods = fromDir / "mods.d";
+    const fs::path toMods = toDir / "mods.d";
+    ec.clear();
+    if (fs::exists(fromMods, ec) && !ec) {
+        ec.clear();
+        fs::remove_all(toMods, ec);
+        if (ec) return false;
+        ec.clear();
+        fs::copy(fromMods, toMods, fs::copy_options::recursive, ec);
+        if (ec) return false;
+    }
+
+    const fs::path fromArchive = fromDir / "mods.d.tar.gz";
+    const fs::path toArchive = toDir / "mods.d.tar.gz";
+    ec.clear();
+    const bool hasArchive = fs::is_regular_file(fromArchive, ec) && !ec;
+    if (hasArchive) {
+        ec.clear();
+        fs::copy_file(fromArchive, toArchive,
+                       fs::copy_options::overwrite_existing, ec);
+        if (ec) return false;
+    } else {
+        ec.clear();
+        fs::remove(toArchive, ec);
+    }
+    return true;
+}
+
+void writeTextFileBestEffort(const std::string& path,
+                              const std::string& content) {
+    std::ofstream output(path, std::ios::binary | std::ios::trunc);
+    if (!output) return;
+    output.write(content.data(),
+                 static_cast<std::streamsize>(content.size()));
+}
+
 }  // namespace
 
 void VerdadInstallMgr::resetLastTransferState() {
@@ -241,6 +293,14 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
     const std::string base = privatePath ? safeText(privatePath) : std::string();
     if (base.empty() || !isSafeSourceUid(uid)) return -1;
 
+    std::vector<sword::InstallSource*> chain;
+    for (sword::InstallSource* source = is; source;
+         source = source->chainedSource) {
+        const std::string sourceUid = safeText(source->uid.c_str());
+        if (!isSafeSourceUid(sourceUid)) return -1;
+        chain.push_back(source);
+    }
+
     const fs::path basePath = fs::path(base).lexically_normal();
     const fs::path uidPath = (basePath / uid).lexically_normal();
     const std::string uidDir = uidPath.string();
@@ -248,7 +308,7 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
         return -1;
     }
 
-    is->flush();
+    for (sword::InstallSource* source : chain) source->flush();
 
     const fs::path modsPath = uidPath / "mods.d";
     const fs::path archivePath = uidPath / "mods.d.tar.gz";
@@ -262,7 +322,7 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
         ec.clear();
         fs::create_directories(uidPath, ec);
         if (ec || !fs::is_directory(uidPath, ec)) {
-            is->flush();
+            for (sword::InstallSource* source : chain) source->flush();
             return -1;
         }
     }
@@ -286,7 +346,7 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
     };
     if (!restoreIfMissing(modsPath, modsBackupPath) ||
         !restoreIfMissing(archivePath, archiveBackupPath)) {
-        is->flush();
+        for (sword::InstallSource* source : chain) source->flush();
         return -1;
     }
 
@@ -298,7 +358,7 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
         ec.clear();
         fs::remove_all(stale, ec);
         if (ec) {
-            is->flush();
+            for (sword::InstallSource* source : chain) source->flush();
             return -1;
         }
     }
@@ -331,26 +391,77 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
             }
 
             const std::string stagingString = stagingPath.string();
-            const int archiveRc =
-                remoteCopy(is, "mods.d.tar.gz", stagingString.c_str(), false);
-            recordTransferAttempt(is, "mods.d.tar.gz", false, archiveRc);
-            const TransferSnapshot archiveState = captureLastTransfer();
+            size_t expectedConfCount = 0;
+            std::string validationReason;
+            int archiveRc = -1;
+            sword::InstallSource* lastArchiveSource = is;
+            bool archiveValid = false;
 
-            const std::string sourceType = safeText(is->type.c_str());
-            const bool isHttpSource = (sourceType == "HTTP" || sourceType == "HTTPS");
+            for (sword::InstallSource* source : chain) {
+                std::error_code attemptEc;
+                fs::remove(stagingPath, attemptEc);
+                const int rc = remoteCopy(source, "mods.d.tar.gz",
+                                           stagingString.c_str(), false);
+                recordTransferAttempt(source, "mods.d.tar.gz", false, rc);
+                archiveRc = rc;
+                lastArchiveSource = source;
+
+                if (rc == 0) {
+                    if (validateMetadataArchive(stagingString,
+                                                 &expectedConfCount,
+                                                 &validationReason)) {
+                        archiveValid = true;
+                        break;
+                    }
+                    // Treat a corrupt/empty archive as a failed attempt so a
+                    // chained fallback source can supply valid metadata.
+                    recordTransferAttempt(source, "mods.d.tar.gz", false,
+                                           kTransferErrorInvalidMetadata);
+                    archiveRc = kTransferErrorInvalidMetadata;
+                    std::error_code removeEc;
+                    fs::remove(stagingPath, removeEc);
+                    continue;
+                }
+                if (rc == -3) break;  // cancelled
+            }
+
+            const TransferSnapshot archiveState = captureLastTransfer();
+            const std::string sourceType =
+                lastArchiveSource
+                    ? safeText(lastArchiveSource->type.c_str())
+                    : std::string();
+            const bool isHttpSource =
+                (sourceType == "HTTP" || sourceType == "HTTPS");
             const bool archiveDefinitelyMissing =
                 lastFailureKind_ == FailureKind::NotFound ||
                 !isHttpSource;
 
-            if (archiveRc == -1 && archiveDefinitelyMissing) {
+            if (!archiveValid && archiveRc == -1 &&
+                archiveDefinitelyMissing) {
                 ec.clear();
                 fs::remove(stagingPath, ec);
                 ec.clear();
 
                 const std::string newDirString = newDirPath.string();
-                const int fallbackRc = remoteCopy(
-                    is, "mods.d", newDirString.c_str(), true, ".conf");
-                recordTransferAttempt(is, "mods.d", true, fallbackRc);
+                int fallbackRc = -1;
+                bool attemptedDirectory = false;
+                for (sword::InstallSource* source : chain) {
+                    if (source->packagePreference) continue;
+                    std::error_code dirEc;
+                    fs::remove_all(newDirPath, dirEc);
+                    const int rc = remoteCopy(
+                        source, "mods.d", newDirString.c_str(), true,
+                        ".conf");
+                    recordTransferAttempt(source, "mods.d", true, rc);
+                    fallbackRc = rc;
+                    attemptedDirectory = true;
+                    if (rc == 0 || rc == -3) break;
+                }
+
+                if (!attemptedDirectory) {
+                    restoreLastTransfer(archiveState);
+                    return archiveRc;
+                }
                 if (fallbackRc != 0) {
                     restoreLastTransfer(archiveState);
                     return fallbackRc;
@@ -358,7 +469,7 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
 
                 size_t directoryConfCount = 0;
                 if (!directoryHasModuleConfs(newDirPath,
-                                             &directoryConfCount)) {
+                                              &directoryConfCount)) {
                     restoreLastTransfer(archiveState);
                     setLastTransferResult(kTransferErrorInvalidMetadata);
                     return kTransferErrorInvalidMetadata;
@@ -376,17 +487,9 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
                 return 0;
             }
 
-            if (archiveRc != 0) {
+            if (!archiveValid) {
                 restoreLastTransfer(archiveState);
                 return archiveRc;
-            }
-
-            size_t expectedConfCount = 0;
-            std::string reason;
-            if (!validateMetadataArchive(stagingString, &expectedConfCount,
-                                         &reason)) {
-                setLastTransferResult(kTransferErrorInvalidMetadata);
-                return kTransferErrorInvalidMetadata;
             }
 
             guard.modsModified = true;
@@ -434,7 +537,29 @@ int VerdadInstallMgr::refreshRemoteSource(sword::InstallSource* is) {
         }();
     }
 
-    is->flush();
+    if (result == 0) {
+        for (sword::InstallSource* source : chain) {
+            if (source == is) continue;
+            const std::string sourceUid = safeText(source->uid.c_str());
+            if (sourceUid.empty() || !isSafeSourceUid(sourceUid)) {
+                result = -1;
+                break;
+            }
+            const fs::path targetPath =
+                (basePath / sourceUid).lexically_normal();
+            if (targetPath.empty() ||
+                targetPath.parent_path().lexically_normal() != basePath) {
+                result = -1;
+                break;
+            }
+            if (!copySourceShadow(uidPath, targetPath)) {
+                result = -1;
+                break;
+            }
+        }
+    }
+
+    for (sword::InstallSource* source : chain) source->flush();
     return result;
 }
 
@@ -488,19 +613,36 @@ int VerdadInstallMgr::refreshRemoteSourceConfiguration() {
     const std::string destination = base + "/masterRepoList.conf";
 
     std::string text;
-    if (!tryDownloadMasterList("HTTPS", "crosswire.org",
-                               "/ftpmirror/pub/sword", destination, text)) {
-        if (!tryDownloadMasterList("FTP", "ftp.crosswire.org", "/pub/sword",
-                                   destination, text)) {
-            return lastTransferResult_ != 0 ? lastTransferResult_
-                                            : kTransferErrorInvalidMetadata;
+    bool loadedBundledList = false;
+    if (!masterRepoListPath_.empty()) {
+        const std::string bundled = readTextFile(masterRepoListPath_);
+        if (!bundled.empty() && !parseMasterRepoList(bundled).empty()) {
+            text = bundled;
+            loadedBundledList = true;
         }
+    }
+
+    if (!loadedBundledList) {
+        if (!tryDownloadMasterList("HTTPS", "crosswire.org",
+                                   "/ftpmirror/pub/sword", destination,
+                                   text)) {
+            if (!tryDownloadMasterList("FTP", "ftp.crosswire.org",
+                                        "/pub/sword", destination, text)) {
+                return lastTransferResult_ != 0
+                    ? lastTransferResult_
+                    : kTransferErrorInvalidMetadata;
+            }
+        }
+    } else if (!base.empty()) {
+        std::error_code copyEc;
+        fs::create_directories(base, copyEc);
+        if (!copyEc) writeTextFileBestEffort(destination, text);
     }
 
     const std::vector<MasterRepoEntry> parsed = parseMasterRepoList(text);
     std::vector<MasterRepoEntry> selected = selectPreferredMasterEntries(parsed);
     for (MasterRepoEntry& entry : selected) {
-        preferSecureTransport(entry);
+        if (!entry.remove) preferSecureTransport(entry);
     }
 
     std::vector<sword::SWBuf> localSources;
@@ -513,59 +655,24 @@ int VerdadInstallMgr::refreshRemoteSourceConfiguration() {
         }
     }
 
-    struct ExistingSourceKey {
-        std::string caption;
-        std::string uid;
-    };
-    std::vector<ExistingSourceKey> existing;
-    existing.reserve(sources.size());
-    for (const auto& item : sources) {
-        ExistingSourceKey key;
-        key.caption = safeText(item.first.c_str());
-        if (item.second) key.uid = safeText(item.second->uid.c_str());
-        existing.push_back(key);
-    }
-
-    auto eraseSource = [this](sword::InstallSourceMap::iterator it) {
-        if (it == sources.end()) return;
-        sword::InstallSource* pointer = it->second;
-        sources.erase(it);
-        delete pointer;
-    };
-
-    auto findByUid = [&](const std::string& uid)
-        -> sword::InstallSourceMap::iterator {
-        if (uid.empty()) return sources.end();
-        for (const ExistingSourceKey& key : existing) {
-            if (key.uid != uid) continue;
-            auto it = sources.find(sword::SWBuf(key.caption.c_str()));
-            if (it == sources.end()) continue;
-            if (!it->second) return it;
-            if (safeText(it->second->uid.c_str()) == uid) return it;
+    auto sourceHasUid = [](const sword::InstallSource* source,
+                            const std::string& uid) {
+        if (uid.empty()) return false;
+        for (const sword::InstallSource* current = source; current;
+             current = current->chainedSource) {
+            if (safeText(current->uid.c_str()) == uid) return true;
         }
-        return sources.end();
-    };
-
-    auto findByCaption = [&](const std::string& caption)
-        -> sword::InstallSourceMap::iterator {
-        if (caption.empty()) return sources.end();
-        for (const ExistingSourceKey& key : existing) {
-            if (key.caption != caption) continue;
-            auto it = sources.find(sword::SWBuf(key.caption.c_str()));
-            if (it != sources.end()) return it;
-        }
-        return sources.end();
+        return false;
     };
 
     for (const MasterRepoEntry& entry : selected) {
         if (entry.remove) {
             if (entry.uid.empty()) continue;
             for (auto it = sources.begin(); it != sources.end();) {
-                if (it->second &&
-                    safeText(it->second->uid.c_str()) == entry.uid) {
+                if (it->second && sourceHasUid(it->second, entry.uid)) {
                     sword::InstallSource* pointer = it->second;
                     it = sources.erase(it);
-                    delete pointer;
+                    deleteInstallSourceChain(pointer);
                 } else {
                     ++it;
                 }
@@ -578,25 +685,73 @@ int VerdadInstallMgr::refreshRemoteSourceConfiguration() {
             continue;
         }
 
-        auto matched = findByUid(entry.uid);
-        if (matched == sources.end()) matched = findByCaption(entry.caption);
-        if (matched != sources.end()) eraseSource(matched);
+        std::vector<std::string> entryUids;
+        entryUids.push_back(entry.uid);
+        for (const MasterRepoEntry& fallback : entry.fallbacks) {
+            entryUids.push_back(fallback.uid);
+        }
 
-        auto collision = sources.find(sword::SWBuf(entry.caption.c_str()));
-        if (collision != sources.end()) eraseSource(collision);
+        for (auto it = sources.begin(); it != sources.end();) {
+            bool matches = false;
+            if (it->second) {
+                if (safeText(it->second->caption.c_str()) == entry.caption) {
+                    matches = true;
+                }
+                if (!matches) {
+                    for (const std::string& entryUid : entryUids) {
+                        if (sourceHasUid(it->second, entryUid)) {
+                            matches = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (matches) {
+                sword::InstallSource* pointer = it->second;
+                it = sources.erase(it);
+                deleteInstallSourceChain(pointer);
+            } else {
+                ++it;
+            }
+        }
 
-        const std::string confEnt =
-            entry.caption + "|" + entry.source + "|" + entry.directory + "|" +
-            entry.username + "|" + entry.pass + "|" + entry.uid;
-        sword::InstallSource* source = new sword::InstallSource(
-            entry.type.c_str(), confEnt.c_str());
-        source->caption = entry.caption.c_str();
-        source->source = entry.source.c_str();
-        source->directory = entry.directory.c_str();
-        source->u = entry.username.c_str();
-        source->p = entry.pass.c_str();
-        source->uid = entry.uid.c_str();
-        sources[source->caption] = source;
+        auto makeSource = [](const MasterRepoEntry& sourceEntry,
+                              const std::string& caption,
+                              bool packagePreference) {
+            const std::string confEnt =
+                caption + "|" + sourceEntry.source + "|" +
+                sourceEntry.directory + "|" + sourceEntry.username + "|" +
+                sourceEntry.pass + "|" + sourceEntry.uid;
+            sword::InstallSource* source = new sword::InstallSource(
+                sourceEntry.type.c_str(), confEnt.c_str());
+            source->caption = caption.c_str();
+            source->source = sourceEntry.source.c_str();
+            source->directory = sourceEntry.directory.c_str();
+            source->u = sourceEntry.username.c_str();
+            source->p = sourceEntry.pass.c_str();
+            source->uid = sourceEntry.uid.c_str();
+            source->packagePreference = packagePreference;
+            source->chainedSource = nullptr;
+            return source;
+        };
+
+        const bool primaryIsWeb =
+            entry.type == "HTTP" || entry.type == "HTTPS";
+        const bool primaryPackagePreference =
+            entry.explicitPreference ||
+            (primaryIsWeb && !entry.fallbacks.empty());
+        sword::InstallSource* head = makeSource(
+            entry, entry.caption, primaryPackagePreference);
+        sword::InstallSource* tail = head;
+        for (const MasterRepoEntry& fallback : entry.fallbacks) {
+            if (fallback.type.empty() || fallback.source.empty()) continue;
+            if (!isSupportedRemoteSourceType(fallback.type)) continue;
+            sword::InstallSource* node = makeSource(
+                fallback, entry.caption, false);
+            tail->chainedSource = node;
+            tail = node;
+        }
+        sources[head->caption] = head;
     }
 
     if (installConf) {
@@ -656,6 +811,10 @@ void VerdadInstallMgr::enforceSecureInstallConfig() {
             sword::SWBuf("UnverifiedPeerAllowed"),
             sword::SWBuf("false")));
     }
+}
+
+void VerdadInstallMgr::setMasterRepoListPath(const std::string& path) {
+    masterRepoListPath_ = path;
 }
 
 void saveInstallConfPreservingLocalSources(sword::InstallMgr& manager) {

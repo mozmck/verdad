@@ -26,6 +26,10 @@ public:
     const std::string& lastFailureDetail() const { return lastFailureDetail_; }
 
     void enforceSecureInstallConfig();
+    void setMasterRepoListPath(const std::string& path);
+    const std::string& masterRepoListPath() const {
+        return masterRepoListPath_;
+    }
 
     int remoteCopy(sword::InstallSource* is,
                    const char* src,
@@ -81,6 +85,7 @@ private:
     FailureKind lastFailureKind_ = FailureKind::None;
     int lastHttpStatus_ = 0;
     std::string lastFailureDetail_;
+    std::string masterRepoListPath_;
 };
 
 void saveInstallConfPreservingLocalSources(sword::InstallMgr& manager);

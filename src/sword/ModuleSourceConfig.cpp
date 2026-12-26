@@ -73,6 +73,53 @@ bool betterMasterEntry(const MasterRepoEntry& candidate,
     return false;
 }
 
+bool sameMasterTransport(const MasterRepoEntry& left,
+                           const MasterRepoEntry& right) {
+    return left.type == right.type &&
+           left.source == right.source &&
+           left.directory == right.directory &&
+           left.explicitPreference == right.explicitPreference;
+}
+
+int fallbackPriority(const MasterRepoEntry& entry) {
+    if (entry.type == "FTP") return 0;
+    if (entry.type == "HTTP") return 1;
+    if (entry.type == "HTTPS") return 2;
+    return 3;
+}
+
+void normalizeMasterRepoFallbacks(MasterRepoEntry& entry) {
+    std::vector<MasterRepoEntry> cleaned;
+    for (MasterRepoEntry fallback : entry.fallbacks) {
+        if (fallback.remove || fallback.type.empty() ||
+            fallback.source.empty()) {
+            continue;
+        }
+        if (fallback.caption.empty()) fallback.caption = entry.caption;
+        if (sameMasterTransport(entry, fallback)) continue;
+        bool duplicate = false;
+        for (const MasterRepoEntry& existing : cleaned) {
+            if (sameMasterTransport(existing, fallback)) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (!duplicate) cleaned.push_back(std::move(fallback));
+    }
+
+    std::sort(cleaned.begin(), cleaned.end(),
+              [](const MasterRepoEntry& left,
+                 const MasterRepoEntry& right) {
+                  const int leftPriority = fallbackPriority(left);
+                  const int rightPriority = fallbackPriority(right);
+                  if (leftPriority != rightPriority) {
+                      return leftPriority < rightPriority;
+                  }
+                  return left.uid > right.uid;
+              });
+    entry.fallbacks = std::move(cleaned);
+}
+
 bool readExact(gzFile gz, unsigned char* buffer, size_t length) {
     size_t total = 0;
     while (total < length) {
@@ -291,11 +338,14 @@ std::vector<MasterRepoEntry> parseMasterRepoList(const std::string& text) {
 std::vector<MasterRepoEntry> selectPreferredMasterEntries(
     std::vector<MasterRepoEntry> entries) {
     std::vector<MasterRepoEntry> selected;
-    for (const MasterRepoEntry& entry : entries) {
+    for (const MasterRepoEntry& rawEntry : entries) {
+        MasterRepoEntry entry = rawEntry;
+        entry.fallbacks.clear();
         if (entry.remove) {
             selected.push_back(entry);
             continue;
         }
+
         size_t existing = selected.size();
         for (size_t i = 0; i < selected.size(); ++i) {
             if (!selected[i].remove && selected[i].caption == entry.caption) {
@@ -305,8 +355,19 @@ std::vector<MasterRepoEntry> selectPreferredMasterEntries(
         }
         if (existing == selected.size()) {
             selected.push_back(entry);
-        } else if (betterMasterEntry(entry, selected[existing])) {
-            selected[existing] = entry;
+            continue;
+        }
+
+        if (betterMasterEntry(entry, selected[existing])) {
+            MasterRepoEntry previousPrimary = selected[existing];
+            previousPrimary.fallbacks.clear();
+            entry.fallbacks = selected[existing].fallbacks;
+            entry.fallbacks.push_back(std::move(previousPrimary));
+            normalizeMasterRepoFallbacks(entry);
+            selected[existing] = std::move(entry);
+        } else {
+            selected[existing].fallbacks.push_back(std::move(entry));
+            normalizeMasterRepoFallbacks(selected[existing]);
         }
     }
     return selected;
@@ -314,19 +375,55 @@ std::vector<MasterRepoEntry> selectPreferredMasterEntries(
 
 void preferSecureTransport(MasterRepoEntry& entry) {
     if (entry.type != "FTP") return;
+
+    const MasterRepoEntry original = entry;
+    bool changed = false;
+
     if (entry.source == "ftp.crosswire.org" &&
-        entry.directory == "/pub/sword/raw") {
+        entry.directory.compare(0, 5, "/pub/") == 0) {
         entry.type = "HTTPS";
         entry.source = "crosswire.org";
-        entry.directory = "/ftpmirror/pub/sword/raw";
+        entry.directory = "/ftpmirror" + entry.directory;
+        changed = true;
     } else if (entry.source == "ftp.ebible.org" &&
-               entry.directory == "/sword") {
+               (entry.directory == "/sword" ||
+                entry.directory == "/pub/sword")) {
         entry.type = "HTTPS";
         entry.source = "ebible.org";
+        entry.directory = "/sword";
+        changed = true;
     } else if (entry.source == "ftp.xiphos.org" &&
                entry.directory == "/pub/xiphos") {
         entry.type = "HTTP";
+        changed = true;
+    } else if (entry.source == "ftp.ibt.org.ru" &&
+               entry.directory == "/pub/modsword/raw") {
+        entry.type = "HTTPS";
+        entry.source = "ibt.org.ru";
+        entry.directory = "/ftpmirror/pub/modsword/raw";
+        changed = true;
+    } else if (entry.source == "ftp.stepbible.org" &&
+               entry.directory == "/pub/sword") {
+        entry.type = "HTTPS";
+        entry.source = "public.modules.stepbible.org";
+        entry.directory = "/catalog";
+        changed = true;
     }
+
+    if (changed) {
+        // Keep the original FTP endpoint as a fallback for networks where
+        // the secure/primary transport is unavailable.
+        MasterRepoEntry fallback = original;
+        fallback.fallbacks.clear();
+        entry.fallbacks.push_back(std::move(fallback));
+        normalizeMasterRepoFallbacks(entry);
+    }
+}
+
+const std::vector<std::string>& defaultEnabledMasterRepoCaptions() {
+    static const std::vector<std::string> captions = {"CrossWire",
+                                                       "Xiphos"};
+    return captions;
 }
 
 bool sourceMetadataLooksUsable(const std::string& uidDir, size_t* confCount,

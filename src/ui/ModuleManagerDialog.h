@@ -38,6 +38,15 @@ public:
     void openModal();
 
 private:
+    struct SourceFallback {
+        std::string type;
+        std::string source;
+        std::string directory;
+        std::string username;
+        std::string password;
+        std::string uid;
+    };
+
     struct SourceRow {
         std::string caption;
         std::string type;      // FTP/HTTP/HTTPS/DIR
@@ -47,6 +56,8 @@ private:
         std::string password;
         std::string uid;
         bool isLocal = false;
+        bool packagePreference = false;
+        std::vector<SourceFallback> fallbacks;
         sword::InstallSource* remoteSource = nullptr; // owned by InstallMgr
     };
 
@@ -150,7 +161,8 @@ private:
     void initializeInstallMgr();
     void maybePromptToLoadInitialSources();
     void refreshSources(bool refreshRemoteContent);
-    void refreshSourcesInternal(bool refreshRemoteContent);
+    void refreshSourcesInternal(bool refreshRemoteContent,
+                                 bool onlySelectedSources = false);
     void refreshModules();
     bool isSourceRefreshBusy() const { return sourceRefreshBusy_; }
     void repopulateLanguageChoice();
@@ -195,7 +207,8 @@ private:
     std::string addLocalSourceRow();
     bool removeSourceRow(size_t index);
     bool refreshSourceRow(size_t index);
-    bool refreshAllSources(bool skipNetworkConfirmation = false);
+    bool refreshAllSources(bool skipNetworkConfirmation = false,
+                            bool onlySelectedSources = false);
 
     void clearFilters();
     void installOrUpdateSelectedModules();

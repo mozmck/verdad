@@ -1785,7 +1785,7 @@ bool showInitialSourceSetupDialog() {
     auto* messageBox = new Fl_Box(
         kDialogPad, kDialogPad, kDialogW - (2 * kDialogPad), kMessageBoxH,
         "No module sources are configured yet.\n\n"
-        "Verdad can download the standard remote source list and refresh those "
+        "Verdad can load the standard remote source list and refresh those "
         "sources now so the module manager is ready to use.\n\n"
         "Remote module sources can be monitored on the network. If you live in "
         "a persecuted country and do not want to risk detection, use local "
@@ -2190,6 +2190,10 @@ void ModuleManagerDialog::initializeInstallMgr() {
     installStatusReporter_ = std::make_unique<DialogInstallStatusReporter>(statusBox_);
     installMgr_ = std::make_unique<VerdadInstallMgr>(
         installMgrPath_.c_str(), installStatusReporter_.get());
+    if (app_) {
+        verdadInstallMgr(installMgr_.get())->setMasterRepoListPath(
+            app_->getDataDir() + "/masterRepoList.conf");
+    }
     installMgr_->setFTPPassive(true);
     // We present our own explicit warning in the UI before remote operations.
     installMgr_->setUserDisclaimerConfirmed(true);
@@ -2212,7 +2216,7 @@ void ModuleManagerDialog::maybePromptToLoadInitialSources() {
         return;
     }
 
-    if (!refreshAllSources(true) && sources_.empty() && statusBox_) {
+    if (!refreshAllSources(true, true) && sources_.empty() && statusBox_) {
         statusBox_->copy_label(
             "Loading standard remote sources failed. Open All Sources to retry or add a local source.");
     }
@@ -2224,7 +2228,8 @@ void ModuleManagerDialog::refreshSources(bool refreshRemoteContent) {
     refreshSourcesInternal(refreshRemoteContent);
 }
 
-void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent) {
+void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent,
+                                                 bool onlySelectedSources) {
     if (!installMgr_) initializeInstallMgr();
     if (!installMgr_) return;
 
@@ -2245,6 +2250,18 @@ void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent) {
         row.password = safeText(src->p);
         row.uid = safeText(src->uid);
         row.isLocal = false;
+        row.packagePreference = src->packagePreference;
+        for (sword::InstallSource* chained = src->chainedSource; chained;
+             chained = chained->chainedSource) {
+            SourceFallback fallback;
+            fallback.type = safeText(chained->type);
+            fallback.source = safeText(chained->source);
+            fallback.directory = safeText(chained->directory);
+            fallback.username = safeText(chained->u);
+            fallback.password = safeText(chained->p);
+            fallback.uid = safeText(chained->uid);
+            row.fallbacks.push_back(std::move(fallback));
+        }
         row.remoteSource = src;
         sources_.push_back(std::move(row));
     }
@@ -2302,6 +2319,7 @@ void ModuleManagerDialog::refreshSourcesInternal(bool refreshRemoteContent) {
             const std::string sourceText = sources_[i].source;
             sword::InstallSource* remoteSource = sources_[i].remoteSource;
             if (isLocal || !remoteSource || trimCopy(sourceText).empty()) continue;
+            if (onlySelectedSources && !sourceCaptionSelected(caption)) continue;
             statusBox_->copy_label(("Refreshing " + caption + "...").c_str());
             Fl::check();
             if (auto* manager = verdadInstallMgr(installMgr_.get())) {
@@ -3288,6 +3306,25 @@ bool ModuleManagerDialog::rewriteSourceConfiguration() {
         source->u = row.username.c_str();
         source->p = row.password.c_str();
         source->uid = row.uid.c_str();
+        const bool primaryIsWeb =
+            source->type == "HTTP" || source->type == "HTTPS";
+        source->packagePreference =
+            row.packagePreference ||
+            (primaryIsWeb && !row.fallbacks.empty());
+        sword::InstallSource* tail = source;
+        for (const SourceFallback& fallback : row.fallbacks) {
+            if (fallback.type.empty() || fallback.source.empty()) continue;
+            auto* chained = new sword::InstallSource(fallback.type.c_str());
+            chained->caption = row.caption.c_str();
+            chained->source = fallback.source.c_str();
+            chained->directory = fallback.directory.c_str();
+            chained->u = fallback.username.c_str();
+            chained->p = fallback.password.c_str();
+            chained->uid = fallback.uid.c_str();
+            chained->packagePreference = false;
+            tail->chainedSource = chained;
+            tail = chained;
+        }
         installMgr_->sources[source->caption] = source;
     }
 
@@ -3374,8 +3411,15 @@ bool ModuleManagerDialog::updateSourceUrl(size_t index,
     const bool previousExplicit = hasExplicitSourceFilter_;
 
     SourceRow updated = sources_[index];
+    const std::string oldType = updated.type;
+    const std::string oldSource = updated.source;
+    const std::string oldDirectory = updated.directory;
     if (!applySourceUrl(updated, text, errorMessage)) {
         return false;
+    }
+    if (updated.type != oldType || updated.source != oldSource ||
+        updated.directory != oldDirectory) {
+        updated.fallbacks.clear();
     }
 
     sources_[index] = std::move(updated);
@@ -3637,7 +3681,8 @@ bool ModuleManagerDialog::refreshSourceRow(size_t index) {
     return true;
 }
 
-bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation) {
+bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation,
+                                             bool onlySelectedSources) {
     RefreshBusyGuard guard(sourceRefreshBusy_);
     if (!guard) return false;
     if (!installMgr_) initializeInstallMgr();
@@ -3667,6 +3712,17 @@ bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation) {
         }
     }
 
+    if (app_) {
+        VerdadApp::ModuleManagerSettings settings =
+            app_->moduleManagerSettings();
+        if (!settings.hasSelectedSources) {
+            settings.hasSelectedSources = true;
+            settings.selectedSources = defaultEnabledMasterRepoCaptions();
+            app_->setModuleManagerSettings(settings);
+            app_->savePreferences();
+        }
+    }
+
     // Warn about insecure sources before per-source refresh.
     {
         bool hasInsecureSource = false;
@@ -3686,7 +3742,7 @@ bool ModuleManagerDialog::refreshAllSources(bool skipNetworkConfirmation) {
         }
     }
 
-    refreshSourcesInternal(true);
+    refreshSourcesInternal(true, onlySelectedSources);
     refreshModules();
     return true;
 }

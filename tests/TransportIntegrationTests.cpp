@@ -592,6 +592,60 @@ static void testApacheStyleDirectoryFallback() {
 }
 
 // ---------------------------------------------------------------------------
+// Test: Chained fallback source uses second server when first fails
+// ---------------------------------------------------------------------------
+static void testChainFallbackAcrossServers() {
+    TEST("chained source falls back to second server");
+
+    HttpTestServer primaryServer;
+    CHECK(primaryServer.start(), "primary server start");
+    primaryServer.setError("/mods.d.tar.gz", 500, "Server Error\n");
+
+    HttpTestServer fallbackServer;
+    CHECK(fallbackServer.start(), "fallback server start");
+    auto archiveBytes = createTarGz(
+        {{"mods.d/fallback.conf", "[FALLBACK]\nDataPath=./\n"}});
+    CHECK(!archiveBytes.empty(), "fallback archive created");
+    fallbackServer.setContent(
+        "/mods.d.tar.gz",
+        std::string(archiveBytes.data(), archiveBytes.size()),
+        "application/gzip");
+
+    TestMgr test;
+
+    sword::InstallSource primary("HTTP");
+    primary.caption = "Chain";
+    primary.source =
+        ("127.0.0.1:" + std::to_string(primaryServer.port())).c_str();
+    primary.directory = "";
+    primary.uid = "chain-primary";
+    primary.packagePreference = true;
+    primary.localShadow =
+        test.uidDir("chain-primary").string().c_str();
+
+    sword::InstallSource fallback("HTTP");
+    fallback.caption = "Chain";
+    fallback.source =
+        ("127.0.0.1:" + std::to_string(fallbackServer.port())).c_str();
+    fallback.directory = "";
+    fallback.uid = "chain-fallback";
+    fallback.packagePreference = false;
+    fallback.localShadow =
+        test.uidDir("chain-fallback").string().c_str();
+
+    primary.chainedSource = &fallback;
+
+    const int rc = test.mgr.refreshRemoteSource(&primary);
+    CHECK(rc == 0, "expected 0, got " + std::to_string(rc));
+    CHECK(test.hasModsConf("chain-primary", "fallback.conf"),
+          "primary uid receives fallback metadata");
+    CHECK(test.hasModsConf("chain-fallback", "fallback.conf"),
+          "fallback uid receives fallback metadata");
+
+    PASS();
+}
+
+// ---------------------------------------------------------------------------
 // Main
 // ---------------------------------------------------------------------------
 int main() {
@@ -617,6 +671,9 @@ int main() {
 
     std::cout << "\n[Timeout & Secure Settings]" << std::endl;
     testTimeoutAndSecureSettings();
+
+    std::cout << "\n[Chained Sources]" << std::endl;
+    testChainFallbackAcrossServers();
 
     // --- Summary ---
     std::cout << "\n===========================" << std::endl;

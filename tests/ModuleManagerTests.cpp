@@ -135,6 +135,15 @@ const verdad::MasterRepoEntry* findByUid(
     return nullptr;
 }
 
+const verdad::MasterRepoEntry* findFallbackByUid(
+    const verdad::MasterRepoEntry& entry,
+    const std::string& uid) {
+    for (const auto& fallback : entry.fallbacks) {
+        if (fallback.uid == uid) return &fallback;
+    }
+    return nullptr;
+}
+
 size_t countUniqueNonRemoveCaptions(
     const std::vector<verdad::MasterRepoEntry>& entries) {
     std::set<std::string> captions;
@@ -280,6 +289,21 @@ void testSelectPreferredMasterEntries() {
             "eBible.org selects HTTPS preference");
     require(findByUid(selected, "20081216195769") == nullptr,
             "eBible.org old FTPSource entry dropped");
+
+    require(crosswire != nullptr && crosswire->fallbacks.size() == 1,
+            "CrossWire keeps one fallback transport");
+    if (crosswire && !crosswire->fallbacks.empty()) {
+        require(crosswire->fallbacks[0].uid == "20081216195754",
+                "CrossWire fallback is the FTP entry");
+        require(crosswire->fallbacks[0].type == "FTP",
+                "CrossWire fallback type is FTP");
+    }
+    require(xiphos != nullptr &&
+                findFallbackByUid(*xiphos, "20100101000000") != nullptr,
+            "Xiphos keeps FTP fallback");
+    require(ebible != nullptr &&
+                findFallbackByUid(*ebible, "20081216195769") != nullptr,
+            "eBible.org keeps FTP fallback");
 }
 
 void testParseRejectsUnsafeUid() {
@@ -382,6 +406,10 @@ void testPreferSecureTransport() {
                 "CrossWire host rewritten to crosswire.org");
         require(entry.directory == "/ftpmirror/pub/sword/raw",
                 "CrossWire directory rewritten to ftpmirror path");
+        require(entry.fallbacks.size() == 1 &&
+                    entry.fallbacks[0].type == "FTP" &&
+                    entry.fallbacks[0].source == "ftp.crosswire.org",
+                "CrossWire rewrite keeps original FTP fallback");
     }
     {
         verdad::MasterRepoEntry entry;
@@ -392,6 +420,10 @@ void testPreferSecureTransport() {
         require(entry.type == "HTTPS", "eBible rewritten to HTTPS");
         require(entry.source == "ebible.org", "eBible host rewritten");
         require(entry.directory == "/sword", "eBible directory preserved");
+        require(entry.fallbacks.size() == 1 &&
+                    entry.fallbacks[0].type == "FTP" &&
+                    entry.fallbacks[0].source == "ftp.ebible.org",
+                "eBible rewrite keeps original FTP fallback");
     }
     {
         verdad::MasterRepoEntry entry;
@@ -402,6 +434,9 @@ void testPreferSecureTransport() {
         require(entry.type == "HTTP", "Xiphos rewritten to HTTP");
         require(entry.source == "ftp.xiphos.org", "Xiphos host preserved");
         require(entry.directory == "/pub/xiphos", "Xiphos directory preserved");
+        require(entry.fallbacks.size() == 1 &&
+                    entry.fallbacks[0].type == "FTP",
+                "Xiphos rewrite keeps original FTP fallback");
     }
     {
         verdad::MasterRepoEntry entry;
@@ -409,9 +444,14 @@ void testPreferSecureTransport() {
         entry.source = "ftp.ibt.org.ru";
         entry.directory = "/pub/modsword/raw";
         verdad::preferSecureTransport(entry);
-        require(entry.type == "FTP" && entry.source == "ftp.ibt.org.ru" &&
-                    entry.directory == "/pub/modsword/raw",
-                "IBT stays FTP");
+        require(entry.type == "HTTPS", "IBT rewritten to HTTPS");
+        require(entry.source == "ibt.org.ru", "IBT host rewritten");
+        require(entry.directory == "/ftpmirror/pub/modsword/raw",
+                "IBT directory rewritten to ftpmirror path");
+        require(entry.fallbacks.size() == 1 &&
+                    entry.fallbacks[0].type == "FTP" &&
+                    entry.fallbacks[0].source == "ftp.ibt.org.ru",
+                "IBT rewrite keeps original FTP fallback");
     }
     {
         verdad::MasterRepoEntry entry;
@@ -419,9 +459,15 @@ void testPreferSecureTransport() {
         entry.source = "ftp.stepbible.org";
         entry.directory = "/pub/sword";
         verdad::preferSecureTransport(entry);
-        require(entry.type == "FTP" && entry.source == "ftp.stepbible.org" &&
-                    entry.directory == "/pub/sword",
-                "STEP Bible stays FTP");
+        require(entry.type == "HTTPS", "STEP Bible rewritten to HTTPS");
+        require(entry.source == "public.modules.stepbible.org",
+                "STEP Bible host rewritten");
+        require(entry.directory == "/catalog",
+                "STEP Bible directory rewritten to catalog path");
+        require(entry.fallbacks.size() == 1 &&
+                    entry.fallbacks[0].type == "FTP" &&
+                    entry.fallbacks[0].source == "ftp.stepbible.org",
+                "STEP Bible rewrite keeps original FTP fallback");
     }
     {
         verdad::MasterRepoEntry entry;
@@ -432,7 +478,21 @@ void testPreferSecureTransport() {
         require(entry.type == "HTTPS" && entry.source == "crosswire.org" &&
                     entry.directory == "/ftpmirror/pub/sword/raw",
                 "existing HTTPS entry unchanged");
+        require(entry.fallbacks.empty(),
+                "existing HTTPS entry gains no fallback");
     }
+}
+
+void testDefaultEnabledMasterRepoCaptions() {
+    const auto& captions = verdad::defaultEnabledMasterRepoCaptions();
+    require(captions.size() == 2,
+            "exactly two default enabled master repo captions");
+    require(std::find(captions.begin(), captions.end(), "CrossWire") !=
+                captions.end(),
+            "CrossWire is enabled by default");
+    require(std::find(captions.begin(), captions.end(), "Xiphos") !=
+                captions.end(),
+            "Xiphos is enabled by default");
 }
 
 void testSourceMetadataLooksUsable() {
@@ -732,6 +792,201 @@ public:
     bool lastDirTransfer = false;
     int copyCalls = 0;
 };
+
+struct ChainCopyAttempt {
+    std::string type;
+    std::string source;
+    std::string remotePath;
+    std::string destination;
+    bool dirTransfer = false;
+};
+
+class TestChainInstallMgr : public verdad::VerdadInstallMgr {
+public:
+    using verdad::VerdadInstallMgr::VerdadInstallMgr;
+
+    int remoteCopy(sword::InstallSource* is,
+                   const char* src,
+                   const char* dest,
+                   bool dirTransfer = false,
+                   const char* suffix = "") override {
+        (void)suffix;
+        ChainCopyAttempt attempt;
+        attempt.type = is && is->type.c_str() ? std::string(is->type.c_str())
+                                                : std::string();
+        attempt.source = is && is->source.c_str()
+            ? std::string(is->source.c_str())
+            : std::string();
+        attempt.remotePath = src ? std::string(src) : std::string();
+        attempt.destination = dest ? std::string(dest) : std::string();
+        attempt.dirTransfer = dirTransfer;
+        attempts.push_back(attempt);
+
+        const bool isFtp = attempt.type == "FTP";
+        if (dirTransfer) {
+            if (!ftpDirectoryWorks) return -1;
+            if (dest) {
+                writeFile(std::filesystem::path(dest) / directoryFile,
+                          directoryContent);
+            }
+            return 0;
+        }
+        if (attempt.remotePath == "mods.d.tar.gz") {
+            if (isFtp) {
+                if (!ftpArchiveWorks) return -1;
+            } else if (!primaryArchiveWorks) {
+                return -1;
+            }
+            if (dest) writeFile(dest, archivePayload);
+            return 0;
+        }
+        return -1;
+    }
+
+    bool primaryArchiveWorks = true;
+    bool ftpArchiveWorks = true;
+    bool ftpDirectoryWorks = true;
+    std::string archivePayload;
+    std::string directoryFile = "fallback.conf";
+    std::string directoryContent = "[FALLBACK]\nDataPath=./\n";
+    std::vector<ChainCopyAttempt> attempts;
+};
+
+void testRefreshRemoteSourceChainFallback() {
+    auto makeArchivePayload = [](const TempDir& temp) {
+        const auto fixture = temp.path / "fixture.tar.gz";
+        writeTarGz(fixture,
+                   {{"mods.d/kjv.conf", "[KJV]\nDataPath=./\n"}});
+        return readBinary(fixture);
+    };
+
+    auto configureChain = [](sword::InstallSource& primary,
+                              sword::InstallSource& fallback,
+                              const TempDir& temp) {
+        primary.type = "HTTPS";
+        primary.caption = "Chain";
+        primary.source = "primary.example.org";
+        primary.directory = "/raw";
+        primary.uid = "chain-https";
+        primary.packagePreference = true;
+
+        fallback.type = "FTP";
+        fallback.caption = "Chain";
+        fallback.source = "ftp.example.org";
+        fallback.directory = "/raw";
+        fallback.uid = "chain-ftp";
+        fallback.packagePreference = false;
+
+        primary.chainedSource = &fallback;
+        primary.localShadow =
+            (temp.path / "InstallMgr" / "chain-https").string().c_str();
+        fallback.localShadow =
+            (temp.path / "InstallMgr" / "chain-ftp").string().c_str();
+    };
+
+    {
+        TempDir temp("chain-ftp-fallback");
+        const std::string installPath = (temp.path / "InstallMgr").string();
+        TestChainInstallMgr mgr(installPath.c_str());
+        mgr.setUserDisclaimerConfirmed(true);
+        mgr.primaryArchiveWorks = false;
+        mgr.ftpArchiveWorks = true;
+        mgr.archivePayload = makeArchivePayload(temp);
+
+        sword::InstallSource primary("HTTPS");
+        sword::InstallSource fallback("FTP");
+        configureChain(primary, fallback, temp);
+
+        const int rc = mgr.refreshRemoteSource(&primary);
+        require(rc == 0, "chained HTTPS-to-FTP refresh returns 0");
+        require(mgr.attempts.size() == 2,
+                "chained refresh tries HTTPS then FTP archive");
+        if (mgr.attempts.size() == 2) {
+            require(mgr.attempts[0].type == "HTTPS" &&
+                        mgr.attempts[0].remotePath == "mods.d.tar.gz",
+                    "first chain attempt is HTTPS archive");
+            require(mgr.attempts[1].type == "FTP" &&
+                        mgr.attempts[1].remotePath == "mods.d.tar.gz",
+                    "second chain attempt is FTP archive");
+        }
+        require(std::filesystem::exists(
+                    temp.path / "InstallMgr" / "chain-https" / "mods.d" /
+                    "kjv.conf"),
+                "head uid receives metadata after FTP fallback");
+        require(std::filesystem::exists(
+                    temp.path / "InstallMgr" / "chain-ftp" / "mods.d" /
+                    "kjv.conf"),
+                "fallback uid receives metadata after FTP fallback");
+        require(readBinary(temp.path / "InstallMgr" / "chain-ftp" /
+                            "mods.d.tar.gz") == mgr.archivePayload,
+                "fallback uid receives archive after FTP fallback");
+        require(mgr.lastTransferResult() == 0,
+                "successful chain fallback leaves transfer result 0");
+        require(mgr.lastTransferSourceType() == "FTP",
+                "last transfer source type is FTP after fallback");
+    }
+
+    {
+        TempDir temp("chain-primary-success");
+        const std::string installPath = (temp.path / "InstallMgr").string();
+        TestChainInstallMgr mgr(installPath.c_str());
+        mgr.setUserDisclaimerConfirmed(true);
+        mgr.primaryArchiveWorks = true;
+        mgr.ftpArchiveWorks = true;
+        mgr.archivePayload = makeArchivePayload(temp);
+
+        sword::InstallSource primary("HTTPS");
+        sword::InstallSource fallback("FTP");
+        configureChain(primary, fallback, temp);
+
+        const int rc = mgr.refreshRemoteSource(&primary);
+        require(rc == 0, "chained refresh with working HTTPS returns 0");
+        require(mgr.attempts.size() == 1,
+                "working HTTPS does not try FTP fallback");
+        require(std::filesystem::exists(
+                    temp.path / "InstallMgr" / "chain-https" / "mods.d" /
+                    "kjv.conf"),
+                "head uid receives metadata on HTTPS success");
+        require(std::filesystem::exists(
+                    temp.path / "InstallMgr" / "chain-ftp" / "mods.d" /
+                    "kjv.conf"),
+                "fallback uid receives replicated metadata on HTTPS success");
+    }
+
+    {
+        TempDir temp("chain-dir-fallback");
+        const std::string installPath = (temp.path / "InstallMgr").string();
+        TestChainInstallMgr mgr(installPath.c_str());
+        mgr.setUserDisclaimerConfirmed(true);
+        mgr.primaryArchiveWorks = false;
+        mgr.ftpArchiveWorks = false;
+        mgr.ftpDirectoryWorks = true;
+
+        sword::InstallSource primary("HTTPS");
+        sword::InstallSource fallback("FTP");
+        configureChain(primary, fallback, temp);
+
+        const int rc = mgr.refreshRemoteSource(&primary);
+        require(rc == 0,
+                "chained refresh falls back to FTP directory transfer");
+        require(mgr.attempts.size() == 3,
+                "chain tries HTTPS archive, FTP archive, then FTP directory");
+        if (mgr.attempts.size() == 3) {
+            require(mgr.attempts[2].type == "FTP" &&
+                        mgr.attempts[2].remotePath == "mods.d" &&
+                        mgr.attempts[2].dirTransfer,
+                    "third chain attempt is FTP mods.d directory");
+        }
+        require(std::filesystem::exists(
+                    temp.path / "InstallMgr" / "chain-https" / "mods.d" /
+                    "fallback.conf"),
+                "head uid receives directory-fallback metadata");
+        require(std::filesystem::exists(
+                    temp.path / "InstallMgr" / "chain-ftp" / "mods.d" /
+                    "fallback.conf"),
+                "fallback uid receives directory-fallback metadata");
+    }
+}
 
 void testRefreshRestoresCacheOnFailure() {
     TempDir temp("refresh-restore");
@@ -1226,13 +1481,17 @@ size_t countSourceConfCaption(const std::string& text,
     return count;
 }
 
-bool hasDuplicateSourceConfCaptions(const std::string& text) {
+size_t maxSourceConfCaptionCount(const std::string& text) {
     const std::vector<std::string> captions = sourceConfCaptions(text);
-    std::set<std::string> seen;
-    for (const std::string& caption : captions) {
-        if (!seen.insert(caption).second) return true;
+    size_t maxCount = 0;
+    for (size_t i = 0; i < captions.size(); ++i) {
+        size_t count = 0;
+        for (const std::string& caption : captions) {
+            if (caption == captions[i]) ++count;
+        }
+        if (count > maxCount) maxCount = count;
     }
-    return false;
+    return maxCount;
 }
 
 void writeInstallConfSources(
@@ -1332,6 +1591,23 @@ void testRefreshSourceListOverHttps() {
                 "CrossWire directory is raw mirror path");
         require(bufText(crosswire->uid) == "20220529224400",
                 "CrossWire uid is HTTPS preference uid");
+        require(crosswire->packagePreference,
+                "CrossWire head is a package preference");
+        require(crosswire->chainedSource != nullptr,
+                "CrossWire has chained fallback source");
+        if (crosswire->chainedSource) {
+            require(bufText(crosswire->chainedSource->type) == "FTP",
+                    "CrossWire chained fallback is FTP");
+            require(bufText(crosswire->chainedSource->source) ==
+                        "ftp.crosswire.org",
+                    "CrossWire chained fallback host");
+            require(bufText(crosswire->chainedSource->directory) ==
+                        "/pub/sword/raw",
+                    "CrossWire chained fallback directory");
+            require(bufText(crosswire->chainedSource->uid) ==
+                        "20081216195754",
+                    "CrossWire chained fallback uid");
+        }
     }
 
     const sword::InstallSource* xiphos = findSource(mgr.sources, "Xiphos");
@@ -1362,44 +1638,61 @@ void testRefreshSourceListOverHttps() {
     const sword::InstallSource* ibt = findSource(mgr.sources, "IBT");
     require(ibt != nullptr, "IBT source present after refresh");
     if (ibt) {
-        require(bufText(ibt->type) == "FTP", "IBT stays FTP");
-        require(bufText(ibt->source) == "ftp.ibt.org.ru",
-                "IBT host stays ftp.ibt.org.ru");
-        require(bufText(ibt->directory) == "/pub/modsword/raw",
-                "IBT directory stays /pub/modsword/raw");
+        require(bufText(ibt->type) == "HTTPS", "IBT upgraded to HTTPS");
+        require(bufText(ibt->source) == "ibt.org.ru",
+                "IBT host upgraded to ibt.org.ru");
+        require(bufText(ibt->directory) == "/ftpmirror/pub/modsword/raw",
+                "IBT directory upgraded to ftpmirror path");
         require(bufText(ibt->uid) == "20090101000000", "IBT uid");
+        require(ibt->chainedSource != nullptr &&
+                    bufText(ibt->chainedSource->type) == "FTP",
+                "IBT keeps FTP fallback");
     }
 
     require(mgr.sources.count(sword::SWBuf("CrossWire")) == 1,
             "CrossWire source appears once in memory");
 
     const std::string text = readBinary(fixture.confFile);
-    require(!contains(text, "FTPSource=CrossWire|"),
-            "old FTPSource=CrossWire line removed from InstallMgr.conf");
     require(containsExactLine(
                 text,
-                "HTTPSSource=CrossWire|crosswire.org|/ftpmirror/pub/sword/raw|||20220529224400"),
-            "CrossWire HTTPS source written to InstallMgr.conf");
+                "HTTPSPackagePreference=CrossWire|crosswire.org|/ftpmirror/pub/sword/raw|||20220529224400"),
+            "CrossWire HTTPS package preference written to InstallMgr.conf");
     require(containsExactLine(
                 text,
-                "HTTPSource=Xiphos|ftp.xiphos.org|/pub/xiphos|||20260902040300"),
-            "Xiphos HTTP source written to InstallMgr.conf");
+                "FTPSource=CrossWire|ftp.crosswire.org|/pub/sword/raw|||20081216195754"),
+            "CrossWire FTP fallback written to InstallMgr.conf");
     require(containsExactLine(
                 text,
-                "HTTPSSource=eBible.org|ebible.org|/sword|||20260902022440"),
-            "eBible.org HTTPS source written to InstallMgr.conf");
+                "HTTPPackagePreference=Xiphos|ftp.xiphos.org|/pub/xiphos|||20260902040300"),
+            "Xiphos HTTP package preference written to InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "FTPSource=Xiphos|ftp.xiphos.org|/pub/xiphos|||20100101000000"),
+            "Xiphos FTP fallback written to InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "HTTPSPackagePreference=eBible.org|ebible.org|/sword|||20260902022440"),
+            "eBible.org HTTPS preference written to InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "FTPSource=eBible.org|ftp.ebible.org|/sword|||20081216195769"),
+            "eBible.org FTP fallback written to InstallMgr.conf");
+    require(containsExactLine(
+                text,
+                "HTTPSPackagePreference=IBT|ibt.org.ru|/ftpmirror/pub/modsword/raw|||20090101000000"),
+            "IBT HTTPS source written to InstallMgr.conf");
     require(containsExactLine(
                 text,
                 "FTPSource=IBT|ftp.ibt.org.ru|/pub/modsword/raw|||20090101000000"),
-            "IBT FTP source written to InstallMgr.conf");
+            "IBT FTP fallback written to InstallMgr.conf");
     require(containsExactLine(text, "DIRSource=" + fixture.dirLineOne),
             "first DIRSource line preserved exactly");
     require(containsExactLine(text, "DIRSource=" + fixture.dirLineTwo),
             "second DIRSource line preserved exactly");
-    require(countSourceConfCaption(text, "CrossWire") == 1,
-            "CrossWire caption written once");
-    require(!hasDuplicateSourceConfCaptions(text),
-            "no duplicate source captions in InstallMgr.conf");
+    require(countSourceConfCaption(text, "CrossWire") == 2,
+            "CrossWire caption written for HTTPS head and FTP fallback");
+    require(maxSourceConfCaptionCount(text) <= 2,
+            "each caption written at most twice (head plus one fallback)");
 }
 
 void testRefreshSourceListFallsBackToFtp() {
@@ -1624,16 +1917,195 @@ void testRefreshSourceListUpdatesCaptionByUid() {
             "old caption removed from InstallMgr.conf");
     require(countSourceConfCaption(text, "Old CrossWire") == 0,
             "old caption appears zero times in InstallMgr.conf");
-    require(countSourceConfCaption(text, "CrossWire") == 1,
-            "new caption appears once in InstallMgr.conf");
+    require(countSourceConfCaption(text, "CrossWire") == 2,
+            "new caption appears for HTTPS head and FTP fallback");
     require(containsExactLine(
                 text,
-                "HTTPSSource=CrossWire|crosswire.org|/ftpmirror/pub/sword/raw|||20220529224400"),
+                "HTTPSPackagePreference=CrossWire|crosswire.org|/ftpmirror/pub/sword/raw|||20220529224400"),
             "updated HTTPS CrossWire line written once");
+    require(containsExactLine(
+                text,
+                "FTPSource=CrossWire|ftp.crosswire.org|/pub/sword/raw|||20081216195754"),
+            "CrossWire FTP fallback line written once");
     require(containsExactLine(text, "DIRSource=" + fixture.dirLineOne),
             "first DIRSource preserved after caption update");
     require(containsExactLine(text, "DIRSource=" + fixture.dirLineTwo),
             "second DIRSource preserved after caption update");
+}
+
+void testRefreshSourceListFromBundledFile() {
+    TempDir temp("source-list-bundled");
+    const MasterListFixturePaths fixture = makeMasterListFixture(temp);
+    writeDefaultMasterListConf(fixture);
+    const std::filesystem::path bundledPath =
+        temp.path / "bundled-masterRepoList.conf";
+    writeFile(bundledPath, kMasterRepoFixture);
+
+    TestMasterListInstallMgr mgr(fixture.installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    mgr.setMasterRepoListPath(bundledPath.string());
+    requireSuccessResponse(mgr.httpsResponse, "network must not be used");
+    requireSuccessResponse(mgr.ftpResponse, "network must not be used");
+    const int rc = mgr.refreshRemoteSourceConfiguration();
+    require(rc == 0, "bundled master list refresh returns 0");
+    require(mgr.attempts.empty(),
+            "bundled master list does not use the network");
+    require(readBinary(fixture.installPath + "/masterRepoList.conf") ==
+                kMasterRepoFixture,
+            "bundled master list copied to private path");
+    const sword::InstallSource* crosswire =
+        findSource(mgr.sources, "CrossWire");
+    require(crosswire != nullptr && crosswire->chainedSource != nullptr,
+            "bundled master list creates fallback chain");
+    if (crosswire && crosswire->chainedSource) {
+        require(bufText(crosswire->chainedSource->type) == "FTP",
+                "bundled CrossWire chain includes FTP fallback");
+    }
+
+    TempDir missingTemp("source-list-missing-bundled");
+    const MasterListFixturePaths missingFixture =
+        makeMasterListFixture(missingTemp);
+    writeDefaultMasterListConf(missingFixture);
+    TestMasterListInstallMgr missingMgr(missingFixture.installPath.c_str());
+    missingMgr.setUserDisclaimerConfirmed(true);
+    missingMgr.setMasterRepoListPath(
+        (missingTemp.path / "missing-masterRepoList.conf").string());
+    requireSuccessResponse(missingMgr.httpsResponse, kMasterRepoFixture);
+    const int missingRc = missingMgr.refreshRemoteSourceConfiguration();
+    require(missingRc == 0,
+            "missing bundled list falls back to remote list");
+    require(missingMgr.attempts.size() == 1 &&
+                missingMgr.attempts[0].type == "HTTPS",
+            "remote fallback uses HTTPS first");
+}
+
+void testShippedMasterRepoList() {
+#ifndef VERDAD_SHIPPED_MASTER_REPO_LIST_PATH
+    require(false, "VERDAD_SHIPPED_MASTER_REPO_LIST_PATH is defined");
+#else
+    const std::string text = readBinary(VERDAD_SHIPPED_MASTER_REPO_LIST_PATH);
+    require(!text.empty(), "shipped master list is readable");
+    const auto parsed = verdad::parseMasterRepoList(text);
+    require(!parsed.empty(), "shipped master list parses");
+
+    auto selected = verdad::selectPreferredMasterEntries(parsed);
+    for (auto& entry : selected) {
+        if (!entry.remove) verdad::preferSecureTransport(entry);
+    }
+
+    auto findCaption = [&](const std::string& caption)
+        -> const verdad::MasterRepoEntry* {
+        for (const auto& entry : selected) {
+            if (!entry.remove && entry.caption == caption) return &entry;
+        }
+        return nullptr;
+    };
+
+    for (const std::string& caption :
+         verdad::defaultEnabledMasterRepoCaptions()) {
+        require(findCaption(caption) != nullptr,
+                "shipped master list contains default caption: " + caption);
+    }
+
+    for (const auto& entry : selected) {
+        if (entry.remove) continue;
+        require(entry.type == "HTTPS" || entry.type == "HTTP",
+                "shipped primary entry uses HTTP(S): " + entry.caption);
+    }
+
+    const auto* crosswire = findCaption("CrossWire");
+    require(crosswire != nullptr && crosswire->type == "HTTPS" &&
+                crosswire->source == "crosswire.org" &&
+                crosswire->directory == "/ftpmirror/pub/sword/raw",
+            "shipped CrossWire uses HTTPS ftpmirror");
+    require(crosswire != nullptr &&
+                findFallbackByUid(*crosswire, "20081216195754") != nullptr,
+            "shipped CrossWire has FTP fallback");
+
+    const auto* xiphos = findCaption("Xiphos");
+    require(xiphos != nullptr && xiphos->type == "HTTP" &&
+                xiphos->source == "ftp.xiphos.org" &&
+                xiphos->directory == "/pub/xiphos",
+            "shipped Xiphos uses HTTP endpoint");
+    require(xiphos != nullptr &&
+                findFallbackByUid(*xiphos, "20090514005900") != nullptr,
+            "shipped Xiphos has FTP fallback");
+
+    const auto* ebible = findCaption("eBible.org");
+    require(ebible != nullptr && ebible->type == "HTTPS" &&
+                ebible->source == "ebible.org" &&
+                ebible->directory == "/sword",
+            "shipped eBible.org uses HTTPS");
+    require(ebible != nullptr && !ebible->fallbacks.empty() &&
+                ebible->fallbacks[0].type == "FTP",
+            "shipped eBible.org has FTP fallback");
+
+    const auto* ibt = findCaption("IBT");
+    require(ibt != nullptr && ibt->type == "HTTPS" &&
+                ibt->source == "ibt.org.ru" &&
+                ibt->directory == "/ftpmirror/pub/modsword/raw",
+            "shipped IBT uses HTTPS");
+    if (ibt) {
+        bool hasFtpFallback = false;
+        bool hasHttpsDirectoryFallback = false;
+        for (const auto& fallback : ibt->fallbacks) {
+            if (fallback.type == "FTP") hasFtpFallback = true;
+            if (fallback.type == "HTTPS" &&
+                !fallback.explicitPreference) {
+                hasHttpsDirectoryFallback = true;
+            }
+        }
+        require(hasFtpFallback, "shipped IBT keeps FTP fallback");
+        require(hasHttpsDirectoryFallback,
+                "shipped IBT keeps HTTPS directory fallback");
+    }
+
+    const auto* step = findCaption("STEP Bible");
+    require(step != nullptr && step->type == "HTTPS" &&
+                step->source == "public.modules.stepbible.org" &&
+                step->directory == "/catalog",
+            "shipped STEP Bible uses HTTPS catalog");
+    require(findCaption("CrossWire Experimental") != nullptr,
+            "shipped list includes CrossWire Experimental");
+
+    // Verify the full list round-trips through InstallMgr.conf with chains.
+    TempDir temp("source-list-shipped");
+    const std::string installPath = (temp.path / "InstallMgr").string();
+    TestMasterListInstallMgr mgr(installPath.c_str());
+    mgr.setUserDisclaimerConfirmed(true);
+    mgr.setMasterRepoListPath(VERDAD_SHIPPED_MASTER_REPO_LIST_PATH);
+    require(mgr.refreshRemoteSourceConfiguration() == 0,
+            "shipped master list populates InstallMgr");
+    require(mgr.attempts.empty(),
+            "shipped master list population needs no network");
+
+    const sword::InstallSource* liveCrosswire =
+        findSource(mgr.sources, "CrossWire");
+    require(liveCrosswire != nullptr && liveCrosswire->packagePreference &&
+                liveCrosswire->chainedSource != nullptr &&
+                bufText(liveCrosswire->chainedSource->type) == "FTP",
+            "shipped CrossWire chain round-trips as HTTPS->FTP");
+
+    const sword::InstallSource* liveXiphos =
+        findSource(mgr.sources, "Xiphos");
+    require(liveXiphos != nullptr && liveXiphos->packagePreference &&
+                liveXiphos->chainedSource != nullptr &&
+                bufText(liveXiphos->chainedSource->type) == "FTP",
+            "shipped Xiphos chain round-trips as HTTP->FTP");
+
+    const sword::InstallSource* liveIbt = findSource(mgr.sources, "IBT");
+    require(liveIbt != nullptr && liveIbt->packagePreference &&
+                liveIbt->chainedSource != nullptr,
+            "shipped IBT chain round-trips");
+    if (liveIbt && liveIbt->chainedSource) {
+        const sword::InstallSource* second = liveIbt->chainedSource;
+        require(bufText(second->type) == "FTP" &&
+                    second->chainedSource != nullptr &&
+                    bufText(second->chainedSource->type) == "HTTPS" &&
+                    !second->chainedSource->packagePreference,
+                "shipped IBT chain round-trips as HTTPS package->FTP->HTTPS directory");
+    }
+#endif
 }
 
 }  // namespace
@@ -1645,9 +2117,11 @@ int main() {
     testIsSupportedRemoteSourceType();
     testIsInsecureRemoteSourceType();
     testPreferSecureTransport();
+    testDefaultEnabledMasterRepoCaptions();
     testSourceMetadataLooksUsable();
     testValidateMetadataArchive();
     testTransferErrorHelpers();
+    testRefreshRemoteSourceChainFallback();
     testRefreshRestoresCacheOnFailure();
     testRefreshRejectsCorruptArchiveAndRestoresCache();
     testRefreshExtractsValidArchive();
@@ -1661,6 +2135,8 @@ int main() {
     testRefreshSourceListBothTransportsFail();
     testRefreshSourceListRejectsInvalidList();
     testRefreshSourceListUpdatesCaptionByUid();
+    testRefreshSourceListFromBundledFile();
+    testShippedMasterRepoList();
 
     if (failures != 0) {
         std::cerr << failures << " module manager test(s) failed.\n";

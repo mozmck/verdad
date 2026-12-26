@@ -351,6 +351,9 @@ if(BUILD_TESTING)
         ${CMAKE_SOURCE_DIR}/src
         ${VERDAD_SWORD_INCLUDE_DIRS}
     )
+    target_compile_definitions(verdad-module-manager-tests PRIVATE
+        VERDAD_SHIPPED_MASTER_REPO_LIST_PATH="${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
+    )
     target_link_libraries(verdad-module-manager-tests PRIVATE
         ZLIB::ZLIB
         CURL::libcurl
@@ -621,6 +624,9 @@ add_custom_target(copy_runtime_assets ALL
             "${CMAKE_SOURCE_DIR}/data/help.html"
             "${CMAKE_BINARY_DIR}/data/help.html"
     COMMAND ${CMAKE_COMMAND} -E copy
+            "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
+            "${CMAKE_BINARY_DIR}/data/masterRepoList.conf"
+    COMMAND ${CMAKE_COMMAND} -E copy
             "${CMAKE_SOURCE_DIR}/data/verdad_icon.png"
             "${CMAKE_BINARY_DIR}/data/verdad_icon.png"
     COMMAND ${CMAKE_COMMAND} -E copy
@@ -643,6 +649,7 @@ if(WIN32)
     install(FILES
         data/master.css
         data/help.html
+        data/masterRepoList.conf
         data/verdad_icon.png
         data/verdad_icon_128.png
         data/verdad_icon_24.png
@@ -662,6 +669,7 @@ else()
         LICENSE
         data/master.css
         data/help.html
+        data/masterRepoList.conf
         data/verdad_icon.png
         data/verdad_icon_128.png
         data/verdad_icon_24.png
@@ -886,6 +894,8 @@ if(APPLE)
                 "${VERDAD_APP_RESOURCES}/master.css"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/help.html"
                 "${VERDAD_APP_RESOURCES}/help.html"
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
+                "${VERDAD_APP_RESOURCES}/masterRepoList.conf"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad_icon.png"
                 "${VERDAD_APP_RESOURCES}/verdad_icon.png"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad_icon_128.png"
@@ -942,6 +952,8 @@ if(WIN32)
                 "${VERDAD_WIN_DIR}/data/master.css"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/help.html"
                 "${VERDAD_WIN_DIR}/data/help.html"
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
+                "${VERDAD_WIN_DIR}/data/masterRepoList.conf"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad_icon.png"
                 "${VERDAD_WIN_DIR}/data/verdad_icon.png"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad_icon_128.png"
