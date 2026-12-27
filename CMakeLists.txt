@@ -178,6 +178,13 @@ set(SOURCES
     src/app/VerdadApp.cpp
     src/app/PlatformPaths.cpp
     src/import/ImportedModuleManager.cpp
+    src/project/Digest.cpp
+    src/project/GreekSource.cpp
+    src/project/Json.cpp
+    src/project/ProjectDatabase.cpp
+    src/project/ProjectRecord.cpp
+    src/project/UnicodeText.cpp
+    src/project/VerseState.cpp
     src/sword/HttpTransport.cpp
     src/sword/ModuleInstallManager.cpp
     src/sword/ModuleSourceConfig.cpp
@@ -226,6 +233,14 @@ set(HEADERS
     src/app/PerfTrace.h
     src/app/PlatformPaths.h
     src/import/ImportedModuleManager.h
+    src/project/Digest.h
+    src/project/GreekSource.h
+    src/project/Json.h
+    src/project/ProjectDatabase.h
+    src/project/ProjectRecord.h
+    src/project/SqliteStatement.h
+    src/project/UnicodeText.h
+    src/project/VerseState.h
     src/sword/HttpTransport.h
     src/sword/ModuleInstallManager.h
     src/sword/ModuleSourceConfig.h
@@ -537,6 +552,27 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-tag-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME tag-manager COMMAND verdad-tag-tests)
+
+    add_executable(verdad-project-tests
+        tests/ProjectDatabaseTests.cpp
+        src/project/Digest.cpp
+        src/project/GreekSource.cpp
+        src/project/Json.cpp
+        src/project/ProjectDatabase.cpp
+        src/project/ProjectRecord.cpp
+        src/project/UnicodeText.cpp
+        src/project/VerseState.cpp
+    )
+    target_include_directories(verdad-project-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    target_link_libraries(verdad-project-tests PRIVATE
+        SQLite::SQLite3
+    )
+    if(WIN32)
+        target_compile_definitions(verdad-project-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME project-database COMMAND verdad-project-tests)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)
