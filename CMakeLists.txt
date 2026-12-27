@@ -204,6 +204,8 @@ set(SOURCES
     src/ui/WrappingChoice.cpp
     src/ui/WrappingInputChoice.cpp
     src/ui/StyledTabs.cpp
+    src/ui/BidiLayout.cpp
+    src/ui/TextBoundary.cpp
     src/ui/ModuleManagerDialog.cpp
     src/ui/HtmlWidget.cpp
     src/ui/HtmlEditorWidget.cpp
@@ -252,6 +254,8 @@ set(HEADERS
     src/ui/WrappingChoice.h
     src/ui/WrappingInputChoice.h
     src/ui/StyledTabs.h
+    src/ui/BidiLayout.h
+    src/ui/TextBoundary.h
     src/ui/ModuleManagerDialog.h
     src/ui/HtmlWidget.h
     src/ui/HtmlEditorWidget.h
@@ -502,6 +506,20 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-morphology-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME morphology-provider COMMAND verdad-morphology-tests)
+
+    add_executable(verdad-text-boundary-tests
+        tests/TextBoundaryTests.cpp
+        src/ui/BidiLayout.cpp
+        src/ui/TextBoundary.cpp
+    )
+    target_include_directories(verdad-text-boundary-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    target_link_libraries(verdad-text-boundary-tests PRIVATE fltk::fltk)
+    if(WIN32)
+        target_compile_definitions(verdad-text-boundary-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME text-boundary COMMAND verdad-text-boundary-tests)
 
     add_executable(verdad-tag-tests
         tests/TagManagerTests.cpp

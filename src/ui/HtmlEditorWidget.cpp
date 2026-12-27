@@ -1,6 +1,8 @@
 #include "ui/HtmlEditorWidget.h"
 
 #include "app/VerdadApp.h"
+#include "ui/BidiLayout.h"
+#include "ui/TextBoundary.h"
 #include "ui/WrappingChoice.h"
 #include "ui/UiFontUtils.h"
 #include "sword/ScriptureReference.h"
@@ -1268,36 +1270,6 @@ bool setButtonDown(Fl_Button* button, bool down) {
     return down;
 }
 
-bool isUtf8ContinuationByte(unsigned char c) {
-    return (c & 0xC0U) == 0x80U;
-}
-
-} // namespace
-
-int nextUtf8Boundary(std::string_view text, int pos) {
-    pos = std::clamp(pos, 0, static_cast<int>(text.size()));
-    if (pos >= static_cast<int>(text.size())) return static_cast<int>(text.size());
-    ++pos;
-    while (pos < static_cast<int>(text.size()) &&
-           isUtf8ContinuationByte(static_cast<unsigned char>(text[static_cast<size_t>(pos)]))) {
-        ++pos;
-    }
-    return pos;
-}
-
-int prevUtf8Boundary(std::string_view text, int pos) {
-    pos = std::clamp(pos, 0, static_cast<int>(text.size()));
-    if (pos <= 0) return 0;
-    --pos;
-    while (pos > 0 &&
-           isUtf8ContinuationByte(static_cast<unsigned char>(text[static_cast<size_t>(pos)]))) {
-        --pos;
-    }
-    return pos;
-}
-
-namespace {
-
 int previousWordStart(Fl_Text_Buffer* buffer, std::string_view text, int pos) {
     pos = std::clamp(pos, 0, static_cast<int>(text.size()));
     if (!buffer || pos <= 0) return prevUtf8Boundary(text, pos);
@@ -1393,6 +1365,7 @@ private:
         bool whitespace = false;
         bool link = false;
         bool rule = false;
+        bool rtl = false;
     };
 
     struct VisualLine {
@@ -1448,6 +1421,12 @@ private:
     MeasuredGlyph measureGlyph(std::string_view text, int pos, bool ruleLine) const;
     int lineAdvanceForHeights(int maxHeight) const;
 
+    /// Give a line's glyphs their display positions. They are stored in
+    /// logical order with left-to-right positions until this is called.
+    static void applyVisualOrder(VisualLine& line, const BidiParagraph& bidi, int paragraphStart);
+    /// True when the paragraph containing `pos` reads right to left.
+    static bool paragraphIsRtl(std::string_view text, int pos);
+
     void moveCursor(int pos, bool extendSelection, int visualLineHint = -1);
     void showContextMenuForPosition(int pos, int screenX, int screenY);
     void setSelection(int start, int end);
@@ -1455,7 +1434,9 @@ private:
     bool selectionRange(int& start, int& end) const;
     void selectAll();
 
-    void insertText(const char* text, int len);
+    /// Insert text at the cursor, first removing `replaceBefore` bytes that
+    /// precede it (a pending dead-key accent).
+    void insertText(const char* text, int len, int replaceBefore = 0);
     void deleteRange(int start, int end);
     void deleteBackward();
     void deleteForward();
@@ -1493,6 +1474,7 @@ int HtmlEditorTextArea::handle(int event) {
         if (vscroll_ && vscroll_->visible() && Fl::event_inside(vscroll_)) {
             return Fl_Group::handle(event);
         }
+        Fl::compose_reset(); // a pending accent belongs to the old position
         if (Fl::event_button() == FL_RIGHT_MOUSE) {
             take_focus();
             int pos = positionForPoint(Fl::event_x(), Fl::event_y());
@@ -1675,14 +1657,7 @@ std::string HtmlEditorTextArea::currentText() const {
 }
 
 int HtmlEditorTextArea::clampPosition(int pos) const {
-    std::string text = currentText();
-    pos = std::clamp(pos, 0, static_cast<int>(text.size()));
-    if (pos == 0 || pos == static_cast<int>(text.size())) return pos;
-    while (pos > 0 && pos < static_cast<int>(text.size()) &&
-           isUtf8ContinuationByte(static_cast<unsigned char>(text[static_cast<size_t>(pos)]))) {
-        --pos;
-    }
-    return pos;
+    return characterStart(currentText(), pos);
 }
 
 bool HtmlEditorTextArea::selectionRange(int& start, int& end) const {
@@ -1782,10 +1757,10 @@ void HtmlEditorTextArea::selectAll() {
     show_insert_position();
 }
 
-void HtmlEditorTextArea::insertText(const char* text, int len) {
+void HtmlEditorTextArea::insertText(const char* text, int len, int replaceBefore) {
     if (!buffer_ || !text) return;
     if (len < 0) len = static_cast<int>(std::strlen(text));
-    if (len <= 0) return;
+    if (len <= 0 && replaceBefore <= 0) return;
 
     owner_->prepareForUserEdit();
     int start = 0;
@@ -1793,9 +1768,17 @@ void HtmlEditorTextArea::insertText(const char* text, int len) {
     if (selectionRange(start, end)) {
         buffer_->remove(start, end);
         insertPos_ = anchorPos_ = start;
+    } else if (replaceBefore > 0) {
+        // Never cut a code point in half, whatever length FLTK reports.
+        start = prevUtf8Boundary(currentText(),
+                                 std::max(0, insertPos_ - replaceBefore) + 1);
+        buffer_->remove(start, insertPos_);
+        insertPos_ = start;
     }
-    buffer_->insert(insertPos_, text, len);
-    insertPos_ += len;
+    if (len > 0) {
+        buffer_->insert(insertPos_, text, len);
+        insertPos_ += len;
+    }
     anchorPos_ = insertPos_;
     caretLineHint_ = -1;
     clearSelection();
@@ -1823,7 +1806,7 @@ void HtmlEditorTextArea::deleteBackward() {
     }
     std::string text = currentText();
     if (insertPos_ <= 0 || text.empty()) return;
-    deleteRange(prevUtf8Boundary(text, insertPos_), insertPos_);
+    deleteRange(backspaceStart(text, insertPos_), insertPos_);
 }
 
 void HtmlEditorTextArea::deleteForward() {
@@ -1835,7 +1818,7 @@ void HtmlEditorTextArea::deleteForward() {
     }
     std::string text = currentText();
     if (insertPos_ >= static_cast<int>(text.size())) return;
-    deleteRange(insertPos_, nextUtf8Boundary(text, insertPos_));
+    deleteRange(insertPos_, nextCharacterBoundary(text, insertPos_));
 }
 
 bool HtmlEditorTextArea::handleKeyEvent() {
@@ -1851,6 +1834,31 @@ bool HtmlEditorTextArea::handleKeyEvent() {
     const bool byWord = ctrl;
 #endif
     const bool shift = (Fl::event_state() & FL_SHIFT) != 0;
+
+    // A dead key inserts its accent provisionally on macOS; the next text
+    // replaces it. Modifier keys must not end that sequence.
+    if (key >= FL_Shift_L && key <= FL_Alt_R) return false;
+    if (Fl::compose_state > 0) {
+        int replaceBefore = 0;
+        if (Fl::compose(replaceBefore)) {
+            insertText(Fl::event_text(), Fl::event_length(), replaceBefore);
+            preferredX_ = -1;
+            return true;
+        }
+    }
+
+#if defined(_WIN32)
+    // Windows reports AltGr as Ctrl. Fl::compose() accepts AltGr text but not
+    // real Ctrl shortcuts, so AltGr+A can type an accented letter.
+    if (ctrl && isPrintableUtf8Text(Fl::event_text(), Fl::event_length())) {
+        int replaceBefore = 0;
+        if (Fl::compose(replaceBefore)) {
+            insertText(Fl::event_text(), Fl::event_length(), replaceBefore);
+            preferredX_ = -1;
+            return true;
+        }
+    }
+#endif
 
     if (command && (key == 'z' || key == 'Z')) {
         return shift ? owner_->redo() : owner_->undo();
@@ -1905,23 +1913,28 @@ bool HtmlEditorTextArea::handleKeyEvent() {
         return true;
     }
 
+    std::string text = currentText();
+    // In a right-to-left paragraph, Left moves on through the text.
+    if ((key == FL_Left || key == FL_Right) && paragraphIsRtl(text, insertPos_)) {
+        key = key == FL_Left ? FL_Right : FL_Left;
+    }
+
 #if defined(__APPLE__)
     // Mac keyboards usually lack Home/End; Cmd+Left/Right is the convention.
     if (command && key == FL_Left) key = FL_Home;
     else if (command && key == FL_Right) key = FL_End;
 #endif
 
-    std::string text = currentText();
     switch (key) {
     case FL_Left:
         moveCursor(byWord ? previousWordStart(buffer_, text, insertPos_)
-                        : prevUtf8Boundary(text, insertPos_),
+                        : prevCharacterBoundary(text, insertPos_),
                    shift);
         preferredX_ = -1;
         return true;
     case FL_Right:
         moveCursor(byWord ? nextWordEnd(buffer_, text, insertPos_)
-                        : nextUtf8Boundary(text, insertPos_),
+                        : nextCharacterBoundary(text, insertPos_),
                    shift);
         preferredX_ = -1;
         return true;
@@ -1953,7 +1966,9 @@ bool HtmlEditorTextArea::handleKeyEvent() {
     }
 
     if (!ctrl && !command && isPrintableUtf8Text(Fl::event_text(), Fl::event_length())) {
-        insertText(Fl::event_text(), Fl::event_length());
+        int replaceBefore = 0;
+        Fl::compose(replaceBefore); // lets FLTK track a dead key starting here
+        insertText(Fl::event_text(), Fl::event_length(), replaceBefore);
         preferredX_ = -1;
         return true;
     }
@@ -2059,6 +2074,7 @@ void HtmlEditorTextArea::rebuildLayout(int contentWidth) const {
                            !ruleLine &&
                            !isBulletLine(lineText) &&
                            !isOrderedLine(lineText);
+        const BidiParagraph bidi = resolveBidiParagraph(lineText);
 
         if (logicalStart == logicalEnd) {
             appendBlankLine(logicalStart, block.align);
@@ -2158,9 +2174,12 @@ void HtmlEditorTextArea::rebuildLayout(int contentWidth) const {
                 }
                 if (centerBlock && centeredWidth > 0) {
                     line.drawX = std::max(0, (contentWidth - centeredWidth) / 2);
+                    // Trailing spaces sit on the left of right-to-left text.
+                    if (bidi.isRtl()) line.drawX -= x - centeredWidth;
                 } else {
-                    line.drawX = 0;
+                    line.drawX = bidi.isRtl() ? std::max(0, contentWidth - x) : 0;
                 }
+                if (!bidi.levels.empty()) applyVisualOrder(line, bidi, logicalStart);
                 self->lines_.push_back(line);
                 y += line.advance;
             }
@@ -2176,6 +2195,36 @@ void HtmlEditorTextArea::rebuildLayout(int contentWidth) const {
     }
 
     self->contentHeight_ = y;
+}
+
+void HtmlEditorTextArea::applyVisualOrder(VisualLine& line,
+                                          const BidiParagraph& bidi,
+                                          int paragraphStart) {
+    std::vector<unsigned char> levels;
+    levels.reserve(line.glyphs.size());
+    for (const Glyph& glyph : line.glyphs) {
+        levels.push_back(bidi.levels[static_cast<size_t>(glyph.start - paragraphStart)]);
+    }
+    // Spaces at the end of a line follow the paragraph's direction.
+    for (size_t i = line.glyphs.size(); i > 0 && line.glyphs[i - 1].whitespace; --i) {
+        levels[i - 1] = static_cast<unsigned char>(bidi.baseLevel);
+    }
+
+    int x = 0;
+    for (int index : bidiVisualOrder(levels)) {
+        Glyph& glyph = line.glyphs[static_cast<size_t>(index)];
+        glyph.x = x;
+        glyph.rtl = (levels[static_cast<size_t>(index)] % 2) != 0;
+        x += glyph.width;
+    }
+}
+
+bool HtmlEditorTextArea::paragraphIsRtl(std::string_view text, int pos) {
+    const size_t at = static_cast<size_t>(std::clamp(pos, 0, static_cast<int>(text.size())));
+    const size_t before = at > 0 ? text.rfind('\n', at - 1) : std::string_view::npos;
+    const size_t start = before == std::string_view::npos ? 0 : before + 1;
+    const size_t end = std::min(text.find('\n', at), text.size());
+    return resolveBidiParagraph(text.substr(start, end - start)).isRtl();
 }
 
 void HtmlEditorTextArea::drawSelection() const {
@@ -2195,22 +2244,9 @@ void HtmlEditorTextArea::drawSelection() const {
         int lineBottom = lineTop + std::max(line.advance, line.ascent + line.descent);
         if (lineBottom < textAreaY_ || lineTop > textAreaY_ + textAreaH_) continue;
 
-        int runStartX = -1;
-        int runEndX = -1;
         for (const Glyph& glyph : line.glyphs) {
-            bool selected = glyph.end > selStart && glyph.start < selEnd;
-            int gx = textAreaX_ + line.drawX + glyph.x;
-            if (selected) {
-                if (runStartX < 0) runStartX = gx;
-                runEndX = gx + glyph.width;
-            } else if (runStartX >= 0) {
-                fl_rectf(runStartX, lineTop, std::max(1, runEndX - runStartX),
-                         std::max(line.advance, line.ascent + line.descent));
-                runStartX = runEndX = -1;
-            }
-        }
-        if (runStartX >= 0) {
-            fl_rectf(runStartX, lineTop, std::max(1, runEndX - runStartX),
+            if (glyph.end <= selStart || glyph.start >= selEnd) continue;
+            fl_rectf(textAreaX_ + line.drawX + glyph.x, lineTop, glyph.width,
                      std::max(line.advance, line.ascent + line.descent));
         }
     }
@@ -2249,8 +2285,21 @@ void HtmlEditorTextArea::drawText() const {
                 : (glyph.rule ? palette.editorRule : palette.foreground);
             if (selected) glyphColor = selectedFg;
             fl_color(glyphColor);
-            fl_draw(cachedText_.data() + glyph.start,
-                    glyph.end - glyph.start,
+            const char* glyphText = cachedText_.data() + glyph.start;
+            int glyphLength = glyph.end - glyph.start;
+            char mirroredText[4];
+            if (glyph.rtl) {
+                int decodedLength = 0;
+                const unsigned ucs = fl_utf8decode(glyphText, glyphText + glyphLength,
+                                                   &decodedLength);
+                const unsigned mirrored = bidiMirrored(ucs);
+                if (mirrored != ucs) {
+                    glyphLength = fl_utf8encode(mirrored, mirroredText);
+                    glyphText = mirroredText;
+                }
+            }
+            fl_draw(glyphText,
+                    glyphLength,
                     textAreaX_ + line.drawX + glyph.x,
                     baseline);
 
@@ -2297,22 +2346,19 @@ HtmlEditorTextArea::CaretInfo HtmlEditorTextArea::caretInfoForPosition(int pos) 
     caret.height = std::max(line.advance, line.ascent + line.descent);
     caret.x = line.drawX;
 
-    if (line.glyphs.empty() || pos <= line.start) {
-        return caret;
-    }
+    if (line.glyphs.empty()) return caret;
 
-    for (const Glyph& glyph : line.glyphs) {
-        if (pos <= glyph.start) {
-            caret.x = line.drawX + glyph.x;
-            return caret;
-        }
-        if (pos <= glyph.end) {
-            caret.x = line.drawX + glyph.x + glyph.width;
-            return caret;
+    // The caret follows the character before it, or leads the line's first.
+    const Glyph* glyph = &line.glyphs.front();
+    const bool leading = pos <= glyph->start;
+    if (!leading) {
+        for (const Glyph& candidate : line.glyphs) {
+            glyph = &candidate;
+            if (pos <= candidate.end) break;
         }
     }
-
-    caret.x = line.drawX + line.contentWidth;
+    const bool atRightEdge = leading == glyph->rtl;
+    caret.x = line.drawX + glyph->x + (atRightEdge ? glyph->width : 0);
     return caret;
 }
 
@@ -2325,14 +2371,19 @@ int HtmlEditorTextArea::positionForLineX(int lineIndex, int targetX) const {
     const VisualLine& line = lines_[static_cast<size_t>(lineIndex)];
     if (line.glyphs.empty()) return line.start;
 
-    int localX = targetX - line.drawX;
-    if (localX <= 0) return line.start;
+    const int localX = targetX - line.drawX;
+    const Glyph* leftmost = &line.glyphs.front();
+    const Glyph* rightmost = leftmost;
     for (const Glyph& glyph : line.glyphs) {
-        int mid = glyph.x + (glyph.width / 2);
-        if (localX < mid) return glyph.start;
-        if (localX < glyph.x + glyph.width) return glyph.end;
+        if (localX >= glyph.x && localX < glyph.x + glyph.width) {
+            const bool leftHalf = localX < glyph.x + (glyph.width / 2);
+            return leftHalf == glyph.rtl ? glyph.end : glyph.start;
+        }
+        if (glyph.x < leftmost->x) leftmost = &glyph;
+        if (glyph.x > rightmost->x) rightmost = &glyph;
     }
-    return line.end;
+    if (localX < 0) return leftmost->rtl ? leftmost->end : leftmost->start;
+    return rightmost->rtl ? rightmost->start : rightmost->end;
 }
 
 int HtmlEditorTextArea::lineIndexForPosition(int pos) const {
@@ -2420,7 +2471,7 @@ HtmlEditorTextArea::MeasuredGlyph HtmlEditorTextArea::measureGlyph(
     MeasuredGlyph glyph;
     if (!owner_ || pos < 0 || pos >= static_cast<int>(text.size())) return glyph;
 
-    glyph.nextPos = nextUtf8Boundary(text, pos);
+    glyph.nextPos = nextCharacterBoundary(text, pos);
     CharFormat fmt = formatAt(owner_->formats_, pos);
     fmt.displayPad = false;
     Fl_Font font = ruleLine ? owner_->textFont_ : owner_->fontForFormat(fmt);
