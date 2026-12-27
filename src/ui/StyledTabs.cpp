@@ -27,7 +27,9 @@ void StyledTabs::draw() {
     closeBtnValid_ = false;
 
     if (fillParentBackground_) {
-        int headerH = std::abs(tab_height()) + Fl::box_dh(box()) + 10;
+        int headerH = std::abs(tab_height());
+        // Don't paint over the top of a tab that won't be drawn again.
+        if (damage() & FL_DAMAGE_ALL) headerH += Fl::box_dh(box()) + 10;
         headerH = std::max(0, std::min(headerH, h()));
         int headerY = tab_height() >= 0 ? y() : y() + h() - headerH;
 
@@ -50,15 +52,25 @@ void StyledTabs::resize(int X, int Y, int W, int H) {
     redraw();
 }
 
+Fl_Widget* StyledTabs::shownTab() const {
+    for (int i = 0; i < children(); ++i) {
+        if (child(i)->visible()) return child(i);
+    }
+    return nullptr;
+}
+
 int StyledTabs::handle(int event) {
-    Fl_Widget* beforeSelected = value();
+    // Not value(): it shows the last tab when there is none. Events also come
+    // while tabs are switched, after the old one is hidden, and the last tab
+    // would then be shown without its callback.
+    Fl_Widget* beforeSelected = shownTab();
     std::optional<Fl_Widget_Tracker> focusBeforeClick;
     if (event == FL_RELEASE && tabClickFocusHandler_) {
         focusBeforeClick.emplace(Fl::focus());
     }
 
     if (event == FL_RELEASE && showClose_ && children() > 1) {
-        Fl_Widget* selected = value();
+        Fl_Widget* selected = shownTab();
         if (selected &&
             (selected->when() & FL_WHEN_CLOSED) &&
             hit_close(selected, Fl::event_x(), Fl::event_y())) {
@@ -67,12 +79,12 @@ int StyledTabs::handle(int event) {
         }
     }
 
-    if (showClose_ && children() > 1 && value()) {
+    if (showClose_ && children() > 1 && beforeSelected) {
         switch (event) {
         case FL_DRAG:
         case FL_MOVE:
         case FL_ENTER: {
-            bool hover = hit_close(value(), Fl::event_x(), Fl::event_y()) != 0;
+            bool hover = hit_close(beforeSelected, Fl::event_x(), Fl::event_y()) != 0;
             if (hover != closeHovered_) {
                 closeHovered_ = hover;
                 redraw_tabs();
@@ -95,7 +107,7 @@ int StyledTabs::handle(int event) {
         selectionCb_ &&
         (event == FL_PUSH || event == FL_RELEASE ||
          event == FL_KEYBOARD || event == FL_SHORTCUT)) {
-        Fl_Widget* afterSelected = value();
+        Fl_Widget* afterSelected = shownTab();
         const bool changed = afterSelected && afterSelected != beforeSelected;
         const bool clickedSelected =
             event == FL_RELEASE && afterSelected &&
@@ -113,7 +125,7 @@ int StyledTabs::handle(int event) {
 }
 
 void StyledTabs::applySelectedTabFonts() {
-    Fl_Widget* selected = value();
+    Fl_Widget* selected = shownTab();
     for (int i = 0; i < children(); ++i) {
         Fl_Widget* child = this->child(i);
         if (!child) continue;
@@ -132,7 +144,7 @@ void StyledTabs::applyCloseFlags() {
         return;
     }
 
-    Fl_Widget* selected = value();
+    Fl_Widget* selected = shownTab();
     for (int i = 0; i < children(); ++i) {
         Fl_Widget* child = this->child(i);
         if (!child) continue;
@@ -145,7 +157,7 @@ void StyledTabs::applyCloseFlags() {
 }
 
 bool StyledTabs::hasActiveCloseButton(const Fl_Widget* tab) {
-    return showClose_ && children() > 1 && tab && tab == value() &&
+    return showClose_ && children() > 1 && tab && tab == shownTab() &&
            (tab->when() & FL_WHEN_CLOSED);
 }
 
@@ -157,7 +169,7 @@ int StyledTabs::tab_positions() {
     int selected = Fl_Tabs::tab_positions();
     if (selected < 0 || kSelectedTabWidthExtra <= 0) return selected;
 
-    Fl_Widget* selectedTab = value();
+    Fl_Widget* selectedTab = shownTab();
     if (!hasActiveCloseButton(selectedTab)) return selected;
 
     for (int i = 0; i < children(); ++i) {

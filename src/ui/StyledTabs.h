@@ -48,6 +48,8 @@ protected:
     int hit_close(Fl_Widget* o, int eventX, int eventY) override;
 
 private:
+    /// The tab that is shown, or null while tabs are being switched.
+    Fl_Widget* shownTab() const;
     void applySelectedTabFonts();
     void applyCloseFlags();
     bool hasActiveCloseButton(const Fl_Widget* tab);
