@@ -348,6 +348,38 @@ sword::VerseKey* verseKeyForModule(sword::SWModule* mod) {
     return vk;
 }
 
+/// Collect a module's books for one testament in its versification order.
+/// SWORD normalizes setTestament() to the Old Testament when the requested
+/// testament has no books (for example Leningrad has no New Testament), so
+/// verify the testament actually stuck before listing any books.
+std::vector<std::string> collectBookNamesForTestament(sword::SWModule* mod,
+                                                      int testament,
+                                                      bool onlyPresent) {
+    std::vector<std::string> books;
+    if (!mod || (testament != 1 && testament != 2)) return books;
+
+    sword::VerseKey* moduleKey = verseKeyForModule(mod);
+    if (!moduleKey) return books;
+
+    sword::VerseKey key;
+    key.setVersificationSystem(moduleKey->getVersificationSystem());
+    key.setTestament(static_cast<char>(testament));
+    if (key.getTestament() != testament) return books;
+
+    const int bookMax = key.getBookMax();
+    for (int b = 1; b <= bookMax; ++b) {
+        key.setBook(static_cast<char>(b));
+        if (key.getTestament() != testament || key.getBook() != b) continue;
+        if (onlyPresent) {
+            key.setChapter(1);
+            key.setVerse(1);
+            if (!mod->hasEntry(&key)) continue;
+        }
+        books.push_back(key.getBookName());
+    }
+    return books;
+}
+
 std::string chapterRenderCacheKey(const std::string& moduleName,
                                   const std::string& book,
                                   int chapter) {
@@ -6222,22 +6254,20 @@ std::string SwordManager::getMorphDefinition(const std::string& morphCode) {
     return fallbackWithoutCjk;
 }
 
-std::vector<std::string> SwordManager::getBookNames(const std::string& moduleName) {
+std::vector<std::string> SwordManager::getBookNames(const std::string& moduleName,
+                                                    bool onlyPresent) {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<std::string> books;
 
     sword::SWModule* mod = getModule(moduleName);
     if (!mod) return books;
 
-    sword::VerseKey* vk = verseKeyForModule(mod);
-    if (!vk) return books;
-
-    for (int t = 0; t < 2; t++) {  // Old and New Testament
-        vk->setTestament(t + 1);
-        for (int b = 1; b <= vk->getBookMax(); b++) {
-            vk->setBook(b);
-            books.push_back(vk->getBookName());
-        }
+    for (int t = 1; t <= 2; ++t) {  // Old and New Testament
+        std::vector<std::string> testamentBooks =
+            collectBookNamesForTestament(mod, t, onlyPresent);
+        books.insert(books.end(),
+                      testamentBooks.begin(),
+                      testamentBooks.end());
     }
 
     return books;
@@ -6247,23 +6277,13 @@ std::vector<std::string> SwordManager::getBookNamesForTestament(
     const std::string& moduleName,
     int testament) {
     std::lock_guard<std::mutex> lock(mutex_);
-    std::vector<std::string> books;
 
-    if (testament != 1 && testament != 2) return books;
+    if (testament != 1 && testament != 2) return {};
 
     sword::SWModule* mod = getModule(moduleName);
-    if (!mod) return books;
+    if (!mod) return {};
 
-    sword::VerseKey* vk = verseKeyForModule(mod);
-    if (!vk) return books;
-
-    vk->setTestament(testament);
-    for (int b = 1; b <= vk->getBookMax(); ++b) {
-        vk->setBook(b);
-        books.push_back(vk->getBookName());
-    }
-
-    return books;
+    return collectBookNamesForTestament(mod, testament, true);
 }
 
 int SwordManager::getChapterCount(const std::string& moduleName,

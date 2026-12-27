@@ -349,11 +349,14 @@ public:
     /// Get morphology definition
     std::string getMorphDefinition(const std::string& morphCode);
 
-    /// Get list of book names for a module
-    std::vector<std::string> getBookNames(const std::string& moduleName);
+    /// Get list of book names for a module.
+    /// By default only books that have entries in the module are returned.
+    std::vector<std::string> getBookNames(const std::string& moduleName,
+                                           bool onlyPresent = true);
 
     /// Get list of book names for a single testament in a Bible module.
     /// Testament values are 1 = Old Testament, 2 = New Testament.
+    /// Only books that have entries in the module are returned.
     std::vector<std::string> getBookNamesForTestament(const std::string& moduleName,
                                                       int testament);
 

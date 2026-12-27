@@ -152,7 +152,7 @@ void sortEntriesCanonical(SwordManager& swordMgr,
     if (entries.size() < 2) return;
 
     std::unordered_map<std::string, int> bookOrder;
-    const auto books = swordMgr.getBookNames(moduleName);
+    const auto books = swordMgr.getBookNames(moduleName, false);
     for (size_t i = 0; i < books.size(); ++i) {
         std::string key = normalizeBookKey(books[i]);
         if (!key.empty() && bookOrder.find(key) == bookOrder.end()) {
