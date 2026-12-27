@@ -13,6 +13,8 @@
 #include <set>
 #include <stdexcept>
 #include <thread>
+#include <utility>
+#include <vector>
 
 namespace {
 
@@ -54,6 +56,192 @@ public:
         return false;
     }
 };
+
+void runFoldingChecks() {
+    using verdad::smart_search::allowsPartialMatch;
+    using verdad::smart_search::foldSearchText;
+    const std::vector<std::pair<std::string, std::string>> cases{
+        {"λόγος", "λογοσ"},
+        {"λο\u0301γος", "λογοσ"},
+        {"ΛΌΓΟΣ", "λογοσ"},
+        {"Ἐν ἀρχῇ ἦν ὁ λόγος", "εν αρχη ην ο λογοσ"},
+        {"Γαΐῳ τῷ ᾧ ᾼ ῥῆμα", "γαιω τω ω α ρημα"},
+        {"ἀλλʼ ἐγώ", "αλλ εγω"},
+        {"ἀλλ᾽ἐγώ", "αλλ εγω"},
+        {"⸀λόγος· ⸂καὶ⸃", "λογοσ και "},
+        {"בְּרֵאשִׁ֖ית", "בראשית"},
+        {"\uFB2A\uFB4B\uFB31", "שוב"},
+        {"עַל־פְּנֵ֣י", "על פני"},
+        {"אֱלֹהִ֤ים ׀ לָאוֹר֙", "אלהימ לאור"},
+        {"יְרוּשָׁלִַ\u034Fם׃", "ירושלמ "},
+        // Latin is left to the tokenizer, even beside Greek and Hebrew.
+        {"Café “rail” God’s e\u0301 straße", "Café “rail” God’s e\u0301 straße"},
+        {"God’s λόγος — Café", "God’s λογοσ — Café"},
+        {"\xCE", "\xCE"},
+        {"", ""},
+    };
+    for (const auto& [source, folded] : cases) {
+        const std::string actual = foldSearchText(source);
+        require(actual == folded, "fold [" + source + "] gave [" + actual + "]");
+        require(foldSearchText(actual) == actual, "folding is stable: " + source);
+        const auto mapped = verdad::smart_search::foldSearchTextWithOffsets(source, false);
+        require(mapped.text == folded && mapped.sourceOffset(folded.size()) == source.size() &&
+                    (mapped.sourceOffsets.empty() ||
+                     mapped.sourceOffsets.size() == folded.size() + 1),
+                "fold offsets cover the source: " + source);
+    }
+    require(allowsPartialMatch("rail") && !allowsPartialMatch("fig") &&
+                !allowsPartialMatch("holy spirit"),
+            "partial words need four Latin characters");
+    require(!allowsPartialMatch("ἐν") && !allowsPartialMatch("και") &&
+                allowsPartialMatch("λόγος") && allowsPartialMatch("מֶלֶךְ") &&
+                !allowsPartialMatch("עַל"),
+            "partial words count Greek and Hebrew letters, not bytes");
+}
+
+void runOriginalLanguageChecks(const std::filesystem::path& dir) {
+    std::filesystem::create_directories(dir);
+    const auto source = dir / "originals.md";
+    {
+        std::ofstream out(source);
+        out << "# G1\nἘν ἀρχῇ ἦν ὁ λόγος, καὶ ὁ λόγος ἦν πρὸς τὸν θεόν\n"
+               "# G2\nεν αρχη ην ο λογος\n"
+               "# G3\nΛΌΓΟΣ\n"
+               "# G4\n⸀λο\u0301γος· πιστός\n"
+               "# G5\nἀλλʼ ἐν λόγῳ\n"
+               "# H1\nבְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים\n"
+               "# H2\nבראשית ברא\n"
+               "# H3\nעַל־פְּנֵ֣י תְה֑וֹם\n"
+               "# H4\nאֱלֹהִ֤ים ׀ לָאוֹר֙ י֔וֹם\n"
+               "# H5\nמְלָכִֽים׃\n"
+               "# H6\nמֶ֥לֶךְ יְרוּשָׁלִַ\u034Fם׃\n"
+               "# L1\nThe word λόγος in the café\n";
+    }
+    verdad::ImportedModuleManager imports;
+    require(imports.load((dir / "imports.db").string(), (dir / "imports").string()),
+            "open original-language module store");
+    auto imported = imports.importPaths({source.string()}, {});
+    require(imported.importedCount() == 1, "import original-language fixture");
+    const auto module = imported.files.front().moduleName;
+
+    // A Bible as catalogued when semantic indexes were stamped with schema 9.
+    verdad::ModuleInfo bible;
+    bible.name = "OLD";
+    bible.type = "Biblical Texts";
+    bible.version = "1.0";
+    bible.language = "en";
+    const std::string oldSignature =
+        "OLD\nbible\nold\nBiblical Texts\n1.0\nen\n\n\n\n\n\n\n00\nsearch_schema=9";
+    verdad::SemanticSearchService semantic((dir / "semantic").string());
+    semantic.setEncoder(std::make_shared<verdad::DeterministicSemanticEncoder>(32));
+    std::string error;
+    require(semantic.buildIndex("en", "OLD", oldSignature, {{"Genesis 1:1", "faith"}},
+                                {}, nullptr, error),
+            "build schema 9 semantic index: " + error);
+
+    verdad::SearchIndexer indexer((dir / "search.db").string(), &imports);
+    require(indexer.indexBackendAvailable(), "open original-language FTS backend");
+    indexer.setSemanticSearchService(&semantic);
+    auto modules = imports.modules();
+    modules.push_back(bible);
+    indexer.synchronizeModules(modules);
+    require(semantic.indexReady("en", "OLD"),
+            "a new FTS schema must not discard semantic indexes");
+    indexer.setSemanticSearchService(nullptr);
+
+    verdad::SearchIndexer::SearchRequest request;
+    request.moduleName = module;
+    const std::set<std::string> logos{"G1", "G2", "G3", "G4", "L1"};
+    for (const std::string query : {"λογος", "λόγος", "ΛΟΓΟΣ", "λο\u0301γος", "λόγος·"}) {
+        expect(indexer.searchWordDirect(request, query), logos, "direct " + query);
+        expect(indexer.searchWordDirect(request, query, true), logos,
+               "direct phrase " + query);
+    }
+    for (const std::string query : {"בראשית", "בְּרֵאשִׁ֖ית"}) {
+        expect(indexer.searchWordDirect(request, query), {"H1", "H2"}, "direct " + query);
+    }
+
+    indexer.queueModuleIndex(module);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    while (!indexer.isModuleIndexed(module) && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    require(indexer.isModuleIndexed(module),
+            "index original-language fixture: " + indexer.moduleIndexError(module));
+
+    using Options = verdad::SearchIndexer::SmartSearchOptions;
+    const std::vector<std::pair<std::string, Options>> levels{
+        {"Spelling", Options(true, false, false, false)},
+        {"Synonyms", Options(true, true, true, false)},
+        {"Smart", Options(true, true, true, true)},
+    };
+    // Every search mode, with the snippet markup each one produces.
+    auto expectAll = [&](const std::string& query, const std::set<std::string>& wanted) {
+        expect(indexer.searchWord(request, query), wanted, "indexed " + query);
+        expect(indexer.searchWord(request, query, true), wanted, "phrase " + query);
+        for (const auto& [name, options] : levels) {
+            // Greek and Hebrew modules have no synonym language.
+            expect(indexer.searchSmart(request, query, "", 0, true, options), wanted,
+                   name + " " + query);
+        }
+    };
+    auto snippetFor = [&](const std::vector<verdad::SearchResult>& results,
+                          const std::string& title) {
+        for (const auto& result : results) {
+            if (result.title == title) return result.text;
+        }
+        return std::string();
+    };
+    auto expectHit = [&](const std::string& query, const std::string& title,
+                         const std::string& hit) {
+        const std::string wanted = "<span class=\"searchhit\">" + hit + "</span>";
+        std::vector<std::vector<verdad::SearchResult>> searches{
+            indexer.searchWord(request, query), indexer.searchWord(request, query, true)};
+        for (const auto& level : levels) {
+            searches.push_back(
+                indexer.searchSmart(request, query, "", 0, true, level.second));
+        }
+        for (const auto& results : searches) {
+            const std::string snippet = snippetFor(results, title);
+            require(snippet.find(wanted) != std::string::npos,
+                    "highlight [" + query + "] in " + title + ": " + snippet);
+        }
+    };
+
+    for (const std::string query : {"λογος", "λόγος", "ΛΟΓΟΣ", "λο\u0301γος", "λόγος·"}) {
+        expectAll(query, logos);
+        expectHit(query, "G1", "λόγος");
+        expectHit(query, "G4", "λο\u0301γος");
+        expectHit(query, "L1", "λόγος");
+    }
+    expectAll("λογω", {"G5"});
+    expectAll("αλλ", {"G5"});
+    expectHit("αλλ", "G5", "ἀλλ");
+    expectAll("εν αρχη", {"G1", "G2"});
+    expectHit("ἐν", "G5", "ἐν");
+
+    for (const std::string query : {"בראשית", "בְּרֵאשִׁ֖ית", "בְּרֵאשִׁית"}) {
+        expectAll(query, {"H1", "H2"});
+        expectHit(query, "H1", "בְּרֵאשִׁ֖ית");
+    }
+    expectAll("פני", {"H3"});
+    expectAll("על־פני", {"H3"});
+    expectAll("על פני", {"H3"});
+    expect(indexer.searchWord(request, "אלהים לאור", true), {"H4"},
+           "a phrase continues across a paseq");
+    expect(indexer.searchWord(request, "אֱלֹהִים ׀ לָאוֹר"), {"H4"},
+           "a pasted paseq is not a required word");
+    expectAll("ירושלם", {"H6"});
+    expectHit("ירושלם", "H6", "יְרוּשָׁלִַ\u034Fם");
+    expect(indexer.searchWord(request, "מלך"), {"H6"}, "Hebrew whole word");
+    expect(indexer.searchWord(request, "מלך*"), {"H5", "H6"},
+           "a final letter still starts longer words");
+    expect(indexer.searchWord(request, "λογ*"), {"G1", "G2", "G3", "G4", "G5", "L1"},
+           "Greek prefix ignores accents");
+    expect(indexer.searchSmart(request, "αρχη -λόγος", "", 0, true, levels.back().second), {},
+           "an excluded Greek word ignores accents");
+    expect(indexer.searchWord(request, "cafe"), {"L1"}, "Latin accents still ignored");
+}
 
 void run(const std::filesystem::path& dir) {
 #ifdef VERDAD_FAKE_SEMANTIC_WORKER_PATH
@@ -534,6 +722,8 @@ int main() {
             std::chrono::steady_clock::now().time_since_epoch().count()));
     try {
         std::filesystem::create_directories(dir);
+        runFoldingChecks();
+        runOriginalLanguageChecks(dir / "original-languages");
         run(dir);
         std::filesystem::remove_all(dir);
         std::cout << "Search regression checks passed.\n";

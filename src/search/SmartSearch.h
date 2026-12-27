@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -37,6 +38,42 @@ std::vector<std::string> supportedSynonymLanguages();
 /// to their base ASCII equivalents.  Handles Latin-based scripts (covers the
 /// languages used in Bible translations: Spanish, Portuguese, French, German).
 std::string stripDiacritics(const std::string& text);
+
+/// Reduce Greek and Hebrew to bare lower-case letters, so words match with or
+/// without accents, breathings, vowel points or cantillation. Final letter
+/// forms become the normal letter, and maqaf and other punctuation next to
+/// these letters become a space. Everything else, Latin accents included, is
+/// left for the FTS tokenizer. The index and every query must both use this.
+std::string foldSearchText(std::string_view text);
+
+struct FoldedText {
+    std::string text;
+    /// Where each byte of `text` starts in the source, plus the source length.
+    /// Empty when folding changed nothing.
+    std::vector<size_t> sourceOffsets;
+
+    /// Source position for a position in `text`. A dropped mark belongs to
+    /// the letter before it, so a match ending here covers its marks too.
+    size_t sourceOffset(size_t pos) const {
+        return sourceOffsets.empty() ? pos : sourceOffsets[pos];
+    }
+};
+
+/// foldSearchText() for highlighting matches in the original text. With
+/// `foldLatin`, accented Latin letters are reduced as by stripDiacritics().
+FoldedText foldSearchTextWithOffsets(std::string_view text, bool foldLatin);
+
+/// Mark every occurrence of `terms` in `text`, ignoring case and Greek or
+/// Hebrew accents and points. A trailing '*' extends a term to the end of the
+/// word it starts. With `foldLatin`, Latin accents are ignored too.
+void markTerms(std::vector<bool>& mask,
+               const std::string& text,
+               const std::vector<std::string>& terms,
+               bool requireWordBoundaries,
+               bool foldLatin = false);
+
+/// Whether a word is long enough for "Partial words" to match it as a prefix.
+bool allowsPartialMatch(const std::string& term);
 
 /// Generate phonetic key for approximate sound matching (simplified Metaphone).
 std::string metaphoneKey(const std::string& word);

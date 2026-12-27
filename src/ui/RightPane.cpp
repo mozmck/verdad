@@ -2,6 +2,7 @@
 #include "app/VerdadApp.h"
 #include "reading/ReadingPlanUtils.h"
 #include "search/SearchIndexer.h"
+#include "search/SmartSearch.h"
 #include "ui/MonthCalendarWidget.h"
 #include "ui/ReadingPlanEditorDialog.h"
 #include "ui/BiblePane.h"
@@ -215,44 +216,6 @@ std::vector<std::string> tokenizeHighlightQuery(const std::string& query) {
     return terms;
 }
 
-void markRange(std::vector<bool>& mask, size_t start, size_t end) {
-    if (start >= end || start >= mask.size()) return;
-    end = std::min(end, mask.size());
-    for (size_t i = start; i < end; ++i) {
-        mask[i] = true;
-    }
-}
-
-void markLiteralMatches(std::vector<bool>& mask,
-                        const std::string& text,
-                        const std::string& term,
-                        bool requireWordBoundaries) {
-    if (text.empty() || term.empty()) return;
-
-    std::string lowerText = lowerAsciiCopy(text);
-    std::string lowerTerm = lowerAsciiCopy(term);
-    size_t pos = 0;
-    while ((pos = lowerText.find(lowerTerm, pos)) != std::string::npos) {
-        size_t end = pos + lowerTerm.size();
-        bool ok = true;
-        if (requireWordBoundaries) {
-            if (pos > 0 && isHighlightWordByte(static_cast<unsigned char>(text[pos - 1]))) {
-                ok = false;
-            }
-            if (end < text.size() &&
-                isHighlightWordByte(static_cast<unsigned char>(text[end]))) {
-                ok = false;
-            }
-        }
-        if (ok) {
-            markRange(mask, pos, end);
-            pos = end;
-        } else {
-            ++pos;
-        }
-    }
-}
-
 std::string wrapHighlightMask(const std::string& text,
                               const std::vector<bool>& mask) {
     if (text.empty() || mask.empty()) return text;
@@ -280,9 +243,7 @@ std::string highlightTextSegment(const std::string& text,
     if (text.empty() || terms.empty()) return text;
 
     std::vector<bool> mask(text.size(), false);
-    for (const auto& term : terms) {
-        markLiteralMatches(mask, text, term, true);
-    }
+    smart_search::markTerms(mask, text, terms, true);
     return wrapHighlightMask(text, mask);
 }
 

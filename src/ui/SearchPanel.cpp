@@ -3,6 +3,7 @@
 #include "ui/MainWindow.h"
 #include "ui/LeftPane.h"
 #include "ui/BiblePane.h"
+#include "ui/BidiLayout.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/VerseReferenceSort.h"
 #include "ui/VerseListCopyMenu.h"
@@ -391,10 +392,6 @@ std::string htmlEscape(const std::string& text) {
     return out;
 }
 
-bool isWordByte(unsigned char c) {
-    return std::isalnum(c) || c == '\'' || c == '-' || c >= 0x80;
-}
-
 void appendMarkupChunk(std::vector<MarkupChunk>& chunks,
                        const std::string& text,
                        bool highlight) {
@@ -470,6 +467,40 @@ std::vector<MarkupChunk> normalizeMarkupWhitespace(
     return normalized;
 }
 
+/// Split a highlighted line into pieces that each run in one direction, in
+/// left-to-right screen order. fl_draw() only orders text within one piece, so
+/// without this a hit inside a Hebrew line would scramble the words around it.
+std::vector<MarkupChunk> chunksInVisualOrder(const std::vector<MarkupChunk>& chunks) {
+    if (chunks.size() < 2) return chunks;
+
+    std::string line;
+    for (const auto& chunk : chunks) line += chunk.text;
+    const BidiParagraph bidi = resolveBidiParagraph(line);
+    if (bidi.levels.empty()) return chunks;
+
+    std::vector<MarkupChunk> pieces;
+    std::vector<unsigned char> levels;
+    size_t pos = 0;
+    for (const auto& chunk : chunks) {
+        for (char c : chunk.text) {
+            const unsigned char level = bidi.levels[pos++];
+            if (pieces.empty() || levels.back() != level ||
+                pieces.back().highlight != chunk.highlight) {
+                pieces.push_back({"", chunk.highlight});
+                levels.push_back(level);
+            }
+            pieces.back().text.push_back(c);
+        }
+    }
+
+    std::vector<MarkupChunk> ordered;
+    ordered.reserve(pieces.size());
+    for (int index : bidiVisualOrder(levels)) {
+        ordered.push_back(std::move(pieces[static_cast<size_t>(index)]));
+    }
+    return ordered;
+}
+
 void drawMarkupChunks(const std::vector<MarkupChunk>& chunks,
                       int X, int Y, int W, int H,
                       Fl_Color fg,
@@ -480,7 +511,7 @@ void drawMarkupChunks(const std::vector<MarkupChunk>& chunks,
 
     int cursorX = X;
     const int baseline = Y + ((H + fl_height()) / 2) - fl_descent();
-    for (const auto& chunk : chunks) {
+    for (const auto& chunk : chunksInVisualOrder(chunks)) {
         if (chunk.text.empty()) continue;
 
         int chunkWidth = static_cast<int>(fl_width(chunk.text.c_str()));
@@ -505,43 +536,6 @@ void markRange(std::vector<bool>& mask, size_t start, size_t end) {
     end = std::min(end, mask.size());
     for (size_t i = start; i < end; ++i) {
         mask[i] = true;
-    }
-}
-
-void markLiteralMatches(std::vector<bool>& mask,
-                        const std::string& text,
-                        const std::string& term,
-                        bool requireWordBoundaries) {
-    if (text.empty() || term.empty()) return;
-
-    std::string lowerText = lowerAsciiCopy(text);
-    std::string lowerTerm = lowerAsciiCopy(term);
-    const bool prefix = lowerTerm.back() == '*';
-    if (prefix) lowerTerm.pop_back();
-    if (lowerTerm.empty()) return;
-    size_t pos = 0;
-    while ((pos = lowerText.find(lowerTerm, pos)) != std::string::npos) {
-        size_t end = pos + lowerTerm.size();
-        if (prefix) {
-            while (end < text.size() &&
-                   isWordByte(static_cast<unsigned char>(text[end]))) ++end;
-        }
-        bool ok = true;
-        if (requireWordBoundaries) {
-            if (pos > 0 && isWordByte(static_cast<unsigned char>(text[pos - 1]))) {
-                ok = false;
-            }
-            if (end < text.size() &&
-                isWordByte(static_cast<unsigned char>(text[end]))) {
-                ok = false;
-            }
-        }
-        if (ok) {
-            markRange(mask, pos, end);
-            pos = end;
-        } else {
-            ++pos;
-        }
     }
 }
 
@@ -594,16 +588,12 @@ std::string highlightPlainSnippetMarkup(
     if (regexPattern) {
         markRegexMatches(mask, text, *regexPattern);
     } else if (phraseMode && !phrase.empty()) {
-        markLiteralMatches(mask, text, phrase, false);
+        smart_search::markTerms(mask, text, {phrase}, false);
         if (std::find(mask.begin(), mask.end(), true) == mask.end()) {
-            for (const auto& term : terms) {
-                markLiteralMatches(mask, text, term, true);
-            }
+            smart_search::markTerms(mask, text, terms, true);
         }
     } else {
-        for (const auto& term : terms) {
-            markLiteralMatches(mask, text, term, true);
-        }
+        smart_search::markTerms(mask, text, terms, true);
     }
 
     if (cropToSnippet) {
@@ -1432,7 +1422,7 @@ void SearchPanel::search(const std::string& query,
                 if (seen.insert(lowerAsciiCopy(syn)).second) expandedTerms.push_back(syn);
             }
             if (!explicitPrefix && smartOptions.partialWordMatching &&
-                term.size() >= 4 && term.find(' ') == std::string::npos) {
+                smart_search::allowsPartialMatch(term)) {
                 expandedTerms.push_back(term + "*");
             }
         }

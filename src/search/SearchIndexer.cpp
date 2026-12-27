@@ -32,7 +32,10 @@
 namespace verdad {
 namespace {
 
-constexpr int kSearchSchemaVersion = 9;
+constexpr int kSearchSchemaVersion = 10;
+// Semantic vectors do not depend on the FTS schema and can take an hour or
+// more to rebuild. Raise this only when a change really makes them stale.
+constexpr int kSemanticSignatureVersion = 9;
 constexpr size_t kMaxSpellingCandidatesPerToken = 360;
 constexpr size_t kMaxGeneralBookTocEntries = 50000;
 constexpr int kMaxGeneralBookTocDepth = 128;
@@ -91,7 +94,7 @@ std::string lowerCopy(std::string text) {
 }
 
 std::string normalizeDirectSearchText(const std::string& text) {
-    return lowerCopy(smart_search::stripDiacritics(text));
+    return lowerCopy(smart_search::stripDiacritics(smart_search::foldSearchText(text)));
 }
 
 bool isDirectSearchWordByte(unsigned char c) {
@@ -239,7 +242,7 @@ std::string extractRegexLiteralPrefilter(const std::string& pattern) {
 std::string quoteFtsToken(const std::string& token) {
     std::string escaped;
     escaped.reserve(token.size() + 4);
-    for (char c : token) {
+    for (char c : smart_search::foldSearchText(token)) {
         if (c == '"') {
             escaped += "\"\"";
         } else {
@@ -825,7 +828,8 @@ MetadataFilter buildMetadataFilter(const SearchIndexer::SearchRequest& request,
 
 std::string buildModuleSignature(const ModuleInfo& module,
                                  const std::string& resourceType,
-                                 const std::string& moduleToken) {
+                                 const std::string& moduleToken,
+                                 int schemaVersion = kSearchSchemaVersion) {
     std::ostringstream out;
     out << module.name << '\n'
         << resourceType << '\n'
@@ -841,7 +845,7 @@ std::string buildModuleSignature(const ModuleInfo& module,
         << module.textSource << '\n'
         << (module.hasStrongs ? '1' : '0')
         << (module.hasMorph ? '1' : '0')
-        << "\nsearch_schema=" << kSearchSchemaVersion;
+        << "\nsearch_schema=" << schemaVersion;
     for (const auto& feature : module.featureLabels) {
         out << '\n' << feature;
     }
@@ -1419,50 +1423,19 @@ std::string truncateSnippet(const std::string& text) {
     return search_snippet::truncateWords(text);
 }
 
-bool isLiteralWordByte(unsigned char c) {
-    return std::isalnum(c) || c == '\'' || c == '-' || c >= 0x80;
-}
-
 std::vector<bool> buildLiteralMask(const std::string& text,
                                    const std::vector<std::string>& needles,
                                    bool requireWordBoundaries) {
     std::vector<bool> mask(text.size(), false);
     if (text.empty() || needles.empty()) return mask;
 
-    std::string lowerText = lowerCopy(text);
-    for (const auto& needleRaw : needles) {
-        const bool prefix = !needleRaw.empty() && needleRaw.back() == '*';
-        std::string needle = lowerCopy(normalizeWordToken(needleRaw));
-        if (needle.empty()) continue;
-
-        size_t pos = 0;
-        while ((pos = lowerText.find(needle, pos)) != std::string::npos) {
-            size_t end = pos + needle.size();
-            if (prefix) {
-                while (end < text.size() &&
-                       isLiteralWordByte(static_cast<unsigned char>(text[end]))) ++end;
-            }
-            bool ok = true;
-            if (requireWordBoundaries) {
-                if (pos > 0 &&
-                    isLiteralWordByte(static_cast<unsigned char>(text[pos - 1]))) {
-                    ok = false;
-                }
-                if (end < text.size() &&
-                    isLiteralWordByte(static_cast<unsigned char>(text[end]))) {
-                    ok = false;
-                }
-            }
-            if (ok) {
-                for (size_t i = pos; i < end && i < mask.size(); ++i) {
-                    mask[i] = true;
-                }
-                pos = end;
-            } else {
-                ++pos;
-            }
-        }
+    std::vector<std::string> terms;
+    terms.reserve(needles.size());
+    for (const auto& needle : needles) {
+        const bool prefix = !needle.empty() && needle.back() == '*';
+        terms.push_back(normalizeWordToken(needle) + (prefix ? "*" : ""));
     }
+    smart_search::markTerms(mask, text, terms, requireWordBoundaries);
 
     return mask;
 }
@@ -1635,148 +1608,33 @@ std::string buildSmartSnippetFromSourceText(
 
     std::vector<bool> mask(plain.size(), false);
 
-    std::string lowerPlain;
-    lowerPlain.resize(plain.size());
-    std::transform(plain.begin(), plain.end(), lowerPlain.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-    std::string strippedPlain = smart_search::stripDiacritics(plain);
-    std::string lowerStrippedPlain;
-    lowerStrippedPlain.resize(strippedPlain.size());
-    std::transform(strippedPlain.begin(), strippedPlain.end(),
-                   lowerStrippedPlain.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-    std::vector<size_t> strippedToOrig;
-    strippedToOrig.reserve(strippedPlain.size());
-    {
-        size_t origIdx = 0;
-        size_t stripIdx = 0;
-        while (origIdx < plain.size() && stripIdx < strippedPlain.size()) {
-            unsigned char ob = static_cast<unsigned char>(plain[origIdx]);
-            if (ob < 0x80) {
-                strippedToOrig.push_back(origIdx);
-                ++origIdx;
-                ++stripIdx;
-                continue;
-            }
-
-            size_t seqLen = 1;
-            if ((ob & 0xE0) == 0xC0) seqLen = 2;
-            else if ((ob & 0xF0) == 0xE0) seqLen = 3;
-            else if ((ob & 0xF8) == 0xF0) seqLen = 4;
-
-            unsigned char sb = static_cast<unsigned char>(strippedPlain[stripIdx]);
-            if (sb < 0x80) {
-                strippedToOrig.push_back(origIdx);
-                origIdx += seqLen;
-                ++stripIdx;
-            } else {
-                for (size_t k = 0; k < seqLen && stripIdx < strippedPlain.size(); ++k) {
-                    strippedToOrig.push_back(origIdx + k);
-                    ++stripIdx;
-                }
-                origIdx += seqLen;
-            }
-        }
-    }
-
-    auto markInLower = [&](const std::string& haystack,
-                           const std::string& needle,
-                           bool useStrippedMap,
-                           bool prefix = false) {
-        if (needle.empty()) return;
-        size_t pos = 0;
-        while ((pos = haystack.find(needle, pos)) != std::string::npos) {
-            size_t end = pos + needle.size();
-            const bool leftBoundary =
-                (pos == 0) ||
-                !isLiteralWordByte(static_cast<unsigned char>(haystack[pos - 1]));
-            const bool rightBoundary =
-                (end >= haystack.size()) ||
-                !isLiteralWordByte(static_cast<unsigned char>(haystack[end]));
-            if (!leftBoundary || (!prefix && !rightBoundary)) {
-                ++pos;
-                continue;
-            }
-            if (prefix) {
-                while (end < haystack.size() &&
-                       isLiteralWordByte(static_cast<unsigned char>(haystack[end]))) ++end;
-            }
-            if (useStrippedMap) {
-                size_t origStart = (pos < strippedToOrig.size()) ? strippedToOrig[pos] : pos;
-                size_t origEnd = (end > 0 && end - 1 < strippedToOrig.size())
-                    ? strippedToOrig[end - 1] + 1
-                    : end;
-                if (origEnd < plain.size()) {
-                    unsigned char b = static_cast<unsigned char>(plain[origEnd - 1]);
-                    if (b >= 0x80) {
-                        while (origEnd < plain.size() &&
-                               (static_cast<unsigned char>(plain[origEnd]) & 0xC0) == 0x80) {
-                            ++origEnd;
-                        }
-                    }
-                }
-                for (size_t i = origStart; i < origEnd && i < mask.size(); ++i) {
-                    mask[i] = true;
-                }
-            } else {
-                for (size_t i = pos; i < end && i < mask.size(); ++i) {
-                    mask[i] = true;
-                }
-            }
-            pos += needle.size();
-        }
-    };
-
+    std::vector<std::string> marked;
     for (const auto& term : queryTerms) {
         std::string lowerTerm = lowerCopy(term);
         const bool explicitPrefix = lowerTerm.back() == '*';
-        if (explicitPrefix) lowerTerm.pop_back();
-        const bool prefix = explicitPrefix ||
-            (options.partialWordMatching && lowerTerm.size() >= 4 &&
-             lowerTerm.find(' ') == std::string::npos);
-        std::string strippedTerm = smart_search::stripDiacritics(lowerTerm);
-        std::string lowerStrippedTerm = lowerCopy(strippedTerm);
-
-        markInLower(lowerPlain, lowerTerm, false, prefix);
-        markInLower(lowerStrippedPlain, lowerTerm, true, prefix);
-        if (lowerStrippedTerm != lowerTerm) {
-            markInLower(lowerStrippedPlain, lowerStrippedTerm, true, prefix);
+        if (explicitPrefix) {
+            marked.push_back(lowerTerm);
+            continue;
         }
+        const bool prefix = options.partialWordMatching &&
+                            smart_search::allowsPartialMatch(lowerTerm);
+        marked.push_back(prefix ? lowerTerm + "*" : lowerTerm);
 
-        if (explicitPrefix) continue;
         if (options.includeSynonyms) {
-            auto syns = smart_search::expandSynonyms(lowerTerm, language);
-            for (const auto& syn : syns) {
-                std::string lowerSyn = lowerCopy(syn);
-                if (lowerSyn.empty() || lowerSyn == lowerTerm) continue;
-                markInLower(lowerPlain, lowerSyn, false);
-                std::string lowerStrippedSyn = lowerCopy(
-                    smart_search::stripDiacritics(lowerSyn));
-                markInLower(lowerStrippedPlain, lowerStrippedSyn, true);
+            for (auto& synonym : smart_search::expandSynonyms(lowerTerm, language)) {
+                marked.push_back(std::move(synonym));
             }
         }
-
-        auto markSpellingAlternatives = [&](const std::string& key) {
-            if (!options.spellingCorrection) return;
-            auto it = spellingAlternatives.find(key);
-            if (it == spellingAlternatives.end()) return;
-            for (const auto& alt : it->second) {
-                std::string lowerAlt = lowerCopy(alt);
-                if (lowerAlt.empty() || lowerAlt == lowerTerm) continue;
-                markInLower(lowerPlain, lowerAlt, false);
-
-                std::string lowerStrippedAlt = lowerCopy(
-                    smart_search::stripDiacritics(lowerAlt));
-                markInLower(lowerStrippedPlain, lowerStrippedAlt, true);
+        if (options.spellingCorrection) {
+            for (const auto& key :
+                 {lowerTerm, lowerCopy(smart_search::stripDiacritics(lowerTerm))}) {
+                auto it = spellingAlternatives.find(key);
+                if (it == spellingAlternatives.end()) continue;
+                marked.insert(marked.end(), it->second.begin(), it->second.end());
             }
-        };
-        markSpellingAlternatives(lowerTerm);
-        if (lowerStrippedTerm != lowerTerm) {
-            markSpellingAlternatives(lowerStrippedTerm);
         }
     }
+    smart_search::markTerms(mask, plain, marked, true, true);
 
     std::string snippet = buildSnippetMarkup(plain, mask);
     if (snippet.empty()) snippet = truncateSnippet(plain);
@@ -2272,7 +2130,8 @@ void SearchIndexer::synchronizeModules(const std::vector<ModuleInfo>& modules) {
         entry.moduleToken = normalizeFilterToken(module.name);
         entry.signature = buildModuleSignature(module, resourceType, entry.moduleToken);
         activeModules.insert(module.name);
-        semanticModuleSignatures[module.name] = entry.signature;
+        semanticModuleSignatures[module.name] = buildModuleSignature(
+            module, resourceType, entry.moduleToken, kSemanticSignatureVersion);
         if (lowerCopy(module.name) == "nave") {
             naveModule = module.name;
             naveSignature = entry.signature;
@@ -3093,7 +2952,7 @@ std::vector<SearchResult> SearchIndexer::searchWordDirect(
 
     if (exactPhrase) {
         const std::string normalizedPhrase =
-            normalizeDirectSearchText(trimCopy(query));
+            trimCopy(normalizeDirectSearchText(query));
         if (normalizedPhrase.empty()) return {};
 
         return searchDirectInternal(
@@ -3119,7 +2978,7 @@ std::vector<SearchResult> SearchIndexer::searchWordDirect(
     std::vector<std::string> normalizedTokens;
     normalizedTokens.reserve(tokens.size());
     for (const auto& token : tokens) {
-        std::string normalized = normalizeDirectSearchText(token);
+        std::string normalized = trimCopy(normalizeDirectSearchText(token));
         if (!normalized.empty()) normalizedTokens.push_back(std::move(normalized));
     }
     if (normalizedTokens.empty()) return {};
@@ -4448,8 +4307,8 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
 
         sqlite3_int64 entryId = sqlite3_last_insert_rowid(writeDb);
         sqlite3_bind_int64(insertFtsRow, 1, entryId);
-        bindText(insertFtsRow, 2, title);
-        bindText(insertFtsRow, 3, content);
+        bindText(insertFtsRow, 2, smart_search::foldSearchText(title));
+        bindText(insertFtsRow, 3, smart_search::foldSearchText(content));
         bindText(insertFtsRow, 4, strongsText);
         ok = (sqlite3_step(insertFtsRow) == SQLITE_DONE);
         sqlite3_reset(insertFtsRow);
@@ -4829,8 +4688,11 @@ bool SearchIndexer::buildSemanticIndex(
                                   : (completed * scanTotal) / total;
         return progress(scanTotal + scaled, combinedTotal);
     };
+    const std::string signature = buildModuleSignature(
+        catalogEntry.info, catalogEntry.resourceType, catalogEntry.moduleToken,
+        kSemanticSignatureVersion);
     return semanticSearchService_->buildIndex(
-        language, moduleName, source.moduleSignature, passages,
+        language, moduleName, signature, passages,
         encodeProgress, cancel, errorOut);
 }
 

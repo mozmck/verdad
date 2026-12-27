@@ -177,6 +177,291 @@ std::string doStripDiacritics(const std::string& text) {
     return out;
 }
 
+// ─── Greek and Hebrew folding ────────────────────────────────────────
+
+struct CodePointRange {
+    unsigned first;
+    unsigned last;
+};
+
+template <size_t N>
+bool inRanges(unsigned cp, const CodePointRange (&ranges)[N]) {
+    for (const auto& range : ranges) {
+        if (cp >= range.first && cp <= range.last) return true;
+    }
+    return false;
+}
+
+/// Decode the code point at `pos`; a malformed byte gives U+FFFD, length 1.
+unsigned decodeUtf8(std::string_view text, size_t pos, size_t& length) {
+    auto byte = [&](size_t offset) {
+        return static_cast<unsigned>(static_cast<unsigned char>(text[pos + offset]));
+    };
+    const unsigned lead = byte(0);
+    length = 1;
+    size_t wanted = 1;
+    unsigned cp = lead;
+    if ((lead & 0xE0) == 0xC0) { wanted = 2; cp = lead & 0x1F; }
+    else if ((lead & 0xF0) == 0xE0) { wanted = 3; cp = lead & 0x0F; }
+    else if ((lead & 0xF8) == 0xF0) { wanted = 4; cp = lead & 0x07; }
+    if (lead < 0x80) return lead;
+    if (wanted == 1 || pos + wanted > text.size()) return 0xFFFD;
+    for (size_t i = 1; i < wanted; ++i) {
+        if ((byte(i) & 0xC0) != 0x80) return 0xFFFD;
+        cp = (cp << 6) | (byte(i) & 0x3F);
+    }
+    length = wanted;
+    return cp;
+}
+
+void appendUtf8(std::string& out, unsigned cp) {
+    if (cp < 0x80) {
+        out.push_back(static_cast<char>(cp));
+    } else if (cp < 0x800) {
+        out.push_back(static_cast<char>(0xC0 | (cp >> 6)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    } else {
+        out.push_back(static_cast<char>(0xE0 | (cp >> 12)));
+        out.push_back(static_cast<char>(0x80 | ((cp >> 6) & 0x3F)));
+        out.push_back(static_cast<char>(0x80 | (cp & 0x3F)));
+    }
+}
+
+/// True for the Greek, Greek Extended, Hebrew and Hebrew presentation blocks.
+bool isGreekOrHebrew(unsigned cp) {
+    return (cp >= 0x0370 && cp <= 0x03FF) || (cp >= 0x0590 && cp <= 0x05FF) ||
+           (cp >= 0x1F00 && cp <= 0x1FFF) || (cp >= 0xFB1D && cp <= 0xFB4F);
+}
+
+/// Fast check on lead bytes alone, so Latin text costs one scan.
+bool mayContainGreekOrHebrew(std::string_view text) {
+    return std::any_of(text.begin(), text.end(), [](unsigned char c) {
+        return (c >= 0xCD && c <= 0xCF) || c == 0xD6 || c == 0xD7 ||
+               c == 0xE1 || c == 0xEF;
+    });
+}
+
+// Results of foldGreekOrHebrew() other than a letter.
+constexpr unsigned kFoldDrop = 0;
+constexpr unsigned kFoldSeparator = ' ';
+
+unsigned foldGreekExtended(unsigned cp) {
+    // Eight letters per row, upper and lower case, for U+1F00 - U+1F6F.
+    static constexpr unsigned kRows[] = {
+        0x3B1, 0x3B5, 0x3B7, 0x3B9, 0x3BF, 0x3C5, 0x3C9};
+    if (cp <= 0x1F6F) return kRows[(cp - 0x1F00) >> 4];
+    if (cp <= 0x1F7F) {
+        static constexpr unsigned kPairs[] = {
+            0x3B1, 0x3B5, 0x3B7, 0x3B9, 0x3BF, 0x3C5, 0x3C9, 0x3C9};
+        return kPairs[(cp - 0x1F70) >> 1];
+    }
+    if (cp <= 0x1F8F) return 0x3B1;
+    if (cp <= 0x1F9F) return 0x3B7;
+    if (cp <= 0x1FAF) return 0x3C9;
+    if (cp <= 0x1FBC) return 0x3B1;
+    if (cp == 0x1FBE) return 0x3B9;
+    if (cp <= 0x1FC1) return kFoldSeparator; // koronis and other spacing marks
+    if (cp == 0x1FC8 || cp == 0x1FC9) return 0x3B5;
+    if (cp <= 0x1FCC) return 0x3B7;
+    if (cp <= 0x1FCF) return kFoldSeparator;
+    if (cp <= 0x1FDB) return 0x3B9;
+    if (cp <= 0x1FDF) return kFoldSeparator;
+    if (cp == 0x1FE4 || cp == 0x1FE5 || cp == 0x1FEC) return 0x3C1;
+    if (cp <= 0x1FEB) return 0x3C5;
+    if (cp <= 0x1FEF) return kFoldSeparator;
+    if (cp == 0x1FF8 || cp == 0x1FF9) return 0x3BF;
+    if (cp <= 0x1FFC) return 0x3C9;
+    return kFoldSeparator;
+}
+
+unsigned foldHebrewLetter(unsigned cp) {
+    switch (cp) {
+    case 0x05DA: return 0x05DB; // final kaf
+    case 0x05DD: return 0x05DE; // final mem
+    case 0x05DF: return 0x05E0; // final nun
+    case 0x05E3: return 0x05E4; // final pe
+    case 0x05E5: return 0x05E6; // final tsadi
+    default: return cp;
+    }
+}
+
+/// Bare lower-case letter for a code point isGreekOrHebrew() accepts, or
+/// kFoldDrop for a mark, or kFoldSeparator for punctuation.
+unsigned foldGreekOrHebrew(unsigned cp) {
+    if (cp >= 0x1F00 && cp <= 0x1FFF) return foldGreekExtended(cp);
+
+    if (cp >= 0xFB1D) {
+        // Letters with points already attached, U+FB1D - U+FB4F.
+        static constexpr unsigned short kLetters[] = {
+            0x05D9, 0,      0x05F2, 0x05E2, 0x05D0, 0x05D3, 0x05D4, 0x05DB, 0x05DC,
+            0x05DD, 0x05E8, 0x05EA, ' ',    0x05E9, 0x05E9, 0x05E9, 0x05E9, 0x05D0,
+            0x05D0, 0x05D0, 0x05D1, 0x05D2, 0x05D3, 0x05D4, 0x05D5, 0x05D6, 0x05D7,
+            0x05D8, 0x05D9, 0x05DA, 0x05DB, 0x05DC, 0x05DC, 0x05DE, 0x05DE, 0x05E0,
+            0x05E1, 0x05E1, 0x05E3, 0x05E4, 0x05E4, 0x05E6, 0x05E7, 0x05E8, 0x05E9,
+            0x05EA, 0x05D5, 0x05D1, 0x05DB, 0x05E4, 0x05D0};
+        static_assert(sizeof(kLetters) / sizeof(kLetters[0]) == 0xFB4F - 0xFB1D + 1,
+                      "one entry per presentation form");
+        return foldHebrewLetter(kLetters[cp - 0xFB1D]);
+    }
+
+    if (cp >= 0x0590) {
+        switch (cp) {
+        case 0x05BE: // maqaf joins two words
+        case 0x05C0: // paseq
+        case 0x05C3: // sof pasuq
+        case 0x05C6: // nun hafukha
+        case 0x05F3: // geresh
+        case 0x05F4: // gershayim
+            return kFoldSeparator;
+        default:
+            break;
+        }
+        return cp < 0x05D0 ? kFoldDrop : foldHebrewLetter(cp);
+    }
+
+    if (cp >= 0x0391 && cp <= 0x03A9) return cp + 0x20;
+    switch (cp) {
+    case 0x0386: case 0x03AC: return 0x3B1;
+    case 0x0388: case 0x03AD: case 0x03F5: return 0x3B5;
+    case 0x0389: case 0x03AE: return 0x3B7;
+    case 0x038A: case 0x0390: case 0x03AA: case 0x03AF: case 0x03CA: return 0x3B9;
+    case 0x038C: case 0x03CC: return 0x3BF;
+    case 0x038E: case 0x03AB: case 0x03B0: case 0x03CB: case 0x03CD:
+    case 0x03D2: case 0x03D3: case 0x03D4: return 0x3C5;
+    case 0x038F: case 0x03CE: return 0x3C9;
+    case 0x03C2: case 0x03F2: case 0x03F9: return 0x3C3; // final, lunate sigma
+    case 0x03D0: return 0x3B2;
+    case 0x03D1: case 0x03F4: return 0x3B8;
+    case 0x03D5: return 0x3C6;
+    case 0x03D6: return 0x3C0;
+    case 0x03F0: return 0x3BA;
+    case 0x03F1: return 0x3C1;
+    case 0x037A: return kFoldDrop; // spacing iota subscript
+    case 0x0374: case 0x0375: // numeral signs
+    case 0x037E: // question mark
+    case 0x0384: case 0x0385: // spacing accents
+    case 0x0387: // ano teleia
+        return kFoldSeparator;
+    default: return cp;
+    }
+}
+
+bool isCombiningMark(unsigned cp) {
+    static constexpr CodePointRange kRanges[] = {
+        {0x0300, 0x036F}, {0x1DC0, 0x1DFF}, {0x20D0, 0x20FF},
+        {0xFE00, 0xFE0F}, {0xFE20, 0xFE2F}};
+    return inRanges(cp, kRanges);
+}
+
+/// Invisible characters such as joiners and direction marks.
+bool isFormatCharacter(unsigned cp) {
+    static constexpr CodePointRange kRanges[] = {
+        {0x00AD, 0x00AD}, {0x200C, 0x200F}, {0x202A, 0x202E},
+        {0x2060, 0x2069}, {0xFEFF, 0xFEFF}};
+    return inRanges(cp, kRanges);
+}
+
+/// Punctuation shared with other scripts. The tokenizer splits words at these
+/// already, apart from the modifier letters U+02B9 - U+02BD that some Greek
+/// texts use as an elision mark.
+bool isSharedPunctuation(unsigned cp) {
+    static constexpr CodePointRange kRanges[] = {
+        {'\'', '\''}, {'-', '-'}, {0x00A0, 0x00A9}, {0x00AB, 0x00AC},
+        {0x00AE, 0x00B1}, {0x00B4, 0x00B4}, {0x00B6, 0x00B8}, {0x00BB, 0x00BB},
+        {0x00BF, 0x00BF}, {0x02B9, 0x02BD}, {0x2000, 0x200B}, {0x2010, 0x2029},
+        {0x202F, 0x205F}, {0x27E6, 0x27EF}, {0x2E00, 0x2E2E}, {0x2E30, 0x2E5D}};
+    return inRanges(cp, kRanges);
+}
+
+FoldedText foldText(std::string_view source, bool foldLatin, bool wantOffsets) {
+    FoldedText folded;
+    const bool greekOrHebrew = mayContainGreekOrHebrew(source);
+    const bool latin = foldLatin &&
+        std::any_of(source.begin(), source.end(),
+                    [](unsigned char c) { return c >= 0x80; });
+    if (!greekOrHebrew && !latin) {
+        folded.text.assign(source);
+        return folded;
+    }
+
+    std::string& out = folded.text;
+    std::vector<size_t>& offsets = folded.sourceOffsets;
+    out.reserve(source.size());
+    if (wantOffsets) offsets.reserve(source.size() + 1);
+
+    constexpr size_t kNone = std::string::npos;
+    bool afterLetter = false;      // last output is a Greek or Hebrew letter
+    bool afterSeparator = false;   // last output is a space standing for a separator
+    size_t punctuationAt = kNone;  // output position of punctuation just copied
+
+    auto recordOffsets = [&](size_t pos) {
+        if (wantOffsets) offsets.resize(out.size(), pos);
+    };
+    auto putSeparator = [&](size_t pos) {
+        // One space at most, so a phrase matches across "word <paseq> word".
+        if (!out.empty() && out.back() != ' ') out.push_back(' ');
+        recordOffsets(pos);
+        afterLetter = false;
+        afterSeparator = true;
+        punctuationAt = kNone;
+    };
+
+    for (size_t pos = 0; pos < source.size();) {
+        size_t length = 1;
+        const unsigned cp = decodeUtf8(source, pos, length);
+        const size_t start = pos;
+        pos += length;
+
+        if (length > 1 && isGreekOrHebrew(cp)) {
+            const unsigned letter = foldGreekOrHebrew(cp);
+            if (letter == kFoldDrop) continue;
+            if (letter == kFoldSeparator) {
+                putSeparator(start);
+                continue;
+            }
+            if (punctuationAt != kNone) {
+                const size_t punctuationStart =
+                    wantOffsets ? offsets[punctuationAt] : 0;
+                out.resize(punctuationAt);
+                if (wantOffsets) offsets.resize(punctuationAt);
+                putSeparator(punctuationStart);
+            }
+            appendUtf8(out, letter);
+            if (cp == 0xFB4F) appendUtf8(out, 0x05DC); // alef-lamed ligature
+            recordOffsets(start);
+            afterLetter = true;
+            afterSeparator = false;
+            continue;
+        }
+
+        const bool format = isFormatCharacter(cp);
+        if (afterLetter && (format || isCombiningMark(cp))) continue;
+        const bool punctuation = format || isSharedPunctuation(cp);
+        if (afterLetter && punctuation) {
+            putSeparator(start);
+            continue;
+        }
+        if (afterSeparator && cp == ' ') continue;
+
+        const char ascii = foldLatin && length == 2
+            ? mapTwoByteToAscii(static_cast<unsigned char>(source[start]),
+                                static_cast<unsigned char>(source[start + 1]))
+            : 0;
+        punctuationAt = punctuation ? out.size() : kNone;
+        if (ascii) {
+            out.push_back(ascii);
+        } else {
+            out.append(source.substr(start, length));
+        }
+        recordOffsets(start);
+        afterLetter = false;
+        afterSeparator = false;
+    }
+
+    if (wantOffsets) offsets.push_back(source.size());
+    return folded;
+}
+
 // ─── Synonym database ────────────────────────────────────────────────
 // Compact embedded synonym groups for Biblical/theological English.
 // Each group is a set of words that are interchangeable in meaning.
@@ -893,7 +1178,7 @@ std::vector<std::string> splitWords(const std::string& text) {
 std::string quoteFtsToken(const std::string& token) {
     std::string escaped;
     escaped.reserve(token.size() + 4);
-    for (char c : token) {
+    for (char c : foldSearchText(token)) {
         if (c == '"') {
             escaped += "\"\"";
         } else {
@@ -1090,6 +1375,72 @@ std::string stripDiacritics(const std::string& text) {
     return doStripDiacritics(text);
 }
 
+std::string foldSearchText(std::string_view text) {
+    return foldText(text, false, false).text;
+}
+
+FoldedText foldSearchTextWithOffsets(std::string_view text, bool foldLatin) {
+    return foldText(text, foldLatin, true);
+}
+
+void markTerms(std::vector<bool>& mask,
+               const std::string& text,
+               const std::vector<std::string>& terms,
+               bool requireWordBoundaries,
+               bool foldLatin) {
+    if (text.empty() || terms.empty()) return;
+
+    FoldedText haystack = foldSearchTextWithOffsets(text, foldLatin);
+    haystack.text = toLower(std::move(haystack.text));
+    auto wordAt = [&](size_t pos) {
+        const unsigned char c = static_cast<unsigned char>(haystack.text[pos]);
+        return std::isalnum(c) || c == '\'' || c == '-' || c >= 0x80;
+    };
+
+    for (const auto& term : terms) {
+        std::string needle = toLower(foldText(term, foldLatin, false).text);
+        const bool prefix = !needle.empty() && needle.back() == '*';
+        if (prefix) needle.pop_back();
+        // Folding leaves a space where a term ended in Greek or Hebrew
+        // punctuation.
+        while (!needle.empty() && needle.back() == ' ') needle.pop_back();
+        if (needle.empty()) continue;
+
+        size_t pos = 0;
+        while ((pos = haystack.text.find(needle, pos)) != std::string::npos) {
+            size_t end = pos + needle.size();
+            while (prefix && end < haystack.text.size() && wordAt(end)) ++end;
+            if (requireWordBoundaries &&
+                ((pos > 0 && wordAt(pos - 1)) ||
+                 (end < haystack.text.size() && wordAt(end)))) {
+                ++pos;
+                continue;
+            }
+            const size_t last = std::min(haystack.sourceOffset(end), mask.size());
+            for (size_t i = haystack.sourceOffset(pos); i < last; ++i) mask[i] = true;
+            pos = end;
+        }
+    }
+}
+
+bool allowsPartialMatch(const std::string& term) {
+    if (term.find(' ') != std::string::npos) return false;
+
+    size_t letters = 0;
+    bool greek = false;
+    bool hebrew = false;
+    for (unsigned char c : foldSearchText(term)) {
+        if ((c & 0xC0) != 0x80) ++letters;
+        greek = greek || c == 0xCE || c == 0xCF;
+        hebrew = hebrew || c == 0xD7;
+    }
+    // These letters take two bytes each, so count letters instead. Hebrew
+    // leaves most vowels unwritten: three letters say as much as four in Greek.
+    if (hebrew) return letters >= 3;
+    if (greek) return letters >= 4;
+    return term.size() >= 4;
+}
+
 std::string metaphoneKey(const std::string& word) {
     return computeMetaphone(word);
 }
@@ -1240,7 +1591,10 @@ std::vector<std::string> queryTerms(const std::string& query,
         } else {
             text = cleanWord(raw);
         }
-        if (!text.empty()) parsed.push_back({std::move(text), quoted, excluded});
+        // A Hebrew paseq or lone cantillation mark is not a word to require.
+        if (foldSearchText(text).find_first_not_of(' ') != std::string::npos) {
+            parsed.push_back({std::move(text), quoted, excluded});
+        }
     }
 
     std::vector<std::string> words;
@@ -1324,8 +1678,7 @@ std::string buildSmartFtsQuery(
         }
         // Preserve the entire original word: rail* must never become rai*.
         // Synonyms and spelling corrections remain whole words/phrases.
-        if (options.includePartialWords && word.size() >= 4 &&
-            word.find(' ') == std::string::npos) {
+        if (options.includePartialWords && allowsPartialMatch(word)) {
             fts << " OR " << quoteFtsToken(word) << "*";
         }
         fts << ")";
@@ -1476,8 +1829,8 @@ std::string buildTermGroupQuery(
 
         const bool grouped = unique.size() > 1;
         const bool prefix =
-            explicitPrefix || (automaticPrefix && !protectedTerm && term.size() >= 4 &&
-                               term.find(' ') == std::string::npos);
+            explicitPrefix || (automaticPrefix && !protectedTerm &&
+                               allowsPartialMatch(term));
         // FTS5 binds AND tighter than OR, so the whole group, prefix
         // included, must be parenthesized to keep every word required.
         if (grouped) out << "(";
