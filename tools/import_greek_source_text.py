@@ -356,6 +356,8 @@ def export_module(module: str, sword_path: Optional[Path] = None) -> List[Tuple[
     environment = dict(os.environ)
     if sword_path:
         environment["SWORD_PATH"] = str(sword_path)
+        # SWORD also looks in ~/.sword and would prefer a module installed there.
+        environment["HOME"] = str(sword_path)
     completed = subprocess.run(
         [require_program("mod2imp"), module], env=environment,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,

@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import shutil
 import sqlite3
 import sys
@@ -7,6 +8,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -165,6 +167,16 @@ class GreekImporterTests(unittest.TestCase):
         self.assertEqual(
             entries["Matthew 1:1"].split("</w>")[0],
             '(<w lemma="strong:G3588" morph="robinson:T-NSM">ὁ')
+
+        # A copy installed for the user must not be read instead.
+        changed = records()
+        changed[0]["words"][0]["greek"] = "(ἡ"
+        changed[0]["greek_text"] = changed[0]["greek_text"].replace("(ὁ", "(ἡ")
+        with mock.patch.dict(os.environ, {"HOME": str(self.folder)}):
+            library.rename(self.folder / ".sword")
+            IMPORTER.build_module(library, self.read(changed), "abc")
+            entries = dict(IMPORTER.export_module(IMPORTER.MODULE_NAME, library))
+        self.assertIn(">ἡ", entries["Matthew 1:1"].split("</w>")[0])
 
 
 if __name__ == "__main__":
