@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -21,6 +22,7 @@ public:
     litehtml::uint_ptr create_font(const litehtml::font_description& descr,
             const litehtml::document*, litehtml::font_metrics* fm) override {
         const auto size = descr.size;
+        fm->font_size = size;
         fm->height = size;
         fm->ascent = size * 0.8f;
         fm->descent = size * 0.2f;
@@ -170,6 +172,28 @@ void breaksBetween(const std::string& html, const std::string& first,
     }
 }
 
+/// Text runs of `html` must start at these x and y positions, in order.
+void startsAt(const std::string& html, const std::vector<std::pair<float, float>>& places) {
+    LayoutContainer container;
+    container.layout(html, 400);
+    std::vector<std::pair<float, float>> found;
+    for (const auto& run : container.runs) {
+        found.emplace_back(static_cast<float>(run.pos.x), static_cast<float>(run.pos.y));
+    }
+    bool same = found.size() == places.size();
+    for (size_t i = 0; same && i < found.size(); ++i) {
+        same = std::fabs(found[i].first - places[i].first) < 0.1f &&
+               std::fabs(found[i].second - places[i].second) < 0.1f;
+    }
+    if (!same) {
+        std::cerr << "Text is in the wrong place: " << html << '\n';
+        for (const auto& place : found) {
+            std::cerr << "  " << place.first << ',' << place.second << '\n';
+        }
+        ++failures;
+    }
+}
+
 /// `words` must run from right to left on one line that ends at `width`.
 void runsRightToLeft(const std::string& html, const std::vector<std::string>& words,
                      int width) {
@@ -250,6 +274,11 @@ int main() {
     breaksBetween("a   b", "a", "b", 25);
     attached("<b>a</b>   <i>b</i>", "a", "b", 30);
     breaksBetween("<b>a</b>   <i>b</i>", "a", "b", 25);
+
+    // Lengths in em follow the font size of the element, 20 px here and then 10 px.
+    startsAt("<div>a</div><div style='margin: 1em 0 0 2em'>b</div>", {{0, 5}, {40, 55}});
+    startsAt("<div>a</div><div style='font-size: 10px; padding: 1em 0 0 2em'>b</div>",
+             {{0, 5}, {20, 43}});
 
     {
         LayoutContainer container;

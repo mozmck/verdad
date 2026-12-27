@@ -2904,6 +2904,8 @@ litehtml::uint_ptr HtmlWidget::create_font(const litehtml::font_description& des
         entry->info.decorationLine = descr.decoration_line;
 
         selectFltkFont(*entry);
+        // litehtml turns em lengths into pixels with this.
+        entry->metrics.font_size = descr.size;
         entry->metrics.height = static_cast<litehtml::pixel_t>(fl_height());
         entry->metrics.ascent =
             static_cast<litehtml::pixel_t>(fl_height() - fl_descent());
