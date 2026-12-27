@@ -7,6 +7,7 @@
 #include "ui/TagPanel.h"
 #include "ui/BiblePane.h"
 #include "ui/FilterableChoiceWidget.h"
+#include "ui/DraftWindow.h"
 #include "ui/HtmlWidget.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/RightPane.h"
@@ -2684,6 +2685,7 @@ void MainWindow::applyAppearanceSettings(Fl_Font appFont,
     }
 
     applyToggleButtonPressedColorRecursively(this);
+    if (draftWindow_) draftWindow_->applyAppearance();
 
     // Re-apply HTML CSS only when needed.
     if (!appearanceApplied_ || cssChanged) {
@@ -3579,6 +3581,8 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
 
 bool MainWindow::requestClose() {
     if (rightPane_ && !rightPane_->maybeSaveDocumentChanges()) return false;
+    // The program ends when its last window closes.
+    if (draftWindow_ && !draftWindow_->requestClose()) return false;
     Fl_Double_Window::hide();
     return true;
 }
@@ -3590,6 +3594,7 @@ void MainWindow::buildMenu() {
     menuBar_->add("&File/&Quit", FL_COMMAND + 'q', onFileQuit, this);
     menuBar_->add("&Tools/&Module Manager...", 0, onFileModuleManager, this);
     menuBar_->add("&Tools/&Import Files...", 0, onToolsImportFiles, this);
+    menuBar_->add("&Tools/&Draft with AI...", 0, onToolsDraftWithAi, this);
     menuBar_->add("&Tools/&Settings...", 0, onViewSettings, this);
     menuBar_->add("&Tools/&Import Settings...", 0, onToolsImportSettings, this);
     menuBar_->add("&Tools/&Export Settings...", 0, onToolsExportSettings, this);
@@ -3644,6 +3649,18 @@ void MainWindow::onToolsImportFiles(Fl_Widget* /*w*/, void* data) {
     if (changed) {
         self->showTransientStatus("Updated imported files", 2.8);
     }
+}
+
+void MainWindow::onToolsDraftWithAi(Fl_Widget* /*w*/, void* data) {
+    auto* self = static_cast<MainWindow*>(data);
+    if (!self || !self->app_) return;
+
+    if (!self->draftWindow_) {
+        // A window made while another one is being filled would go inside it.
+        Fl_Group::current(nullptr);
+        self->draftWindow_ = std::make_unique<DraftWindow>(self->app_);
+    }
+    self->draftWindow_->open();
 }
 
 void MainWindow::onToolsImportSettings(Fl_Widget* /*w*/, void* data) {
@@ -4833,6 +4850,17 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                 dataMode = (choice == 1)
                                ? VerdadApp::UserDataDirectoryMode::UseExisting
                                : VerdadApp::UserDataDirectoryMode::CopyCurrentData;
+            }
+
+            // A project can't be copied safely while drafts are added to it.
+            if (self->draftWindow_) {
+                if (!self->draftWindow_->requestClose()) {
+                    delete browseState;
+                    delete state;
+                    delete dlg;
+                    return;
+                }
+                self->draftWindow_.reset();
             }
 
             std::string oldUserDataDir = self->app_->getUserDataDir();

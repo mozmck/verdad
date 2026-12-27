@@ -6,7 +6,8 @@ Scrivener 1894 Textus Receptus published by the
 [textus-receptus](https://github.com/honza/textus-receptus) project. Its data
 files are free to use without limitation; the project asks for credit.
 
-Verdad itself does not read the database yet.
+**Tools > Draft with AI...** uses the database. Choose `tr1894.sqlite3` there once;
+Verdad keeps a copy in the `translations` folder of the user data folder.
 
 ## Build
 

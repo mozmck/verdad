@@ -179,7 +179,21 @@ bool copyUserDataDirectory(const std::string& fromDirectory,
                                  errorMessage)) {
         return false;
     }
-    return copyDirectoryReplacing(from / "studypad", to / "studypad", errorMessage);
+    if (!copyDirectoryReplacing(from / "studypad", to / "studypad", errorMessage)) {
+        return false;
+    }
+
+    // Translation projects can hold years of work, so never replace one.
+    std::error_code ec;
+    if (fs::exists(from / "translations", ec)) {
+        fs::copy(from / "translations", to / "translations",
+                 fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
+    }
+    if (ec) {
+        errorMessage = "Failed to copy the translation projects: " + ec.message();
+        return false;
+    }
+    return true;
 }
 
 std::string trimCopy(const std::string& s) {
@@ -1051,6 +1065,15 @@ bool VerdadApp::setUserDataDir(const std::string& directory,
         return false;
     }
 
+    // Go on with the translation project in the new folder.
+    const std::string project = makeUserDataRelativePath(translationProjectSettings_.projectPath);
+    std::error_code ec;
+    if (!project.empty() && fs::path(project).is_relative() &&
+        fs::exists(fs::path(target) / project, ec)) {
+        translationProjectSettings_.projectPath =
+            normalizePath((fs::path(target) / project).string());
+    }
+
     userDataDir_ = target;
     return true;
 }
@@ -1274,6 +1297,15 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
         }
     }
 
+    TranslationProjectSettings importedProject = translationProjectSettings_;
+    if (!lookup("translation_project").empty()) {
+        importedProject.projectPath = resolveUserDataPath(lookup("translation_project"));
+    }
+    if (!lookup("translation_person").empty()) {
+        importedProject.person = trimCopy(lookup("translation_person"));
+    }
+
+    setTranslationProjectSettings(importedProject);
     setPreviewDictionarySettings(importedPreview);
     setOfflineTranslationSettings(importedOfflineTranslation);
     setOptionDisplaySettings(importedOptions);
@@ -1394,6 +1426,13 @@ void VerdadApp::savePreferences() {
         if (moduleManagerSettings_.installTimeoutMillis > 0) {
             file << "module_manager_timeout_ms="
                  << moduleManagerSettings_.installTimeoutMillis << "\n";
+        }
+        if (!translationProjectSettings_.projectPath.empty()) {
+            file << "translation_project="
+                 << makeUserDataRelativePath(translationProjectSettings_.projectPath) << "\n";
+        }
+        if (!translationProjectSettings_.person.empty()) {
+            file << "translation_person=" << translationProjectSettings_.person << "\n";
         }
         file << "module_manager_show_remote_warning="
              << (moduleManagerSettings_.showRemoteNetworkWarning ? 1 : 0) << "\n";
@@ -1829,6 +1868,10 @@ std::string VerdadApp::textStyleOverrideCss() const {
         << "}\n";
 
     css << "span.verdad-inline-marker { display: none; }\n";
+    css << "span.draft-number,\nh3.draft-chapter { color: " << cssHex(palette.accent) << "; }\n"
+        << "span.draft-state,\ndiv.draft-note { color: " << cssHex(palette.mutedForeground)
+        << "; }\n"
+        << "div.draft-problem { color: " << cssHex(palette.danger) << "; }\n";
     if (appearanceSettings_.themeMode == ThemeMode::Light) {
         css << "body,\n"
             << "div.chapter,\n"

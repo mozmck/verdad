@@ -210,6 +210,12 @@ public:
         responses_[path] = std::move(resp);
     }
 
+    // Answer every plain HTTP request from a function that gets the whole
+    // request, body included. Set it before starting the server.
+    void setHandler(std::function<HttpResponse(const std::string&)> handler) {
+        handler_ = std::move(handler);
+    }
+
     // Clear all responses
     void clearResponses() { responses_.clear(); }
 
@@ -303,6 +309,9 @@ private:
             ::SSL_shutdown(ssl);
             ::SSL_free(ssl);
             ::close(clientFd);
+        } else if (handler_) {
+            sendPlainResponse(clientFd, handler_(readWholeRequest(clientFd)));
+            ::close(clientFd);
         } else {
             // Read request
             char buf[4096];
@@ -316,6 +325,27 @@ private:
             }
             ::close(clientFd);
         }
+    }
+
+    static std::string readWholeRequest(int fd) {
+        std::string request;
+        char buf[4096];
+        size_t expected = std::string::npos;
+        while (request.size() < expected) {
+            const ssize_t n = ::read(fd, buf, sizeof(buf));
+            if (n <= 0) break;
+            request.append(buf, static_cast<size_t>(n));
+            const size_t headers = request.find("\r\n\r\n");
+            if (headers == std::string::npos || expected != std::string::npos) continue;
+            const size_t length = request.find("Content-Length: ");
+            expected = headers + 4;
+            if (length < headers) expected += std::stoul(request.substr(length + 16));
+            if (request.find("Expect: 100-continue") < headers) {
+                const std::string go = "HTTP/1.1 100 Continue\r\n\r\n";
+                if (::write(fd, go.data(), go.size()) < 0) break;
+            }
+        }
+        return request;
     }
 
     static std::string extractPath(const std::string& request) {
@@ -439,6 +469,7 @@ private:
     SelfSignedCert selfSignedCert_;
 
     std::map<std::string, HttpResponse> responses_;
+    std::function<HttpResponse(const std::string&)> handler_;
 };
 
 #endif  // VERDAD_TEST_HTTPSERVER_H

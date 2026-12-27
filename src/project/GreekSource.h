@@ -2,12 +2,28 @@
 #define VERDAD_PROJECT_GREEK_SOURCE_H
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
 struct sqlite3;
 
 namespace verdad {
+
+/// One word of the source text, with what the lexicon says about it.
+struct GreekWord {
+    std::string text;     // with accents, without punctuation
+    std::string lemma;    // dictionary form
+    std::string strong;   // Strong's number, such as "G191"
+    std::string parsing;  // such as "Article Nominative Singular Masculine"
+    std::string gloss;    // short English meaning of the dictionary form
+};
+
+struct GreekBook {
+    int number = 0;  // 40 to 66
+    std::string name;
+    int chapters = 0;
+};
 
 /// Read-only access to a source text made by tools/import_greek_source_text.py.
 class GreekSource {
@@ -36,6 +52,12 @@ public:
 
     /// IDs of the verses from first to last, in order.
     std::vector<int> verses(int first, int last) const;
+
+    std::vector<GreekBook> books() const;
+    std::vector<GreekWord> words(int verse) const;
+
+    /// How many verses each Strong's number occurs in.
+    std::map<std::string, int> verseCounts() const;
 
     static std::string makeFingerprint(const std::string& textId,
                                        const std::string& verseText);

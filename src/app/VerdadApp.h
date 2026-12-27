@@ -144,6 +144,12 @@ public:
         std::unordered_map<std::string, std::string> semanticReferenceModules;
     };
 
+    /// The translation project last used on this computer.
+    struct TranslationProjectSettings {
+        std::string projectPath;
+        std::string person;  // the user's name in the history of projects
+    };
+
     VerdadApp();
     ~VerdadApp();
 
@@ -310,6 +316,16 @@ public:
     void setSearchSettings(const SearchSettings& settings);
     void setSearchAssistanceMode(SearchAssistanceMode mode);
 
+    /// Current translation project settings.
+    const TranslationProjectSettings& translationProjectSettings() const {
+        return translationProjectSettings_;
+    }
+
+    /// Update the translation project settings.
+    void setTranslationProjectSettings(const TranslationProjectSettings& settings) {
+        translationProjectSettings_ = settings;
+    }
+
     /// Load preferences from a specific file. When preserveLayout is true,
     /// imported window geometry, splitter sizes, and pane scroll positions
     /// are ignored in favor of the current session layout.
@@ -347,6 +363,7 @@ private:
     BibleSettings bibleSettings_;
     ModuleManagerSettings moduleManagerSettings_;
     SearchSettings searchSettings_;
+    TranslationProjectSettings translationProjectSettings_;
     std::string userDataDir_;
     ThemePalette themePalette_;
     std::vector<std::string> systemFontFamilies_;

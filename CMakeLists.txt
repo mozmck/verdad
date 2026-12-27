@@ -178,7 +178,11 @@ set(SOURCES
     src/app/VerdadApp.cpp
     src/app/PlatformPaths.cpp
     src/import/ImportedModuleManager.cpp
+    src/project/AiServices.cpp
+    src/project/ChatClient.cpp
     src/project/Digest.cpp
+    src/project/Drafter.cpp
+    src/project/DraftText.cpp
     src/project/GreekSource.cpp
     src/project/Json.cpp
     src/project/ProjectDatabase.cpp
@@ -206,6 +210,8 @@ set(SOURCES
     src/translation/TranslationNormalization.cpp
     src/translation/WikDictManager.cpp
     src/ui/MainWindow.cpp
+    src/ui/AiSettingsDialog.cpp
+    src/ui/DraftWindow.cpp
     src/ui/BibleBookChoice.cpp
     src/ui/FilterableChoiceWidget.cpp
     src/ui/WrappingChoice.cpp
@@ -233,7 +239,11 @@ set(HEADERS
     src/app/PerfTrace.h
     src/app/PlatformPaths.h
     src/import/ImportedModuleManager.h
+    src/project/AiServices.h
+    src/project/ChatClient.h
     src/project/Digest.h
+    src/project/Drafter.h
+    src/project/DraftText.h
     src/project/GreekSource.h
     src/project/Json.h
     src/project/ProjectDatabase.h
@@ -264,6 +274,8 @@ set(HEADERS
     src/translation/TranslationNormalization.h
     src/translation/WikDictManager.h
     src/ui/MainWindow.h
+    src/ui/AiSettingsDialog.h
+    src/ui/DraftWindow.h
     src/ui/BibleBookChoice.h
     src/ui/FilterableChoiceWidget.h
     src/ui/WrappingChoice.h
@@ -573,6 +585,40 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-project-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME project-database COMMAND verdad-project-tests)
+
+    add_executable(verdad-drafting-tests
+        tests/DraftingTests.cpp
+        src/project/AiServices.cpp
+        src/project/ChatClient.cpp
+        src/project/Digest.cpp
+        src/project/Drafter.cpp
+        src/project/DraftText.cpp
+        src/project/GreekSource.cpp
+        src/project/Json.cpp
+        src/project/ProjectDatabase.cpp
+        src/project/ProjectRecord.cpp
+        src/project/UnicodeText.cpp
+        src/project/VerseState.cpp
+    )
+    target_include_directories(verdad-drafting-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    target_link_libraries(verdad-drafting-tests PRIVATE
+        SQLite::SQLite3
+        CURL::libcurl
+    )
+    if(NOT WIN32 AND OpenSSL_FOUND)
+        target_compile_definitions(verdad-drafting-tests PRIVATE VERDAD_TEST_HTTP)
+        target_link_libraries(verdad-drafting-tests PRIVATE
+            OpenSSL::SSL
+            OpenSSL::Crypto
+            Threads::Threads
+        )
+    endif()
+    if(WIN32)
+        target_compile_definitions(verdad-drafting-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME ai-drafting COMMAND verdad-drafting-tests)
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

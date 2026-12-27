@@ -26,6 +26,7 @@ class BiblePane;
 class RightPane;
 class StyledTabs;
 class HtmlWidget;
+class DraftWindow;
 
 /// Main application window with left pane + tabbed Bible/Commentary workspaces.
 class MainWindow : public Fl_Double_Window {
@@ -390,6 +391,7 @@ private:
     static void onFileSaveDocument(Fl_Widget* w, void* data);
     static void onFileExportDocumentOdt(Fl_Widget* w, void* data);
     static void onToolsImportFiles(Fl_Widget* w, void* data);
+    static void onToolsDraftWithAi(Fl_Widget* w, void* data);
     static void onToolsImportSettings(Fl_Widget* w, void* data);
     static void onToolsExportSettings(Fl_Widget* w, void* data);
     static void onViewParallel(Fl_Widget* w, void* data);
@@ -404,6 +406,7 @@ private:
     void selectHelpTopic(int index);
     static void onHelpTopicSelect(Fl_Widget* w, void* data);
 
+    std::unique_ptr<DraftWindow> draftWindow_;
     Fl_Double_Window* searchHelpWindow_ = nullptr;
     Fl_Hold_Browser* searchHelpTopicBrowser_ = nullptr;
     HtmlWidget* searchHelpHtml_ = nullptr;

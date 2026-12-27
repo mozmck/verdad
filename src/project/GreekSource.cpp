@@ -7,6 +7,66 @@
 #include <algorithm>
 
 namespace verdad {
+namespace {
+
+std::string describeEnding(const std::string& ending) {
+    std::string out;
+    for (const char c : ending) {
+        const char* word = nullptr;
+        switch (c) {
+        case '1': word = "First Person"; break;
+        case '2': word = "Second Person"; break;
+        case '3': word = "Third Person"; break;
+        // Case comes first, then number and gender.
+        case 'N': word = out.find("Plural") == std::string::npos &&
+                                 out.find("Singular") == std::string::npos
+                             ? "Nominative" : "Neuter"; break;
+        case 'G': word = "Genitive"; break;
+        case 'D': word = "Dative"; break;
+        case 'A': word = "Accusative"; break;
+        case 'S': word = "Singular"; break;
+        case 'P': word = "Plural"; break;
+        case 'M': word = "Masculine"; break;
+        case 'F': word = "Feminine"; break;
+        default: return ending;
+        }
+        out += (out.empty() ? "" : " ") + std::string(word);
+    }
+    return out;
+}
+
+/// The published descriptions call particles participles, don't say what kind
+/// of word some codes stand for, and are missing for some pronouns.
+std::string describeParsing(const std::string& code, const std::string& published) {
+    if (code.compare(0, 3, "PRT") == 0) return "Particle";
+    const char* kind = nullptr;
+    if (code.size() > 2 && code[1] == '-') {
+        switch (code[0]) {
+        case 'T': kind = "Article"; break;
+        case 'P': kind = "Personal Pronoun"; break;
+        case 'F': kind = "Reflexive Pronoun"; break;
+        case 'D': kind = "Demonstrative Pronoun"; break;
+        case 'C': kind = "Reciprocal Pronoun"; break;
+        case 'K': kind = "Correlative Pronoun"; break;
+        case 'I': kind = "Interrogative Pronoun"; break;
+        case 'X': kind = "Indefinite Pronoun"; break;
+        case 'Q': kind = "Correlative or Interrogative Pronoun"; break;
+        case 'S': kind = "Possessive Pronoun"; break;
+        default: break;
+        }
+    }
+    if (!kind) return published.empty() ? code : published;
+    if (code[0] == 'S' && code.size() == 7) {
+        // "S-1PASF" is "our", said of one feminine thing.
+        return std::string(kind) + " " + describeEnding(code.substr(2, 2)) + ", " +
+               describeEnding(code.substr(4));
+    }
+    const std::string rest =
+        published.empty() ? describeEnding(code.substr(2, code.find('-', 2) - 2)) : published;
+    return std::string(kind) + " " + rest;
+}
+
+} // namespace
 
 GreekSource::~GreekSource() {
     close();
@@ -62,6 +122,49 @@ std::vector<int> GreekSource::verses(int first, int last) const {
     SqliteStatement query(db_, "SELECT id FROM verses WHERE id BETWEEN ? AND ? ORDER BY id");
     query.bind(std::int64_t{first}).bind(std::int64_t{last});
     while (query.row()) out.push_back(static_cast<int>(query.integer(0)));
+    return out;
+}
+
+std::vector<GreekBook> GreekSource::books() const {
+    std::vector<GreekBook> out;
+    SqliteStatement query(
+        db_, "SELECT b.number, b.name, max(v.chapter) FROM books b "
+             "JOIN verses v ON v.book = b.number GROUP BY b.number ORDER BY b.number");
+    while (query.row()) {
+        GreekBook book;
+        book.number = static_cast<int>(query.integer(0));
+        book.name = query.text(1);
+        book.chapters = static_cast<int>(query.integer(2));
+        out.push_back(std::move(book));
+    }
+    return out;
+}
+
+std::vector<GreekWord> GreekSource::words(int verse) const {
+    std::vector<GreekWord> out;
+    SqliteStatement query(
+        db_, "SELECT w.surface, l.lemma, w.strong, w.morph, m.description, l.gloss "
+             "FROM words w JOIN lexemes l ON l.strong = w.strong "
+             "JOIN morphology m ON m.code = w.morph "
+             "WHERE w.verse_id = ? ORDER BY w.position");
+    query.bind(std::int64_t{verse});
+    while (query.row()) {
+        GreekWord word;
+        word.text = query.text(0);
+        word.lemma = query.text(1);
+        word.strong = query.text(2);
+        word.parsing = describeParsing(query.text(3), query.text(4));
+        word.gloss = query.text(5);
+        out.push_back(std::move(word));
+    }
+    return out;
+}
+
+std::map<std::string, int> GreekSource::verseCounts() const {
+    std::map<std::string, int> out;
+    SqliteStatement query(
+        db_, "SELECT strong, count(DISTINCT verse_id) FROM words GROUP BY strong");
+    while (query.row()) out[query.text(0)] = static_cast<int>(query.integer(1));
     return out;
 }
 

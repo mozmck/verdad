@@ -13,6 +13,7 @@
       <li><a href="#right-pane">Commentary, Dictionary, and General Books</a></li>
       <li><a href="#studypad">Studypad and Editable Commentary</a></li>
       <li><a href="#tags">Tags</a></li>
+      <li><a href="#drafting">Drafting a Translation with AI</a></li>
       <li><a href="#modules-settings">Modules and Settings</a></li>
       <li><a href="#tips">Shortcuts and Practical Tips</a></li>
     </ul>
@@ -77,6 +78,17 @@
   <p>Tags are verse-based and stored separately from the search index. Open the Tags tab in the left pane to browse tags, filter them by tag name or verse reference, rename them, delete them, remove verses from them, and preview tagged verses.</p>
   <p>Tagged verses in the Bible pane end with a single marker instead of one marker per tag. Hover the marker to see every tag attached to that verse, and click it to open the tag list for that verse.</p>
   <p>Inside the Tags tab, double-clicking a verse opens it in the active study tab. Middle-clicking opens it in a new study tab.</p>
+
+  <h2 id="drafting">Drafting a Translation with AI</h2>
+  <p><code>Tools &gt; Draft with AI...</code> makes first drafts of a New Testament translation from the Greek Textus Receptus. The drafts are only a starting point: people who know the language must check every verse.</p>
+  <ol>
+    <li>Choose <b>New...</b> to make a project, and describe the language and style you want.</li>
+    <li>Choose the Greek text, the file <code>tr1894.sqlite3</code>. Verdad keeps a copy.</li>
+    <li>Open <b>AI Settings...</b>, choose a service, and paste your API key. <b>Get a Key...</b> opens the page where the service gives out keys. <b>Get Models</b> lists its models, and <b>Test</b> shows whether everything works.</li>
+    <li>Choose a book and chapters, then <b>Start Drafting</b>. Each passage is saved as soon as it is ready.</li>
+  </ol>
+  <p>The Greek text, the King James Version, your style notes, and earlier wording from the project are sent to the service, which charges your account for them. <b>Show What Will Be Sent...</b> shows every request in full. Drafting stops before it would go over the amount you enter, but the figures are estimates, so set a limit at the service too. With Ollama on your own computer nothing leaves it.</p>
+  <p>API keys are saved only on this computer, in <code>ai-services.conf</code> in the settings folder. Neither the keys nor the projects are included in settings exports. Projects are in the <code>translations</code> folder of your user data folder. Don't open the same project on two computers through a synced folder, because that can damage the file.</p>
 
   <h2 id="modules-settings">Modules and Settings</h2>
   <p><code>Tools &gt; Module Manager...</code> opens the built-in SWORD module manager. It can add local sources, add remote sources, refresh source content, and install or update modules. Remote sources can reveal network activity, so use local sources when that matters for your situation.</p>

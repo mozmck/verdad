@@ -14,6 +14,7 @@ namespace {
 // Marks the file as a Verdad translation project ("VrdP").
 constexpr int kApplicationId = 0x56726450;
 constexpr int kFormatVersion = 1;
+constexpr int kBusyMilliseconds = 5000;
 
 // Raise this when the rules in VerseState.cpp change, so that saved states
 // are worked out again.
@@ -218,6 +219,7 @@ bool ProjectDatabase::create(const std::filesystem::path& path,
         close();
         return false;
     }
+    sqlite3_busy_timeout(db_, kBusyMilliseconds);
 
     const std::string marks =
         "PRAGMA application_id = " + std::to_string(kApplicationId) + ";"
@@ -246,7 +248,7 @@ bool ProjectDatabase::open(const std::filesystem::path& path) {
         close();
         return false;
     }
-    sqlite3_busy_timeout(db_, 5000);
+    sqlite3_busy_timeout(db_, kBusyMilliseconds);
     if (!readFormat() || !execute("PRAGMA foreign_keys = ON") ||
         (value("rules") != kRulesVersion && !rebuildStates())) {
         const std::string reason = error_;

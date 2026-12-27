@@ -834,3 +834,32 @@ div.mag-def {
     margin: 2px 0 4px 8px;
     color: #333;
 }
+
+/* Drafts of a translation (colors come from the theme) */
+div.drafts {
+    padding: 4px 10px;
+}
+
+h3.draft-chapter {
+    font-size: 1.1em;
+    margin: 8px 0 6px 0;
+}
+
+div.draft-verse {
+    margin: 0 0 6px 0;
+}
+
+span.draft-number {
+    font-weight: bold;
+}
+
+span.draft-state {
+    font-size: 0.8em;
+    font-style: italic;
+}
+
+div.draft-note,
+div.draft-problem {
+    font-size: 0.85em;
+    margin: -3px 0 6px 20px;
+}

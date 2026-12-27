@@ -1,10 +1,11 @@
 # Translation Project Design
 
-**Status, 26 December 2026:** the project database, the approval rules, and the
-import and export of records are built and tested (`src/project/`). Nothing in
-Verdad's windows uses them yet. The rest is still a proposal.
+**Status, 26 December 2026:** the project database, the approval rules, the import
+and export of records (`src/project/`), and the drafting window
+(`src/ui/DraftWindow.cpp`) are built. The window has only been tried with a pretend
+AI service so far. Reviewing isn't built yet, and the rest is still a proposal.
 
-This covers how Verdad would store a translation project in which AI writes the
+This covers how Verdad stores a translation project in which AI writes the
 drafts and people review, edit and approve every verse. It covers the project
 database, the record format, how work is merged between computers, and the window
 that produces the drafts. The project's aims, sources and open questions are in
@@ -38,8 +39,9 @@ that produces the drafts. The project's aims, sources and open questions are in
 | `*.jsonl` | Records to pass to another computer, or drafts made by another program | Written once, then only read |
 | `ai-services.conf` | Addresses and keys of the AI services, on this computer only | The person who makes drafts |
 
-The project database belongs in Verdad's user data folder, next to the tags and
-study notes. Don't open one copy from several computers through a shared or
+The project databases and a copy of the Greek text are kept in the `translations`
+folder of Verdad's user data folder. `ai-services.conf` is in the settings folder,
+and **Export Settings** leaves out both. Don't open one copy from several computers through a shared or
 synchronized folder: SQLite files can be damaged that way. Copy records instead.
 
 ## Records
@@ -59,7 +61,7 @@ Every record has the same outer fields:
 | Kind | Purpose | Main contents |
 | --- | --- | --- |
 | `run` | One drafting run | `run` (its name), service, exact `model`, full instructions, settings, every source text sent, glossary and style versions, example verses used, tokens used |
-| `draft` | Machine text for one verse | `text`, `run`, `source`, words the model marked as uncertain, `answers` if a rejection asked for it |
+| `draft` | Machine text for one verse | `text`, `run`, `source`, `answers` if a rejection asked for it |
 | `check` | Result of an automatic check | `about` (the text checked), `check`, `version`, `result` (`pass`, `warn` or `fail`), `important`, `message` |
 | `review` | A reviewer's decision | `action`, `about`, `text` if edited, `source`, `reasons`, `comment` |
 | `settle` | A final decision on a disagreement | `about` or `text`, `source`, `reason` |
@@ -67,7 +69,7 @@ Every record has the same outer fields:
 | `term` | A glossary entry | `strong`, `wording`, `status` (`proposed` or `approved`), `note` |
 | `person` | Somebody who works on the text | `person` (as used in `author`), `name`, and `waiver_date`, when they signed the public domain statement |
 | `assign` | Who should review what | `verses` (pairs of first and last), `person`, `turn` (1 or 2) |
-| `policy` | Project settings | `reviewers`, `reviewers_flagged`, and `style`, the notes given to the model, such as "purer Guaraní" |
+| `policy` | Project settings | `reviewers`, `reviewers_flagged`, `language_name` as described to the model, and `style`, the notes given to the model, such as "purer Guaraní" |
 
 `source` is a fingerprint of the Greek verse the text was made from. If the Greek
 is corrected later, the verses it affects can be found and checked again. A review
@@ -246,55 +248,83 @@ Rules for both:
 
 ## Making the drafts
 
-Drafting is part of Verdad. **Draft with AI...** in the translation view opens a
-separate window, so it can run beside the review screen:
+Drafting is part of Verdad. **Tools > Draft with AI...** opens a separate window,
+so it can run beside other work:
 
 ```text
 +-- Draft with AI -----------------------------------------------+
-| Book [Mark      v]   Chapters [4 ] to [4 ]   41 verses         |
-| Verses  (o) only those without a draft   ( ) all               |
+| Project      Guarani New Testament          [New...] [Open...] |
+| Greek text   TR1894                         [Choose File...]   |
+| AI model     Gemini: gemini-4-carbon        [AI Settings...]   |
 |                                                                |
-| Model   [Gemini Carbon           v]   [Services...]            |
-| Style   purer Guarani, version 1      Glossary  version 12     |
-| Send    [x] Greek  [x] KJV  [ ] RVG (no permission recorded)   |
-| Examples from approved verses [80]                             |
+| Book [Mark v]  Chapters [4] to [4]  [Only verses that need  v] |
+| Style notes  [Use a fairly pure Guarani. Prefer a native...  ] |
+| Estimate     41 verses in 4 requests        Stop at $ [5.00]   |
 |                                                                |
-| Estimated cost  $1.80        Stop if it passes  [$5.00]        |
-|                                                                |
-| [Show what will be sent]              [Draft]  [Stop]          |
+| [Show What Will Be Sent...]        [Start Drafting]  [Stop]    |
+| [#####       ]  Mark 4:13-24: waiting for the answer           |
 |----------------------------------------------------------------|
-| Mark 4:1-20    20 verses saved, 2 with warnings                |
-| Mark 4:21-34   waiting for the answer                          |
+| Mark 4                                                         |
+| 1 (wording) to review                                          |
+| 2 (wording) to review                                          |
+|     The model is unsure of: (word)                             |
 +----------------------------------------------------------------+
 ```
 
-For each passage Verdad:
+Verdad divides the chosen chapters into passages of up to 12 verses that end with a
+sentence where possible. For each passage it:
 
 1. **Collects the source material:** the Greek words with their parsing and
-   glosses, the KJV, the glossary terms that occur, and similar verses that have
-   already been approved.
-2. **Sends the whole passage** for context, and asks for one text per verse.
+   glosses, the KJV if it is installed, the agreed terms that occur, up to 80
+   approved verses that share uncommon words with the passage, three verses on
+   each side, and the reasons for any earlier rejection.
+2. **Sends the whole passage** for context, and asks for one text per verse and for
+   the words the model isn't sure of.
 3. **Checks the answer:** every verse is present, none is added, and the text isn't
-   cut off. A bad answer is asked for again once, then reported.
-4. **Saves the drafts** and the details of the run as records.
-5. **Runs the automatic checks** and saves their results.
+   cut off. A muddled answer is asked for again once. After that, or when the
+   service refuses, the passage is halved until only the difficult verse is left,
+   and that verse is reported.
+4. **Runs the automatic checks.**
+5. **Saves the drafts**, the results of the checks and the details of the run as
+   records.
 
 Finished passages are saved as they arrive. If the program is closed or the
 connection fails, drafting again skips the verses that are done.
+
+Changing the style notes adds a `policy` record, so the history shows which notes
+applied when. The notes are also in the record of every run.
+
+### Automatic checks
+
+| Check | Reports | Weight |
+| --- | --- | --- |
+| `characters` | Characters that the language doesn't use, such as Greek letters or digits | Warning |
+| `english` | Five or more English words in a row taken over from the KJV | Important |
+| `length` | A draft much shorter or longer than its Greek | Warning |
+| `unsure` | Words the model marked as uncertain | Warning |
+
+An important problem means that a second reviewer has to agree. Checks for readings
+where the Textus Receptus differs from modern editions, for wording copied from
+published Bibles, for the glossary and for spelling are still to be written.
 
 ### Talking to the services
 
 Gemini, OpenRouter and Ollama (for a model on our own server) all accept the same
 kind of request, usually called "OpenAI-compatible chat completions". One piece of
-code can therefore serve all three; a service is only a name, an address, a list
-of models and a key. Small differences between them still need testing.
+code therefore serves all three; a service is only a name, an address, a list
+of models and a key. It is tested against answers as the services document them,
+but not yet with a real key.
 
 - Verdad already uses libcurl for web requests, so this adds no large dependency.
 - Requests run in the background, so the rest of Verdad stays usable.
 - "Too busy" answers are retried after a growing pause. Refused answers, and ones
   the service stops because they resemble existing text, are shown by verse.
-- The spending limit uses the token counts the service reports. It is a safety
-  net; a limit set at the service itself is still wise.
+- The spending limit uses the cost or token counts the service reports. Before each
+  request Verdad adds an estimate of what it will cost. This is a safety net; a
+  limit set at the service itself is still wise.
+- OpenRouter lists its prices. Gemini doesn't, so Verdad has a short price list of
+  its own (`kListedPrices` in `src/project/AiServices.cpp`), which will go out of
+  date. The prices can be changed in the AI settings.
 - Translation models that don't take this kind of request, such as MADLAD-400,
   can be run by a separate script that writes a `.jsonl` file for Verdad to import.
 
@@ -304,14 +334,16 @@ of models and a key. Small differences between them still need testing.
 - Keys are kept in `ai-services.conf` in the user's own settings folder, readable
   only by that user. They are never written to the project database, exports, logs
   or run records, and the window shows only the last four characters.
-- A key can also come from an environment variable, for anyone who prefers not to
-  store it.
+- A key can also come from an environment variable (`GEMINI_API_KEY` or
+  `OPENROUTER_API_KEY`), for anyone who prefers not to store it.
+- A key is only sent over a secure connection or to the same computer, and never to
+  another address the service refers to.
 
 ### Which texts may be sent
 
-Each source text in a project has a setting for whether it may be sent to an AI
-service, and a note saying why. The Greek and the KJV are allowed. The RVG is for
-reviewers only until its owner gives permission, because a draft made from it
+Verdad sends the Greek, the KJV, and the project's own wording, and nothing else.
+**Show What Will Be Sent** shows every request in full. The RVG is for reviewers
+only until its owner gives permission, because a draft made from it
 might count as an adaptation of a copyrighted text. The run record lists what was
 sent, so the origin of any verse can be shown later.
 
@@ -322,7 +354,7 @@ sent, so the origin of any verse can be shown later.
   from the modules installed on that computer.
 - **Drafts:** side by side, with the differences between them highlighted.
 - **Checks:** shown as plain messages beside the text they refer to.
-- **Drafting:** the **Draft with AI...** button opens the window described above.
+- **Drafting:** a button opens the drafting window described above.
 - **Decision:** accept, edit, flag or reject from the keyboard, then move to the
   next verse. There is no "accept all".
 - **Around it:** the verses before and after, the glossary, and "how was this word
@@ -349,7 +381,7 @@ copy the reviewer already has installed.
 ## Order of work
 
 1. Project database and the rules above, with tests and no interface (done)
-2. Drafting code and its window, with one hosted service
+2. Drafting code and its window (done, but not yet tried with a real service)
 3. Review screen, tried on one chapter of Mark
 4. Passing records by file, for reviewers who use Verdad on other computers
 5. Review server, so that nobody has to pass files
@@ -359,8 +391,8 @@ Steps 1 to 3 are the least that lets one person draft, review and approve a
 chapter. Some reviewers will use Verdad and some a browser, so steps 4 to 6 are all
 expected, but the trial chapter should come first.
 
-The drafting code is kept apart from its window. Tests can then run it against
-recorded answers, without a connection or any cost.
+The drafting code is kept apart from its window. Its tests
+(`tests/DraftingTests.cpp`) use a pretend service, without a connection or any cost.
 
 The project code has a folder of its own, because `src/translation/` holds Verdad's
 dictionary and morphology code. It includes a small JSON reader and writer, and its

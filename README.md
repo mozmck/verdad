@@ -106,9 +106,15 @@ AI assistance.
   Verdad's storage, given tags and notes, indexed for search, and browsed like
   general-book modules. Imported files can be removed from the import dialog.
   PDF import requires `pdftotext`.
+- First drafts of a New Testament translation from the Greek Textus Receptus,
+  made by an AI model at Gemini, OpenRouter, or another OpenAI-compatible
+  service, or by Ollama on your own computer. Every request can be read before
+  it is sent, and a spending limit applies. Reviewing the drafts in Verdad is
+  planned; see `doc/translation-project-design.md`.
 - Settings export and import for preferences, tags, reading plans, and
   Studypads through `verdad_settings.zip`. Dictionaries, imported documents,
-  search indexes, and semantic packs are not included.
+  search indexes, semantic packs, translation projects, and API keys are not
+  included.
 - A configurable user-data directory suitable for Syncthing or another file
   synchronization tool. Verdad monitors it and reloads tags, reading plans, and
   clean Studypad files after external changes settle; unsaved studypad edits are
