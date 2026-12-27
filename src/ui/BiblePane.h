@@ -175,6 +175,7 @@ private:
     Fl_Button* parallelAddButton_;
     Fl_Button* strongsToggleButton_;
     Fl_Button* morphToggleButton_;
+    Fl_Button* glossToggleButton_ = nullptr;
     Fl_Button* footnotesToggleButton_;
     Fl_Button* crossRefsToggleButton_;
     Fl_Button* highlightToggleButton_ = nullptr;
@@ -231,6 +232,12 @@ private:
 
     /// Update the chapter text display
     void updateDisplay();
+
+    /// Whether any Bible on display has glosses for its words.
+    bool shownBiblesHaveGlosses() const;
+
+    /// Gray out the gloss button when no Bible on display has glosses.
+    void syncGlossButton();
     bool canUpdateVerseSelectionInPlace() const;
     void syncVerseSelectionInPlace(int oldVerse, int newVerse);
     void ensureCurrentVerseSelectionStyle();
@@ -286,6 +293,7 @@ private:
     static void onRedWordsToggle(Fl_Widget* w, void* data);
     static void onStrongsToggle(Fl_Widget* w, void* data);
     static void onMorphToggle(Fl_Widget* w, void* data);
+    static void onGlossToggle(Fl_Widget* w, void* data);
     static void onFootnotesToggle(Fl_Widget* w, void* data);
     static void onCrossRefsToggle(Fl_Widget* w, void* data);
     static void onHighlightTagsToggle(Fl_Widget* w, void* data);

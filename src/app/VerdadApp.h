@@ -108,6 +108,8 @@ public:
         bool showWordsOfChristRed = true;
         bool showStrongsMarkers = false;
         bool showMorphMarkers = false;
+        /// Short meanings below the words of Bibles that have them.
+        bool showGlosses = false;
         bool showFootnoteMarkers = true;
         bool showCrossReferenceMarkers = true;
         /// Highlight tagged verses with their tag's highlight color.

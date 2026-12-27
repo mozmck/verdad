@@ -502,6 +502,9 @@ void appendFeatureLabel(std::vector<std::string>& labels,
     }
 }
 
+// SWORD renamed OSISRuby to OSISGlosses; modules use either name.
+constexpr const char* kGlossFilters[] = {"OSISGlosses", "OSISRuby"};
+
 std::vector<std::string> moduleFeatureLabels(sword::SWModule* mod) {
     std::vector<std::string> labels;
 
@@ -518,7 +521,6 @@ std::vector<std::string> moduleFeatureLabels(sword::SWModule* mod) {
     static const char* kVariants[] = {"ThMLVariants", "OSISVariants"};
     static const char* kXlit[] = {"OSISXlit"};
     static const char* kEnum[] = {"OSISEnum"};
-    static const char* kGlosses[] = {"OSISGlosses", "OSISRuby"};
     static const char* kMorphemeSeg[] = {"OSISMorphSegmentation"};
 
     if (moduleHasAnyGlobalOption(mod, kHeadings)) {
@@ -563,7 +565,7 @@ std::vector<std::string> moduleFeatureLabels(sword::SWModule* mod) {
     if (moduleHasAnyGlobalOption(mod, kEnum)) {
         appendFeatureLabel(labels, "Enumerations");
     }
-    if (moduleHasAnyGlobalOption(mod, kGlosses)) {
+    if (moduleHasAnyGlobalOption(mod, kGlossFilters)) {
         appendFeatureLabel(labels, "Glosses");
     }
     if (moduleHasAnyGlobalOption(mod, kMorphemeSeg)) {
@@ -1780,6 +1782,30 @@ std::string buildStrongsMarkerHtml(const HoverMeta& meta) {
     }
     out += "</small></span>";
     return out;
+}
+
+/// Read SWORD's markup for a glossed word,
+/// "<ruby><rb>word</rb><rp>(</rp><rt>gloss</rt><rp>)</rp></ruby>".
+/// Returns the position after it, or npos when `pos` is something else.
+size_t parseGlossedWord(const std::string& html,
+                        size_t pos,
+                        std::string& wordHtml,
+                        std::string& glossHtml) {
+    static const std::string kOpen = "<ruby><rb>";
+    static const std::string kMiddle = "</rb><rp>(</rp><rt>";
+    static const std::string kClose = "</rt><rp>)</rp></ruby>";
+
+    if (html.compare(pos, kOpen.size(), kOpen) != 0) return std::string::npos;
+    const size_t wordStart = pos + kOpen.size();
+    const size_t wordEnd = html.find(kMiddle, wordStart);
+    if (wordEnd == std::string::npos) return std::string::npos;
+    const size_t glossStart = wordEnd + kMiddle.size();
+    const size_t glossEnd = html.find(kClose, glossStart);
+    if (glossEnd == std::string::npos) return std::string::npos;
+
+    wordHtml = html.substr(wordStart, wordEnd - wordStart);
+    glossHtml = trimCopy(html.substr(glossStart, glossEnd - glossStart));
+    return glossEnd + kClose.size();
 }
 
 std::string stripTags(const std::string& html) {
@@ -3178,7 +3204,14 @@ std::string wrapWordWrapperTextForMarkerLayout(const std::string& html) {
             continue;
         }
 
-        out += openTag;
+        static const std::string kPlainWord = R"(<span class="w")";
+        if (inner.find("gloss-marker", markerPos) != std::string::npos &&
+            openTag.compare(0, kPlainWord.size(), kPlainWord) == 0) {
+            out += R"(<span class="w glossed")";
+            out.append(openTag, kPlainWord.size(), std::string::npos);
+        } else {
+            out += openTag;
+        }
         out += R"(<span class="wt">)";
         out.append(inner, 0, markerPos);
         out += "</span>";
@@ -3208,6 +3241,12 @@ size_t trailingPunctuationTokenLength(std::string_view text, size_t pos) {
     case '"':
     case '\'':
         return 1;
+    case 0xC2: // middle dot, the Greek semicolon
+        if (pos + 2 <= text.size() &&
+            static_cast<unsigned char>(text[pos + 1]) == 0xB7) {
+            return 2;
+        }
+        break;
     case 0xE2:
         if (pos + 3 <= text.size() &&
             static_cast<unsigned char>(text[pos + 1]) == 0x80) {
@@ -3395,6 +3434,7 @@ bool mayContainMorphOrStrongsMarkup(const std::string& html) {
         html.find("passagestudy.jsp") != std::string::npos ||
         html.find("<w") != std::string::npos ||
         html.find("<W") != std::string::npos ||
+        html.find("<ruby>") != std::string::npos ||
         html.find("strongs:") != std::string::npos ||
         html.find("STRONGS:") != std::string::npos ||
         html.find("morph:") != std::string::npos ||
@@ -4344,10 +4384,11 @@ bool SwordManager::initialize() {
             mgr_->augmentModules(path.c_str());
         }
 
-        // Enable global options for Strong's numbers and morphology
+        // Enable global options for Strong's numbers, morphology and glosses
         mgr_->setGlobalOption("Strong's Numbers", "On");
         mgr_->setGlobalOption("Morphological Tags", "On");
         mgr_->setGlobalOption("Lemmas", "On");
+        mgr_->setGlobalOption("Glosses", "On");
         mgr_->setGlobalOption("Headings", "On");
         mgr_->setGlobalOption("Footnotes", "On");
         mgr_->setGlobalOption("Cross-references", "On");
@@ -4597,6 +4638,7 @@ std::string SwordManager::getVersePlainText(const std::string& moduleName,
         {"Strong's Numbers", "Off"},
         {"Morphological Tags", "Off"},
         {"Lemmas", "Off"},
+        {"Glosses", "Off"},
         {"Footnotes", "Off"},
         {"Cross-references", "Off"},
         {"Headings", "Off"},
@@ -4618,6 +4660,7 @@ std::string SwordManager::getVerseInsertText(const std::string& moduleName,
         {"Strong's Numbers", "Off"},
         {"Morphological Tags", "Off"},
         {"Lemmas", "Off"},
+        {"Glosses", "Off"},
         {"Footnotes", "Off"},
         {"Cross-references", "Off"},
         {"Headings", "Off"},
@@ -5987,6 +6030,8 @@ std::vector<SearchResult> SwordManager::search(
     sword::SWModule* mod = getModule(moduleName);
     if (!mod) return results;
 
+    ScopedGlobalOptionOverride options(mgr_.get(), {{"Glosses", "Off"}});
+
     // Set up scope key if provided
     sword::ListKey scopeKey;
     sword::SWKey* scopePtr = nullptr;
@@ -6047,6 +6092,7 @@ std::vector<SearchResult> SwordManager::searchStrongs(
     sword::SWModule* mod = getModule(moduleName);
     if (!mod) return results;
 
+    ScopedGlobalOptionOverride options(mgr_.get(), {{"Glosses", "Off"}});
     std::string query = "Word//Lemma./" + normalizedStrong;
     sword::ListKey& resultKeys = mod->search(query.c_str(), -2);
 
@@ -6362,6 +6408,11 @@ bool SwordManager::moduleHasMorph(const std::string& moduleName) const {
         return filters.find("Morph") != std::string::npos;
     }
     return false;
+}
+
+bool SwordManager::moduleHasGlosses(const std::string& moduleName) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return moduleHasAnyGlobalOption(getModule(moduleName), kGlossFilters);
 }
 
 bool SwordManager::moduleIsDailyDevotion(const std::string& moduleName) const {
@@ -6699,6 +6750,29 @@ std::string SwordManager::postProcessHtml(const std::string& html) const {
         if (!isClosing && isInlineStrongMarkerTag(rawTag, tagName)) {
             pos = tagEnd + 1;
             continue;
+        }
+
+        if (!isClosing && tagName == "ruby") {
+            std::string word;
+            std::string gloss;
+            const size_t blockEnd = parseGlossedWord(html, pos, word, gloss);
+            if (blockEnd != std::string::npos) {
+                // Any Strong's and morphology codes that follow are added to
+                // this same wrapper, below the gloss.
+                const size_t start = out.size();
+                std::string wrapped = buildWordSpanOpenTag(HoverMeta{}) + word;
+                if (!gloss.empty()) {
+                    wrapped += "<span class=\"verdad-inline-marker gloss-marker\">" +
+                               gloss + "</span>";
+                }
+                wrapped += "</span>";
+                appendCollapsedHtmlFragment(out, wrapped, prevPlainSpace);
+                lastTarget.start = start;
+                lastTarget.end = out.size();
+                lastTarget.valid = true;
+                pos = blockEnd;
+                continue;
+            }
         }
 
         if (!isClosing && tagName == "w") {

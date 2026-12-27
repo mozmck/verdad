@@ -777,6 +777,14 @@ span.verdad-inline-marker small {
     font-size: 0.75em;
 }
 
+/* Short meanings below the words, shown with the Gloss button. */
+span.gloss-marker {
+    margin: 0 4px 2px 4px;
+    font-size: 0.75em;
+    line-height: 1.1;
+    white-space: normal;
+}
+
 /* Help content */
 div.help-doc h1 {
     color: #1a5276;
