@@ -323,6 +323,15 @@ private:
     std::string lastHoverModule_;
     std::string lastHoverTitle_;
 
+    // Where one character is drawn, relative to its fragment.
+    struct CharSpan {
+        int left = 0;
+        int right = 0;
+        // First character after this one and the marks attached to it.
+        int next = 0;
+        bool rtl = false;
+    };
+
     struct TextFragment {
         std::string text;
         // Document-space position. Convert to/from widget coordinates at the
@@ -330,7 +339,16 @@ private:
         litehtml::position pos;
         std::vector<int> byteOffsets;
         std::vector<int> xOffsets;
+        // One per character, only for text containing Hebrew or Arabic.
+        std::vector<CharSpan> bidiSpans;
+        bool rtl = false;
         int parallelColumn = -1;
+
+        CharSpan charSpan(int index) const {
+            if (!bidiSpans.empty()) return bidiSpans[static_cast<size_t>(index)];
+            const size_t at = static_cast<size_t>(index);
+            return {xOffsets[at], xOffsets[at + 1], index + 1, false};
+        }
     };
 
     // Precomputed parallel column boundaries for the current layout.
@@ -381,6 +399,8 @@ private:
     void notifyScrollChanged(int oldScrollY);
     void populateTextFragmentMetrics(TextFragment& fragment,
                                      litehtml::uint_ptr hFont);
+    /// Locate the characters of a fragment containing right-to-left text.
+    static void populateBidiSpans(TextFragment& fragment);
     void rebuildTextFragments();
     int findTextFragmentForDrawRun(const TextFragment& fragment) const;
 

@@ -154,6 +154,11 @@ small em.morph {
     display: none;
 }
 
+/* Text from right-to-left modules, such as Hebrew Bibles */
+.rtl {
+    direction: rtl;
+}
+
 /* Verse display - verse-per-line mode (default) */
 div.chapter {
     line-height: 1.24;

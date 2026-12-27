@@ -170,9 +170,37 @@ void breaksBetween(const std::string& html, const std::string& first,
     }
 }
 
+/// `words` must run from right to left on one line that ends at `width`.
+void runsRightToLeft(const std::string& html, const std::vector<std::string>& words,
+                     int width) {
+    LayoutContainer container;
+    container.layout(html, width);
+    float edge = static_cast<float>(width);
+    size_t found = 0;
+    for (const auto& run : container.runs) {
+        auto text = run.text;
+        while (!text.empty() && text.back() == ' ') text.pop_back();
+        if (found == words.size() || text != words[found]) continue;
+        const float right = static_cast<float>(run.pos.x + run.pos.width);
+        if (right > edge + 0.1f || (found == 0 && right < edge - 0.1f)) break;
+        edge = static_cast<float>(run.pos.x);
+        ++found;
+    }
+    if (found != words.size()) {
+        std::cerr << "Not in right-to-left order: " << html << '\n';
+        ++failures;
+    }
+}
+
 }
 
 int main() {
+    // A verse number, then Hebrew words, the last ending with a sof pasuq.
+    runsRightToLeft("<div style='direction: rtl'><a href='#'><sup>1</sup></a> "
+                    "\xD7\x90\xD7\x91 \xD7\x92\xD7\x93 \xD7\x94\xD7\x95\xD7\x83</div>",
+                    {"1", "\xD7\x90\xD7\x91", "\xD7\x92\xD7\x93",
+                     "\xD7\x94\xD7\x95\xD7\x83"}, 400);
+
     for (int width = 70; width <= 140; ++width) {
         attached("Before <b>word</b>.", "word", ".", width);
         attached("Before <span>word</span><a class='noteMarker' href='#note'>a</a>", "word", "a", width);

@@ -58,6 +58,12 @@ bool containsNonWhitespace(std::string_view text) {
     return false;
 }
 
+/// Extra class for a block holding this module's text. litehtml only puts
+/// Hebrew and Arabic lines in reading order when the block says so.
+const char* directionClass(const sword::SWModule* mod) {
+    return mod && mod->getDirection() == sword::DIRECTION_RTL ? " rtl" : "";
+}
+
 void appendInt(std::string& out, int value) {
     char buf[24];
     auto [ptr, ec] = std::to_chars(buf, buf + sizeof(buf), value);
@@ -1565,12 +1571,13 @@ int findGeneralBookTocIndex(const std::vector<GeneralBookTocEntry>& toc,
     return -1;
 }
 
-std::string renderGeneralBookSectionHtml(const GeneralBookTocEntry& entry,
+std::string renderGeneralBookSectionHtml(const sword::SWModule* mod,
+                                         const GeneralBookTocEntry& entry,
                                          const std::string& text) {
     if (trimCopy(text).empty()) return "";
 
     std::ostringstream html;
-    html << "<div class=\"general-book\">\n";
+    html << "<div class=\"general-book" << directionClass(mod) << "\">\n";
     html << "<div class=\"entry-key\">" << htmlEscapeAttr(entry.label)
          << "</div>\n";
     html << text << "\n";
@@ -4197,7 +4204,9 @@ std::string SwordManager::renderPreparedChapterTextLocked(
     std::string html;
     html.reserve(prepared.chapterHeadingHtml.size() +
                  prepared.verses.size() * 96 + 128);
-    html += "<div class=\"chapter\">\n";
+    html += "<div class=\"chapter";
+    html += directionClass(mod);
+    html += "\">\n";
 
     if (prepared.chapterHeadingHtml.empty()) {
         html += "<div class=\"chapter-heading\">CHAPTER ";
@@ -4526,7 +4535,7 @@ std::string SwordManager::getVerseText(const std::string& moduleName,
     }
 
     std::ostringstream html;
-    html << "<div class=\"chapter\">\n";
+    html << "<div class=\"chapter" << directionClass(mod) << "\">\n";
     if (!preverseHeadingHtml.empty()) {
         html << preverseHeadingHtml;
     }
@@ -4756,6 +4765,7 @@ std::string SwordManager::getParallelText(
         info.innerOpen.reserve(32);
         info.innerOpen += "<div class=\"";
         info.innerOpen += cellClass;
+        info.innerOpen += directionClass(info.mod);
         info.innerOpen += "\">";
 
         columns.push_back(std::move(info));
@@ -4958,7 +4968,9 @@ std::string SwordManager::getInterlinearText(
             html += module.columnAttr;
             html += "\" title=\"Choose a different Bible\">";
             html += module.nameAttr;
-            html += "</a></span> <span class=\"interlinear-text\">";
+            html += "</a></span> <span class=\"interlinear-text";
+            html += directionClass(module.module);
+            html += "\">";
 
             std::string verseText = getOrRenderVerseHtmlLocked(
                 module.module, module.name, verseRef);
@@ -5017,7 +5029,9 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
         perf::StepTimer assembleTimer;
         std::string html;
         html.reserve(text.size() + key.size() + 64);
-        html += "<div class=\"commentary\">\n";
+        html += "<div class=\"commentary";
+        html += directionClass(mod);
+        html += "\">\n";
         html += "<h3>";
         html += key;
         html += "</h3>\n";
@@ -5051,7 +5065,9 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
         html += "<div class=\"commentary-heading\"><h3>";
         html += escapedKey;
         html += "</h3></div>\n";
-        html += "<div class=\"commentary\">\n";
+        html += "<div class=\"commentary";
+        html += directionClass(mod);
+        html += "\">\n";
         html += text;
         html += "</div>\n";
         return finalizeHtml(std::move(html), assembleTimer.elapsedMs());
@@ -5157,7 +5173,9 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
         if (separated) {
             html += "<div class=\"commentary-separator\"></div>";
         }
-        html += "<div class=\"commentary-entry\">";
+        html += "<div class=\"commentary-entry";
+        html += directionClass(mod);
+        html += "\">";
         if (hasVerseText) {
             html += verseText;
         } else {
@@ -5346,7 +5364,7 @@ std::string SwordManager::getDictionaryEntry(const std::string& moduleName,
     }
 
     std::ostringstream html;
-    html << "<div class=\"dictionary\">\n";
+    html << "<div class=\"dictionary" << directionClass(mod) << "\">\n";
     html << "<div class=\"entry-key\">" << htmlEscapeAttr(displayKey) << "</div>\n";
     if (moduleHasFeature(mod, "GreekDef") || moduleHasFeature(mod, "HebrewDef")) {
         text = linkifyLexiconReferences(text);
@@ -5507,7 +5525,7 @@ std::string SwordManager::getGeneralBookEntry(const std::string& moduleName,
         }
         std::string text = std::string(mod->renderText().c_str());
         text = this->postProcessHtml(text);
-        std::string html = renderGeneralBookSectionHtml(entry, text);
+        std::string html = renderGeneralBookSectionHtml(mod, entry, text);
         if (!trimCopy(html).empty()) {
             return html;
         }
@@ -5530,7 +5548,7 @@ std::string SwordManager::getGeneralBookEntry(const std::string& moduleName,
         text = this->postProcessHtml(text);
         if (!trimCopy(text).empty()) {
             std::ostringstream html;
-            html << "<div class=\"general-book\">\n";
+            html << "<div class=\"general-book" << directionClass(mod) << "\">\n";
             html << "<div class=\"entry-key\">" << htmlEscapeAttr(lookupKey) << "</div>\n";
             html << text;
             html << "</div>\n";

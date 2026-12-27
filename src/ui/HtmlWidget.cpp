@@ -1,6 +1,8 @@
 #include "ui/HtmlWidget.h"
 #include "app/PerfTrace.h"
 #include "app/VerdadApp.h"
+#include "ui/BidiLayout.h"
+#include "ui/TextBoundary.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Tooltip.H>
@@ -1079,6 +1081,55 @@ void HtmlWidget::populateTextFragmentMetrics(TextFragment& fragment,
         fragment.byteOffsets.push_back(static_cast<int>(i));
         fragment.xOffsets.push_back(cursorX);
     }
+    populateBidiSpans(fragment);
+}
+
+void HtmlWidget::populateBidiSpans(TextFragment& fragment) {
+    fragment.bidiSpans.clear();
+    fragment.rtl = false;
+    // Every right-to-left letter starts with a byte of 0xD6 or above.
+    if (std::none_of(fragment.text.begin(), fragment.text.end(), [](char ch) {
+            return static_cast<unsigned char>(ch) >= 0xD6;
+        })) {
+        return;
+    }
+    const BidiParagraph bidi = resolveBidiParagraph(fragment.text);
+    if (bidi.levels.empty()) return;
+    fragment.rtl = bidi.isRtl();
+
+    // Group each letter with its vowel points and accents, which take no
+    // width of their own.
+    const int charCount = static_cast<int>(fragment.byteOffsets.size()) - 1;
+    std::vector<int> starts;
+    std::vector<unsigned char> levels;
+    int totalWidth = 0;
+    for (int ch = 0; ch < charCount;) {
+        const int byteStart = fragment.byteOffsets[ch];
+        const int byteEnd = nextCharacterBoundary(fragment.text, byteStart);
+        starts.push_back(ch);
+        levels.push_back(bidi.levels[static_cast<size_t>(byteStart)]);
+        totalWidth += fragment.xOffsets[ch + 1] - fragment.xOffsets[ch];
+        do {
+            ++ch;
+        } while (ch < charCount && fragment.byteOffsets[ch] < byteEnd);
+    }
+
+    // Fit the letters to the width the whole run was laid out with.
+    const int runWidth = static_cast<int>(fragment.pos.width);
+    auto fitted = [&](int x) {
+        return runWidth > 0 && totalWidth > 0 ? x * runWidth / totalWidth : x;
+    };
+    fragment.bidiSpans.resize(static_cast<size_t>(charCount));
+    int x = 0;
+    for (int index : bidiVisualOrder(levels)) {
+        const size_t cluster = static_cast<size_t>(index);
+        const int start = starts[cluster];
+        const int end = cluster + 1 < starts.size() ? starts[cluster + 1] : charCount;
+        const int width = fragment.xOffsets[start + 1] - fragment.xOffsets[start];
+        const CharSpan span{fitted(x), fitted(x + width), end, levels[cluster] % 2 != 0};
+        std::fill(fragment.bidiSpans.begin() + start, fragment.bidiSpans.begin() + end, span);
+        x += width;
+    }
 }
 
 void HtmlWidget::rebuildTextFragments() {
@@ -1253,8 +1304,9 @@ bool HtmlWidget::screenPointForSelectionBoundary(const SelectionPoint& point,
     }
 
     drawChar = std::clamp(drawChar, 0, charCount - 1);
-    int startX = fragment.xOffsets[drawChar];
-    int endX = fragment.xOffsets[drawChar + 1];
+    const CharSpan span = fragment.charSpan(drawChar);
+    int startX = span.left;
+    int endX = span.right;
     screenX = x() - scrollX_ +
               static_cast<int>(fragment.pos.x) +
               startX + std::max(0, (endX - startX) / 2);
@@ -1302,9 +1354,19 @@ HtmlWidget::SelectionPoint HtmlWidget::hitTestSelectionPoint(int screenX,
         int charCount = static_cast<int>(fragment.byteOffsets.size()) - 1;
         int charIndex = 0;
         if (docX <= left) {
-            charIndex = 0;
+            charIndex = fragment.rtl ? charCount : 0;
         } else if (docX >= right) {
-            charIndex = charCount;
+            charIndex = fragment.rtl ? 0 : charCount;
+        } else if (!fragment.bidiSpans.empty()) {
+            const int localX = docX - left;
+            charIndex = fragment.rtl ? 0 : charCount;
+            for (int ch = 0; ch < charCount; ch = fragment.charSpan(ch).next) {
+                const CharSpan span = fragment.charSpan(ch);
+                if (localX < span.left || localX >= span.right) continue;
+                const bool leftHalf = localX < (span.left + span.right) / 2;
+                charIndex = leftHalf == span.rtl ? span.next : ch;
+                break;
+            }
         } else {
             int localX = docX - left;
             charIndex = charCount;
@@ -1357,9 +1419,8 @@ bool HtmlWidget::hitTextFragmentAtPoint(int screenX, int screenY,
         int chars = static_cast<int>(fragment.byteOffsets.size()) - 1;
         int hitChar = -1;
         for (int ch = 0; ch < chars; ++ch) {
-            int startX = fragment.xOffsets[ch];
-            int endX = fragment.xOffsets[ch + 1];
-            if (localX >= startX && localX < endX) {
+            const CharSpan span = fragment.charSpan(ch);
+            if (localX >= span.left && localX < span.right) {
                 hitChar = ch;
                 break;
             }
@@ -1525,9 +1586,15 @@ std::string HtmlWidget::selectedTextBetween(SelectionPoint start,
             if (newLine) {
                 if (out.back() != '\n') out.push_back('\n');
             } else {
-                int prevEndX = static_cast<int>(prev.pos.x) + prev.xOffsets[prevEndChar];
-                int curStartX = static_cast<int>(fragment.pos.x) + fragment.xOffsets[charStart];
-                if (curStartX > prevEndX + 3 &&
+                const CharSpan prevSpan = prev.charSpan(prevEndChar - 1);
+                const CharSpan curSpan = fragment.charSpan(charStart);
+                const int prevX = static_cast<int>(prev.pos.x);
+                const int curX = static_cast<int>(fragment.pos.x);
+                int gap = curX + curSpan.left - (prevX + prevSpan.right);
+                if (prevSpan.rtl || curSpan.rtl) {
+                    gap = std::max(gap, prevX + prevSpan.left - (curX + curSpan.right));
+                }
+                if (gap > 3 &&
                     !std::isspace(static_cast<unsigned char>(out.back())) &&
                     !std::isspace(static_cast<unsigned char>(part.front()))) {
                     out.push_back(' ');
@@ -2970,12 +3037,32 @@ void HtmlWidget::draw_text(litehtml::uint_ptr hdc, const char* text,
             selEnd = std::clamp(selEnd, 0, drawCharCount);
             Fl_Color normalColor = fl_rgb_color(color.red, color.green, color.blue);
             Fl_Color selectedColor = FL_WHITE;
-            drawRun(0, selStart, normalColor, false);
-            drawRun(selStart, selEnd, selectedColor, true);
-            drawRun(selEnd,
-                    drawCharCount,
-                    normalColor,
-                    false);
+            if (!fragment.bidiSpans.empty()) {
+                // Redraw the whole run inside each selected letter's box, so
+                // letters keep the order and shape they have unselected.
+                fl_color(normalColor);
+                fl_draw(text, static_cast<int>(pos.x), baselineY);
+                for (int ch = selStart; ch < selEnd; ch = fragment.charSpan(ch).next) {
+                    const CharSpan span = fragment.charSpan(ch);
+                    const int boxX = static_cast<int>(pos.x) + span.left;
+                    const int boxWidth = span.right - span.left;
+                    fl_push_clip(boxX, static_cast<int>(pos.y), boxWidth,
+                                 static_cast<int>(pos.height));
+                    fl_color(FL_SELECTION_COLOR);
+                    fl_rectf(boxX, static_cast<int>(pos.y), boxWidth,
+                             static_cast<int>(pos.height));
+                    fl_color(selectedColor);
+                    fl_draw(text, static_cast<int>(pos.x), baselineY);
+                    fl_pop_clip();
+                }
+            } else {
+                drawRun(0, selStart, normalColor, false);
+                drawRun(selStart, selEnd, selectedColor, true);
+                drawRun(selEnd,
+                        drawCharCount,
+                        normalColor,
+                        false);
+            }
         } else {
             fl_color(color.red, color.green, color.blue);
             fl_draw(text, static_cast<int>(pos.x), baselineY);

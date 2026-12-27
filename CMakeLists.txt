@@ -288,6 +288,8 @@ add_executable(verdad-bench
     src/sword/SwordManager.cpp
     src/sword/SwordPaths.cpp
     src/search/SearchSnippet.cpp
+    src/ui/BidiLayout.cpp
+    src/ui/TextBoundary.cpp
     src/ui/HtmlWidget.cpp
 )
 
