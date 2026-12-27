@@ -797,6 +797,9 @@ add_custom_target(copy_runtime_assets ALL
             "${CMAKE_SOURCE_DIR}/data/help.html"
             "${CMAKE_BINARY_DIR}/data/help.html"
     COMMAND ${CMAKE_COMMAND} -E copy
+            "${CMAKE_SOURCE_DIR}/data/translation-guide.html"
+            "${CMAKE_BINARY_DIR}/data/translation-guide.html"
+    COMMAND ${CMAKE_COMMAND} -E copy
             "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
             "${CMAKE_BINARY_DIR}/data/masterRepoList.conf"
     COMMAND ${CMAKE_COMMAND} -E copy
@@ -822,6 +825,7 @@ if(WIN32)
     install(FILES
         data/master.css
         data/help.html
+        data/translation-guide.html
         data/masterRepoList.conf
         data/verdad_icon.png
         data/verdad_icon_128.png
@@ -842,6 +846,7 @@ else()
         LICENSE
         data/master.css
         data/help.html
+        data/translation-guide.html
         data/masterRepoList.conf
         data/verdad_icon.png
         data/verdad_icon_128.png
@@ -1069,6 +1074,8 @@ if(APPLE)
                 "${VERDAD_APP_RESOURCES}/master.css"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/help.html"
                 "${VERDAD_APP_RESOURCES}/help.html"
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/translation-guide.html"
+                "${VERDAD_APP_RESOURCES}/translation-guide.html"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
                 "${VERDAD_APP_RESOURCES}/masterRepoList.conf"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad_icon.png"
@@ -1138,6 +1145,8 @@ if(WIN32)
                 "${VERDAD_WIN_DIR}/data/master.css"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/help.html"
                 "${VERDAD_WIN_DIR}/data/help.html"
+        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/translation-guide.html"
+                "${VERDAD_WIN_DIR}/data/translation-guide.html"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
                 "${VERDAD_WIN_DIR}/data/masterRepoList.conf"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad_icon.png"

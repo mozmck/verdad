@@ -217,6 +217,9 @@ std::string extractStrongsToken(const std::string& query) {
     return tok;
 }
 
+constexpr const char* kHelpFile = "help.html";
+constexpr const char* kTranslationGuideFile = "translation-guide.html";
+
 const char* kFallbackHelpHtml = R"(
 <div class="help-doc">
   <h2 id="overview">Overview</h2>
@@ -3615,6 +3618,7 @@ void MainWindow::buildMenu() {
     menuBar_->add("&Tools/&Import Settings...", 0, onToolsImportSettings, this);
     menuBar_->add("&Tools/&Export Settings...", 0, onToolsExportSettings, this);
     menuBar_->add("&Help/&Help Topics", FL_F + 1, onHelpSearch, this);
+    menuBar_->add("&Help/&Translation Guide", 0, onHelpTranslation, this);
     menuBar_->add("&Help/&About Verdad", 0, onHelpAbout, this);
 }
 
@@ -4966,7 +4970,13 @@ void MainWindow::onViewCloseStudyTab(Fl_Widget* /*w*/, void* data) {
 void MainWindow::onHelpSearch(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<MainWindow*>(data);
     if (!self) return;
-    self->showSearchHelpWindow();
+    self->showHelpWindow(kHelpFile);
+}
+
+void MainWindow::onHelpTranslation(Fl_Widget* /*w*/, void* data) {
+    auto* self = static_cast<MainWindow*>(data);
+    if (!self) return;
+    self->showHelpWindow(kTranslationGuideFile);
 }
 
 void MainWindow::selectHelpTopic(int index) {
@@ -4993,16 +5003,16 @@ void MainWindow::onHelpTopicSelect(Fl_Widget* /*w*/, void* data) {
     }
 }
 
-void MainWindow::showSearchHelpWindow() {
+void MainWindow::showHelpWindow(const std::string& file, const std::string& topic) {
     if (!searchHelpWindow_) {
         searchHelpWindow_ = new Fl_Double_Window(980, 680, "Help Topics");
         searchHelpWindow_->begin();
 
-        searchHelpTopicBrowser_ = new Fl_Hold_Browser(10, 10, 220, 626);
+        searchHelpTopicBrowser_ = new Fl_Hold_Browser(10, 10, 270, 626);
         searchHelpTopicBrowser_->box(FL_DOWN_BOX);
         searchHelpTopicBrowser_->callback(onHelpTopicSelect, this);
 
-        searchHelpHtml_ = new HtmlWidget(236, 10, 734, 626);
+        searchHelpHtml_ = new HtmlWidget(286, 10, 684, 626);
         std::string cssFile = app_->getDataDir() + "/master.css";
         std::ifstream cssStream(cssFile);
         if (cssStream.is_open()) {
@@ -5013,8 +5023,15 @@ void MainWindow::showSearchHelpWindow() {
         searchHelpHtml_->setStyleOverrideCss(lastAppliedTextCss_);
         searchHelpHtml_->setLinkCallback(
             [this](const std::string& url) {
-                if (searchHelpHtml_ && !url.empty() && url[0] == '#') {
-                    searchHelpHtml_->scrollToAnchor(url.substr(1));
+                // "#topic" in the same file, or "file#topic" in another one.
+                const auto hash = url.find('#');
+                const std::string target = url.substr(0, hash);
+                const std::string anchor =
+                    hash == std::string::npos ? "" : url.substr(hash + 1);
+                if (target == kHelpFile || target == kTranslationGuideFile) {
+                    showHelpWindow(target, anchor);
+                } else if (target.empty() && searchHelpHtml_) {
+                    searchHelpHtml_->scrollToAnchor(anchor);
                 }
             });
 
@@ -5035,7 +5052,7 @@ void MainWindow::showSearchHelpWindow() {
     }
 
     searchHelpDocumentHtml_ = readFileOrFallback(
-        app_->getDataDir() + "/help.html",
+        app_->getDataDir() + "/" + file,
         kFallbackHelpHtml);
     searchHelpTopics_ = parseHelpTopics(searchHelpDocumentHtml_);
 
@@ -5048,9 +5065,8 @@ void MainWindow::showSearchHelpWindow() {
     if (searchHelpHtml_) {
         searchHelpHtml_->setHtml(searchHelpDocumentHtml_);
     }
-    if (!searchHelpTopics_.empty()) {
-        selectHelpTopic(0);
-    }
+    searchHelpWindow_->copy_label(file == kTranslationGuideFile ? "Translation Guide"
+                                                                : "Help Topics");
     if (appearanceApplied_ && searchHelpWindow_) {
         Fl_Font boldFont = app_ ? app_->boldFltkFont(lastAppliedAppFont_)
                                 : lastAppliedAppFont_;
@@ -5059,6 +5075,14 @@ void MainWindow::showSearchHelpWindow() {
                                         boldFont,
                                         lastAppliedAppFontSize_);
         if (searchHelpHtml_) searchHelpHtml_->setStyleOverrideCss(lastAppliedTextCss_);
+    }
+
+    const auto wanted = std::find_if(searchHelpTopics_.begin(), searchHelpTopics_.end(),
+                                     [&](const auto& item) { return item.first == topic; });
+    if (wanted != searchHelpTopics_.end()) {
+        selectHelpTopic(static_cast<int>(wanted - searchHelpTopics_.begin()));
+    } else if (searchHelpHtml_) {
+        searchHelpHtml_->setScrollY(0);
     }
 
     searchHelpWindow_->show();

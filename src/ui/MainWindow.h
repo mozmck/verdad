@@ -409,10 +409,11 @@ private:
     static void onViewNewStudyTab(Fl_Widget* w, void* data);
     static void onViewCloseStudyTab(Fl_Widget* w, void* data);
     static void onHelpSearch(Fl_Widget* w, void* data);
+    static void onHelpTranslation(Fl_Widget* w, void* data);
     static void onHelpAbout(Fl_Widget* w, void* data);
 
-    /// Open/search help window with search mode examples and regex tips.
-    void showSearchHelpWindow();
+    /// Show a help file of the data folder, at one of its topics if one is given.
+    void showHelpWindow(const std::string& file, const std::string& topic = "");
     void selectHelpTopic(int index);
     static void onHelpTopicSelect(Fl_Widget* w, void* data);
 

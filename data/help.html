@@ -13,8 +13,7 @@
       <li><a href="#right-pane">Commentary, Dictionary, and General Books</a></li>
       <li><a href="#studypad">Studypad and Editable Commentary</a></li>
       <li><a href="#tags">Tags</a></li>
-      <li><a href="#drafting">Drafting a Translation with AI</a></li>
-      <li><a href="#reviewing">Reviewing a Translation</a></li>
+      <li><a href="#translating">Translating the New Testament</a></li>
       <li><a href="#modules-settings">Modules and Settings</a></li>
       <li><a href="#tips">Shortcuts and Practical Tips</a></li>
     </ul>
@@ -80,30 +79,15 @@
   <p>Tagged verses in the Bible pane end with a single marker instead of one marker per tag. Hover the marker to see every tag attached to that verse, and click it to open the tag list for that verse.</p>
   <p>Inside the Tags tab, double-clicking a verse opens it in the active study tab. Middle-clicking opens it in a new study tab.</p>
 
-  <h2 id="drafting">Drafting a Translation with AI</h2>
-  <p><code>Tools &gt; Draft with AI...</code> makes first drafts of a New Testament translation from the Greek Textus Receptus. The drafts are only a starting point: people who know the language must check every verse.</p>
-  <ol>
-    <li>Click the button beside <b>Project</b> and choose <b>New Project...</b>. Describe the language and style you want.</li>
-    <li>If Verdad asks for the Greek text, choose the file <code>tr1894.sqlite3</code> with <b>Greek Text...</b> in the same menu. The project keeps a copy.</li>
-    <li>Open <b>AI Settings...</b>, choose a service, and paste your API key. <b>Get a Key...</b> opens the page where the service gives out keys. <b>Get Models</b> lists its models, and <b>Test</b> shows whether everything works.</li>
-    <li>Choose a book and chapters, then <b>Start Drafting</b>. Each passage is saved as soon as it is ready.</li>
-  </ol>
-  <p>The Greek text, the King James Version, your style notes, and earlier wording from the project are sent to the service, which charges your account for them. <b>Show What Will Be Sent...</b> shows every request in full. Drafting stops before it would go over the amount you enter, but the figures are estimates, so set a limit at the service too. With Ollama on your own computer nothing leaves it.</p>
-  <p>API keys are saved only on this computer, in <code>ai-services.conf</code> in the settings folder. They are not included in settings exports or in the project.</p>
-
-  <h2 id="reviewing">Reviewing a Translation</h2>
-  <p>The <b>Review</b> tab on the right side is where drafts are corrected and approved. It appears when you have a translation project; <code>Tools &gt; Review Translation</code> opens it at any time. The tab and the Bible pane follow each other.</p>
-  <p>At the top right, choose which verses you want to go through, such as those <b>Waiting for me</b>. <b>List</b> shows the chapter, and the arrows go to the next verse of that kind. For each verse you see the Greek words with short meanings, the Bibles you compare with, every wording so far, and the notes. Hover over a Greek word for its form, or click it for the dictionary entry. <b>Use</b> puts a wording in the editor.</p>
+  <h2 id="translating">Translating the New Testament</h2>
+  <p>Verdad can help a team to translate the New Testament from the Greek Textus Receptus. An AI model writes first drafts, and people who know the language correct and approve every verse. The <a href="translation-guide.html">Translation Guide</a> goes through the whole work step by step. It is also in the Help menu.</p>
   <ul>
-    <li><b>Approve</b>, or <code>Ctrl+Enter</code>, approves the wording as it stands in the editor and goes on to the next verse.</li>
-    <li><b>Ask Somebody</b> asks for another person's opinion. Write your question in the note first.</li>
-    <li><b>More</b> can ask for a new draft, save a comment, or make a final decision when the reviewers don't agree.</li>
+    <li><code>Tools &gt; Draft with AI...</code> makes the drafts. See <a href="translation-guide.html#drafts">Drafting a Chapter</a>.</li>
+    <li><code>Tools &gt; Review Translation</code> opens the <b>Review</b> tab on the right side, where drafts are corrected and approved. See <a href="translation-guide.html#review-verse">Reviewing a Verse</a>.</li>
+    <li>The Review tab goes with the Bible tab that is in front. See <a href="translation-guide.html#bible-pane">The Bible Pane and the Review Tab</a>.</li>
+    <li>A project can be synced between computers or sent as a zip file. See <a href="translation-guide.html#computers">Several Computers and Sending Copies</a>.</li>
   </ul>
-  <p>The note and the reasons are saved with your decision. If you ask for a new draft, the AI gets them too. Wording that you haven't approved yet stays in the editor of that verse, also when you close Verdad. The button with the project's name has the number of reviewers each verse needs, the Bibles to compare, and your name.</p>
-
-  <h3>Working on several computers</h3>
-  <p>A project is a folder in <code>translations</code> in your user data folder. If you sync that folder, you can open the project on several computers, even at the same time, and new work appears within a few seconds after it is synced. Use the same name on each of your computers, so that you count as one person.</p>
-  <p>To send a project to somebody, choose <b>Save a Copy to Send...</b>. It makes one zip file, which is opened with <b>Open a Copy or Another Folder...</b>. If that person has the project already, the new work is added to theirs, and nothing is lost. They can send a copy back in the same way. Copies contain the project's text, notes and names, but not your Bibles or keys. Projects are not included in settings exports.</p>
+  <p>The Greek text, the King James Version, your style notes, and wording from the project are sent to the AI service you choose, which charges your account for them. With Ollama on your own computer nothing leaves it. API keys are saved only on this computer, in <code>ai-services.conf</code> in the settings folder. They are not included in settings exports or in the project.</p>
 
   <h2 id="modules-settings">Modules and Settings</h2>
   <p><code>Tools &gt; Module Manager...</code> opens the built-in SWORD module manager. It can add local sources, add remote sources, refresh source content, and install or update modules. Remote sources can reveal network activity, so use local sources when that matters for your situation.</p>

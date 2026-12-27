@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Verdad Translation Guide</title>
+<link rel="stylesheet" href="master.css">
+</head>
+<body>
+<div class="help-doc">
+  <h1>Translation Guide</h1>
+  <p>This guide goes through translating the New Testament with Verdad, from an empty project to approved text. An AI model writes the first drafts from the Greek. People check, correct and approve every verse.</p>
+  <p>If you only review, read <a href="#review-tab">The Review Tab</a>, <a href="#review-verse">Reviewing a Verse</a> and <a href="#bible-pane">The Bible Pane and the Review Tab</a>. You don't need an account with an AI service.</p>
+
+  <div class="general-book-toc">
+    <div class="general-book-toc-title">Contents</div>
+    <ul>
+      <li><a href="#path">The Whole Path</a></li>
+      <li><a href="#needs">What You Need</a></li>
+      <li><a href="#project">Making the Project</a></li>
+      <li><a href="#ai-service">Connecting to an AI Service</a></li>
+      <li><a href="#drafts">Drafting a Chapter</a></li>
+      <li><a href="#review-tab">The Review Tab</a></li>
+      <li><a href="#review-verse">Reviewing a Verse</a></li>
+      <li><a href="#bible-pane">The Bible Pane and the Review Tab</a></li>
+      <li><a href="#compare">Choosing the Bibles to Compare</a></li>
+      <li><a href="#reviewers">Working with Several Reviewers</a></li>
+      <li><a href="#better-drafts">Getting Better Drafts</a></li>
+      <li><a href="#computers">Several Computers and Sending Copies</a></li>
+      <li><a href="#finishing">Finishing a Chapter</a></li>
+      <li><a href="#trouble">When Something Isn't Right</a></li>
+    </ul>
+  </div>
+
+  <h2 id="path">The Whole Path</h2>
+  <table>
+    <tr><th>Step</th><th>Who</th><th>Where</th></tr>
+    <tr><td>1. Install the Bibles and find the Greek file</td><td>Everybody; the Greek file only for whoever makes the project</td><td><a href="#needs">What You Need</a></td></tr>
+    <tr><td>2. Make the project</td><td>One person</td><td><a href="#project">Making the Project</a></td></tr>
+    <tr><td>3. Draft a chapter</td><td>Whoever has the key for the AI service</td><td><a href="#drafts">Drafting a Chapter</a></td></tr>
+    <tr><td>4. Pass the project to the others</td><td>One person</td><td><a href="#computers">Several Computers and Sending Copies</a></td></tr>
+    <tr><td>5. Review each verse</td><td>People who know the language well</td><td><a href="#review-verse">Reviewing a Verse</a></td></tr>
+    <tr><td>6. Settle questions and disagreements</td><td>The reviewers together</td><td><a href="#reviewers">Working with Several Reviewers</a></td></tr>
+    <tr><td>7. Read the finished chapter through</td><td>The reviewers</td><td><a href="#finishing">Finishing a Chapter</a></td></tr>
+  </table>
+  <p>Then go back to step 3 with the next chapter. Begin with only one chapter: the verses you approve are shown to the AI as examples, so later drafts can follow what you decided in the first ones.</p>
+
+  <h2 id="needs">What You Need</h2>
+  <ul>
+    <li><b>The same version of Verdad</b> on every computer that works on the project.</li>
+    <li><b>The King James Version</b> (module <code>KJV</code>). It is sent to the AI beside the Greek, and Verdad uses it to notice English that was left in a draft.</li>
+    <li><b>A Bible that the reviewers read easily</b>, such as the Spanish Reina Valera Gómez (<code>SpaRVG</code>).</li>
+    <li><b>A Greek Strong's dictionary</b>, so that you can click a Greek word to read about it.</li>
+    <li><b>The Greek text</b>, a file named <code>tr1894.sqlite3</code>. It is the Textus Receptus as Scrivener published it in 1894. Only the person who makes the project needs the file, because the project keeps its own copy. It doesn't come with Verdad. <code>doc/greek-source-text.md</code> in Verdad's source code tells how it is made.</li>
+    <li><b>An account and a key at an AI service</b>, only for the person who makes the drafts.</li>
+  </ul>
+  <p>Bibles and dictionaries are installed with <code>Tools &gt; Module Manager...</code></p>
+
+  <h2 id="project">Making the Project</h2>
+  <ol>
+    <li>Choose <code>Tools &gt; Review Translation</code>. The <b>Review</b> tab opens on the right side.</li>
+    <li>Click <b>Project</b> at the top left of the tab. This button opens the <b>Project menu</b>. Once a project is open, the button has the project's name.</li>
+    <li>Choose <b>New Project...</b>, fill in the form, and click <b>Create</b>.</li>
+    <li>If the tab says that the project needs the Greek text, choose <b>Greek Text...</b> in the Project menu and pick <code>tr1894.sqlite3</code>.</li>
+  </ol>
+  <table>
+    <tr><th>In the form</th><th>What to enter</th></tr>
+    <tr><td><b>Project name</b></td><td>Such as Guaraní New Testament. Its folder gets this name too.</td></tr>
+    <tr><td><b>Your name</b></td><td>It is saved with everything you do. Use the same name on each of your computers, so that you count as one person. Two people need two different names.</td></tr>
+    <tr><td><b>Translate into</b></td><td>The language, described as you would to a translator, such as modern standard Paraguayan Guaraní.</td></tr>
+    <tr><td><b>Language code</b></td><td>The short code of the language. With <code>gn</code>, the Review tab has buttons for the Guaraní letters.</td></tr>
+    <tr><td><b>Style notes</b></td><td>What kind of language you want. The AI gets these notes with every request.</td></tr>
+  </table>
+  <p>Check the name, language and code before you click <b>Create</b>, because Verdad can't change them afterwards. The style notes can be changed at any time.</p>
+  <p>Then choose <b>Number of Reviewers...</b> in the Project menu. A new project needs one person for most verses, and two for a verse with a question or a serious problem. If you work alone, set both to 1. Otherwise some verses will wait for a second person.</p>
+
+  <h2 id="ai-service">Connecting to an AI Service</h2>
+  <p>Only the person who makes the drafts does this, once on each computer that is used for drafting.</p>
+  <ol>
+    <li>Choose <code>Tools &gt; Draft with AI...</code>, then <b>AI Settings...</b></li>
+    <li>Choose a <b>Service</b>. Gemini and OpenRouter work over the internet and charge for what you use. Ollama runs a model on your own computer: it is free and sends nothing out, but such models are usually much weaker, above all in smaller languages.</li>
+    <li>Click <b>Get a Key...</b> to open the page where the service gives out keys. A key is a long password that tells the service whose account to charge. Paste it in <b>API key</b>.</li>
+    <li>Click <b>Get Models</b> and pick one from the list. If its price stays empty, look it up at the service and enter it. Verdad needs it for the estimate and the spending limit.</li>
+    <li>Click <b>Test</b>. When it says that the model answered, click <b>Save</b>.</li>
+  </ol>
+  <p>The key is saved only on this computer. It is never put in the project or in an exported settings file. Don't send it to anybody. Set a spending limit at the service too, if it offers one.</p>
+
+  <h2 id="drafts">Drafting a Chapter</h2>
+  <ol>
+    <li>Choose <code>Tools &gt; Draft with AI...</code> and pick a book and a chapter.</li>
+    <li>Leave the list beside the chapters at <b>Only verses that need a draft</b>.</li>
+    <li>Read the <b>Style notes</b> once more. Short, definite instructions work best, such as which kind of words to prefer.</li>
+    <li>Look at the <b>Estimate</b>, and enter the most you want to spend this time at <b>Stop at</b>. The cost is only an estimate until the service has answered.</li>
+    <li>Click <b>Show What Will Be Sent...</b> if you want to read the requests first. This is free.</li>
+    <li>Click <b>Start Drafting</b>.</li>
+  </ol>
+  <p>Verdad sends up to 12 verses at a time and saves each passage as soon as it comes back. You can go on using Verdad meanwhile, and even review the verses that are ready. <b>Stop</b> finishes the passage that is being drafted. If the connection fails or you close Verdad, start again later: verses that have a draft are skipped.</p>
+
+  <h3>What the AI gets</h3>
+  <p>It gets the Greek words with their forms and short meanings, the King James Version, your style notes, approved verses with similar words, the verses just before and after the passage, and what reviewers wrote when they asked for a new draft. It doesn't get the other Bibles that you compare with.</p>
+
+  <h3>Notes under a draft</h3>
+  <p>Verdad checks every draft by itself. These notes don't mean that the draft is wrong, only that you should look carefully:</p>
+  <table>
+    <tr><th>Note</th><th>What to do</th></tr>
+    <tr><td><b>The model is unsure of</b> some words</td><td>Check whether each word is real and means the right thing.</td></tr>
+    <tr><td><b>Very short</b> or <b>very long</b></td><td>Look for something that was left out or added.</td></tr>
+    <tr><td><b>Unexpected characters</b></td><td>Look for letters or signs that the language doesn't use.</td></tr>
+    <tr><td><b>Part of the text is still in English</b></td><td>Translate that part. This is a serious problem, so the verse needs as many reviewers as one with a question.</td></tr>
+  </table>
+  <p>A clean draft can still be wrong. The checks can't judge the meaning.</p>
+
+  <h2 id="review-tab">The Review Tab</h2>
+  <p>The tab is on the right side, beside Commentary and Studypad. It is there as soon as you have a project. It shows either the list of a chapter or one verse.</p>
+  <table>
+    <tr><th>Part of the tab</th><th>What it does</th></tr>
+    <tr><td>Button with the project's name</td><td>Opens the Project menu: other projects, copies, the number of reviewers, your name, and the Bibles to compare.</td></tr>
+    <tr><td>Choice at the top right</td><td>Chooses which verses you go through, such as <b>Waiting for me</b>.</td></tr>
+    <tr><td>Book, chapter and verse</td><td>Go to a place. A book or chapter opens as a list.</td></tr>
+    <tr><td>Arrows</td><td>Go to the verse before or after that fits the choice at the top right, also in another chapter.</td></tr>
+    <tr><td><b>List</b></td><td>Goes back from a verse to its chapter.</td></tr>
+    <tr><td>Greek words</td><td>Each has a short dictionary meaning below it. Hover over a word to see its form, or click it to open the dictionary entry below the tab.</td></tr>
+    <tr><td>Bibles</td><td>The same verse in the <a href="#compare">Bibles you compare with</a>.</td></tr>
+    <tr><td><b>Wordings</b></td><td>Every draft and every reviewer's wording, the newest first, with the words that differ marked. <b>Use</b> puts one in the box below.</td></tr>
+    <tr><td><b>Notes</b></td><td>What people wrote about the verse.</td></tr>
+    <tr><td><b>Before and after</b></td><td>The verses on both sides, so that you can see whether the text flows. Click one to go there.</td></tr>
+    <tr><td>Box with the wording</td><td>Here you correct the verse. This is the text that you approve.</td></tr>
+    <tr><td>Note and <b>Reason</b></td><td>What you want to tell the other reviewers, or the AI.</td></tr>
+  </table>
+
+  <h2 id="review-verse">Reviewing a Verse</h2>
+  <ol>
+    <li>Open the <b>Review</b> tab, and choose <b>Waiting for me</b> at the top right.</li>
+    <li>Click the first verse in the list.</li>
+    <li>Read the Greek with its short meanings, and the verse in your Bibles. The meanings come from a dictionary and don't always fit the passage. Where the Bibles and the Greek differ, follow the Greek.</li>
+    <li>Read the draft in the box. Then ask:
+      <ul>
+        <li>Does it say what the Greek says, with nothing added and nothing left out?</li>
+        <li>Is it natural? Would people really say it this way?</li>
+        <li>Will ordinary readers understand every word?</li>
+        <li>Are important words and names the same as in the verses before?</li>
+      </ul>
+    </li>
+    <li>Correct the wording in the box. For Guaraní, the buttons above the box type the letters that many keyboards don't have. Hold <code>Shift</code> for the capital.</li>
+    <li>If the others should know why you changed something, write a note and choose a <b>Reason</b>.</li>
+    <li>Click <b>Approve</b>, or press <code>Ctrl+Enter</code> (<code>Cmd+Enter</code> on a Mac). Verdad goes on to the next verse in your list.</li>
+  </ol>
+  <p>Approving means: this exact wording is right. If the wording is changed later, it has to be approved again.</p>
+
+  <h3>If you don't want to approve it yet</h3>
+  <table>
+    <tr><th>What you want</th><th>What to do</th></tr>
+    <tr><td>Another person's opinion</td><td>Write your question in the note and click <b>Ask Somebody</b>. The verse stays open until it is settled.</td></tr>
+    <tr><td>A new draft</td><td>Write in the note what is wrong, then choose <b>More &gt; Ask for a New Draft</b>. The verse gets one the next time its chapter is drafted, and the AI is given your note.</td></tr>
+    <tr><td>To write the verse yourself</td><td>Type it in the box and approve it. This works without a draft too.</td></tr>
+    <tr><td>Only to say something</td><td>Write it in the note and choose <b>More &gt; Save the Note as a Comment</b>. Nothing else changes.</td></tr>
+    <tr><td>To stop in the middle</td><td>Go to another verse, or close Verdad. What you wrote stays in the box of that verse, on this computer. The list says "with your unfinished changes".</td></tr>
+    <tr><td>To start again</td><td>Choose <b>More &gt; Undo My Changes</b>.</td></tr>
+    <tr><td>To change what you approved</td><td>Go to the verse, correct it, and approve it again. That takes the place of your earlier decision.</td></tr>
+  </table>
+
+  <h2 id="bible-pane">The Bible Pane and the Review Tab</h2>
+  <h3>Which Bible tab follows the Review tab?</h3>
+  <p>The Bible tab that is in front. You may have several Bible tabs, but there is only one Review tab, and it always goes with the Bible tab you see:</p>
+  <ul>
+    <li>If you go to a verse in the Review tab, the Bible tab in front goes there too.</li>
+    <li>If you click a verse in that Bible tab, or go to another chapter, the Review tab goes there.</li>
+    <li>If you bring another Bible tab to the front, the Review tab goes to the verse of that one.</li>
+  </ul>
+  <p>The Bible tabs that aren't in front stay where they are. If the Bible in front is at a place that isn't in the Greek text of the project, such as Genesis, the Review tab stays where it is.</p>
+
+  <h3>What is it for?</h3>
+  <p>It shows you the context. The Review tab has only one verse of each Bible. The Bible pane has the whole passage around it, in the Bible you choose in its toolbar. Click in the Bible text and press <code>Ctrl+P</code> to see several Bibles side by side. The <code>+</code> button in the same toolbar then adds another one. If you don't see that button, make the Bible pane wider. These Bibles have nothing to do with the ones in the Review tab, so you can have different ones in each.</p>
+  <p>The Commentary tab goes along as well. Click it to read about the verse you are reviewing, then click <b>Review</b> to go on.</p>
+
+  <h3>Looking something up without losing your place</h3>
+  <ol>
+    <li>Click <code>+</code> beside the Bible tabs, or press <code>Ctrl+T</code>. A second Bible tab opens.</li>
+    <li>Go wherever you like in it. The Review tab comes along, but wording you haven't approved is kept.</li>
+    <li>Click the first Bible tab. It is still at your verse, and the Review tab goes back there too.</li>
+  </ol>
+
+  <h2 id="compare">Choosing the Bibles to Compare</h2>
+  <p>You can choose which Bibles are shown under the Greek in the Review tab:</p>
+  <ol>
+    <li>Click the button with the project's name at the top of the Review tab.</li>
+    <li>Point to <b>Bibles to Compare</b>, then to the code of a language, such as <code>en</code> for English or <code>es</code> for Spanish.</li>
+    <li>Click a Bible to turn it on or off. A mark shows the ones that are on.</li>
+  </ol>
+  <p>The menu closes after each click, so open it again for the next Bible.</p>
+  <ul>
+    <li><b>The choice is for all verses</b>, not for one verse. To look at another Bible for only one verse, open it in the Bible pane.</li>
+    <li><b>The choice is yours alone.</b> It is kept on this computer, so each reviewer can compare with other Bibles.</li>
+    <li><b>The order</b> is the order in which you turn them on. To move a Bible to the end, turn it off and on again.</li>
+    <li><b>Until you choose,</b> Verdad shows the King James Version and a Spanish Reina Valera, if they are installed.</li>
+    <li><b>It makes no difference to the drafts.</b> The AI gets the King James Version, whether you show it or not, and none of the others.</li>
+  </ul>
+  <p>If a Bible isn't in the menu, install it first with <code>Tools &gt; Module Manager...</code></p>
+
+  <h2 id="reviewers">Working with Several Reviewers</h2>
+  <p><b>Number of Reviewers...</b> in the Project menu sets how many people must approve each verse. It is the same for everybody. A verse is approved when enough people have approved the same wording, exactly to the letter.</p>
+  <p>When a verse needs a second person, that person sees that somebody has decided already, but not what. This way they form their own opinion. After their decision, they see everything.</p>
+  <h3>Settling a verse</h3>
+  <p>A verse has to be settled when two people chose different wordings, or when somebody answered a question. Open it and read the wordings and notes. Then there are two ways:</p>
+  <ul>
+    <li><b>Agree.</b> Click <b>Use</b> beside the wording that should stay, and approve it. The verse is settled when everybody who decided about it has approved the same wording, including the person who asked.</li>
+    <li><b>Let one person decide.</b> Put the right wording in the box, write the reason in the note, and choose <b>More &gt; Final Decision...</b> It takes the place of everybody's decisions. Verdad lets anybody do this, so agree beforehand who may.</li>
+  </ul>
+  <h3>What the words after a verse mean</h3>
+  <table>
+    <tr><th>State</th><th>Meaning</th><th>What comes next</th></tr>
+    <tr><td><b>no draft</b></td><td>There is no wording yet</td><td>Draft it, or write it yourself</td></tr>
+    <tr><td><b>to review</b></td><td>Nobody has decided yet</td><td>Review it</td></tr>
+    <tr><td><b>needs a second review</b></td><td>Another person has to look at it</td><td>Somebody who hasn't decided yet reviews it</td></tr>
+    <tr><td><b>to settle</b></td><td>There are different opinions, or an answered question</td><td>Agree, or make a final decision</td></tr>
+    <tr><td><b>needs a new draft</b></td><td>A reviewer refused the drafts</td><td>Draft its chapter again, or write it yourself</td></tr>
+    <tr><td><b>the Greek has changed</b></td><td>The Greek text was corrected after the verse was approved</td><td>Compare them, and approve it again</td></tr>
+    <tr><td><b>approved</b></td><td>Enough people approved the same wording</td><td>Nothing</td></tr>
+  </table>
+
+  <h2 id="better-drafts">Getting Better Drafts</h2>
+  <ul>
+    <li><b>Approve before you go on.</b> With each request, the AI gets up to 80 approved verses that have words in common with the passage. A chapter that was corrected well helps the next one.</li>
+    <li><b>Change the style notes</b> when you keep making the same correction. For example, write which word to use for "kingdom", or which loanwords to avoid. The notes are in the <b>Draft with AI</b> window. They count for new drafts only and don't change anything that is there already.</li>
+    <li><b>Say what is wrong</b> when you ask for a new draft. "The second half is missing" helps the AI more than "bad".</li>
+    <li><b>Draft again</b> with <b>Also verses that aren't approved yet</b>, in the list beside the chapters. This makes new drafts for every verse of those chapters that isn't approved, and costs as much as the first time. The older wordings and all decisions stay.</li>
+    <li><b>Try another model</b> on the same chapter. Each draft shows which model wrote it, so you can compare them under <b>Wordings</b>.</li>
+  </ul>
+  <p>Verdad has no list of agreed words for the project yet. Until it does, the style notes are the place for them.</p>
+
+  <h2 id="computers">Several Computers and Sending Copies</h2>
+  <h3>With a synced folder</h3>
+  <p>A project is a folder inside <code>translations</code> in your user data folder. You can see where that is in <code>Tools &gt; Settings...</code> If a sync program copies the user data folder to your other computers, the project goes along, and Verdad finds it there.</p>
+  <p>The project may be open on several computers at the same time. Each one writes only to its own file, so the sync program never has to choose between two versions. New work appears a few seconds after it has been synced. If two people decided about the same verse meanwhile, both decisions are kept. If they differ, the verse has to be settled.</p>
+  <p>Wording that you haven't approved yet isn't synced. It stays on the computer where you wrote it.</p>
+
+  <h3>With a zip file</h3>
+  <ol>
+    <li>Choose <b>Save a Copy to Send...</b> in the Project menu. Verdad asks whether the other person has the project already. The first time, the Greek text goes along, which makes the file about 6 MB larger.</li>
+    <li>Send the zip file by email or in any other way.</li>
+    <li>The other person chooses <code>Tools &gt; Review Translation</code>, then <b>Open a Copy or Another Folder...</b> in the Project menu, and picks the zip file. They don't have to unpack it.</li>
+    <li>When they have finished, they send you a copy in the same way. Verdad shows whose work is in it before it is added.</li>
+  </ol>
+  <p>Nothing is lost or overwritten when a copy is added, and it does no harm to add the same one twice. A copy has the text, the notes and the names of the reviewers. It doesn't have your Bibles or your key.</p>
+
+  <h2 id="finishing">Finishing a Chapter</h2>
+  <p>The list of a chapter begins with a count, such as "38 of 41 verses approved, 2 waiting for you". To find what is left, choose one of these at the top right and use the arrows:</p>
+  <table>
+    <tr><th>Choice</th><th>Shows</th></tr>
+    <tr><td><b>Waiting for me</b></td><td>Verses that you can decide about now</td></tr>
+    <tr><td><b>Needing a second look</b></td><td>Open questions, disagreements, and verses whose Greek has changed</td></tr>
+    <tr><td><b>Not approved yet</b></td><td>Every verse that has wording but isn't approved</td></tr>
+    <tr><td><b>Approved</b></td><td>Only approved verses</td></tr>
+    <tr><td><b>Show all verses</b></td><td>Everything, also verses without a draft</td></tr>
+  </table>
+  <p>When all verses are approved, choose <b>Show all verses</b>, click <b>List</b>, and read the whole chapter aloud. Some things only show up this way, such as a name that is spelled in two ways or a sentence that doesn't join the next one. Click a verse to correct it.</p>
+  <h3>Getting the text out</h3>
+  <p>Verdad can't yet make a printed Bible or a Bible module from the approved verses. Until it can, you can copy a chapter from the list: choose <b>Approved</b>, select the text with the mouse, and press <code>Ctrl+C</code>. The words after each verse, such as "approved", are copied too.</p>
+  <h3>Keeping it safe</h3>
+  <p>The project keeps every draft, wording and decision with its name and date. Syncing isn't a backup, because a folder deleted on one computer is deleted on the others too. Now and then, use <b>Save a Copy to Send...</b> and keep the zip file somewhere else. <code>Tools &gt; Export Settings...</code> doesn't include translation projects.</p>
+
+  <h2 id="trouble">When Something Isn't Right</h2>
+  <table>
+    <tr><th>What you see</th><th>Why, and what to do</th></tr>
+    <tr><td>There is no Review tab</td><td>This computer has no project yet. Choose <code>Tools &gt; Review Translation</code>.</td></tr>
+    <tr><td>"The project needs the Greek text"</td><td>If the project is synced, wait until the file has arrived. Otherwise choose it with <b>Greek Text...</b> in the Project menu.</td></tr>
+    <tr><td>"No verse of this chapter is in the list"</td><td>Nothing in this chapter fits the choice at the top right. Follow the link to the next verse that does, or choose <b>Show all verses</b>.</td></tr>
+    <tr><td>I approved a verse, but it says "needs a second review"</td><td>It needs another person, because of the number of reviewers, or because the draft had a serious problem. If you work alone, change <b>Number of Reviewers...</b> or make a final decision.</td></tr>
+    <tr><td>I approved a verse, but it says "to settle"</td><td>Somebody chose another wording, or asked a question and hasn't agreed yet. See <a href="#reviewers">Settling a verse</a>.</td></tr>
+    <tr><td>My other computer doesn't show my work</td><td>Look whether the sync program has finished, and whether both computers have the same project open. "Some of the work from another computer is still on its way" goes away by itself when the rest has arrived.</td></tr>
+    <tr><td>I count as two people</td><td>Your name is spelled differently on your computers. Correct it with <b>Your Name...</b> in the Project menu. What you did before keeps the old name.</td></tr>
+    <tr><td>Drafting stopped before the end</td><td>The reason is shown beside the progress bar. Most often it is the spending limit, the connection, or the credit at the service. Start again, and it goes on with the verses that have no draft.</td></tr>
+    <tr><td>One verse didn't get a draft</td><td>The model refused it or gave no usable answer. The reason is under the verse in the <b>Draft with AI</b> window. Try again, try another model, or write the verse yourself.</td></tr>
+    <tr><td><b>Start Drafting</b> can't be clicked</td><td>Something is missing, such as the key or the price of the model, and the window says what. If the estimate says "Nothing to draft in these chapters", every verse has a draft already.</td></tr>
+  </table>
+  <p>For the rest of the program, see <a href="help.html">Verdad Help</a>.</p>
+</div>
+</body>
+</html>
