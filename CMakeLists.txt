@@ -551,6 +551,11 @@ if(BUILD_TESTING)
                     ${CMAKE_SOURCE_DIR}/tests/test_import_apertium_german_morphology.py
         )
         add_test(
+            NAME greek-source-importer
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/test_import_greek_source_text.py
+        )
+        add_test(
             NAME semantic-pack-builder
             COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_SOURCE_DIR}/tests/test_semantic_pack_builder.py
