@@ -1,4 +1,5 @@
 #include "app/VerdadApp.h"
+#include "project/ProjectFolder.h"
 #include "app/PlatformPaths.h"
 #include "app/PerfTrace.h"
 #include "import/ImportedModuleManager.h"
@@ -184,16 +185,7 @@ bool copyUserDataDirectory(const std::string& fromDirectory,
     }
 
     // Translation projects can hold years of work, so never replace one.
-    std::error_code ec;
-    if (fs::exists(from / "translations", ec)) {
-        fs::copy(from / "translations", to / "translations",
-                 fs::copy_options::recursive | fs::copy_options::skip_existing, ec);
-    }
-    if (ec) {
-        errorMessage = "Failed to copy the translation projects: " + ec.message();
-        return false;
-    }
-    return true;
+    return ProjectFolder::copyAll(from / "translations", to / "translations", errorMessage);
 }
 
 std::string trimCopy(const std::string& s) {
@@ -604,6 +596,8 @@ const char* rightPaneTabToken(MainWindow::RightPaneTab tab) {
         return "daily";
     case MainWindow::RightPaneTab::Documents:
         return "documents";
+    case MainWindow::RightPaneTab::Review:
+        return "review";
     }
     return "commentary";
 }
@@ -613,6 +607,7 @@ MainWindow::RightPaneTab rightPaneTabFromToken(const std::string& text) {
     if (token == "general_books") return MainWindow::RightPaneTab::GeneralBooks;
     if (token == "daily") return MainWindow::RightPaneTab::DevotionsPlans;
     if (token == "documents") return MainWindow::RightPaneTab::Documents;
+    if (token == "review") return MainWindow::RightPaneTab::Review;
     return MainWindow::RightPaneTab::Commentary;
 }
 
@@ -836,6 +831,7 @@ bool VerdadApp::initialize(int argc, char* argv[]) {
 
 int VerdadApp::run() {
     if (mainWindow_) {
+        mainWindow_->offerReviewTab();
         mainWindow_->show();
         mainWindow_->focusBiblePane();
     }
@@ -1066,12 +1062,18 @@ bool VerdadApp::setUserDataDir(const std::string& directory,
     }
 
     // Go on with the translation project in the new folder.
-    const std::string project = makeUserDataRelativePath(translationProjectSettings_.projectPath);
-    std::error_code ec;
-    if (!project.empty() && fs::path(project).is_relative() &&
-        fs::exists(fs::path(target) / project, ec)) {
-        translationProjectSettings_.projectPath =
-            normalizePath((fs::path(target) / project).string());
+    ProjectInfo project;
+    std::string ignored;
+    if (!translationProjectSettings_.projectPath.empty() &&
+        ProjectFolder::readInfo(translationProjectSettings_.projectPath, project, ignored)) {
+        for (const auto& [name, folder] :
+             ProjectFolder::projectsIn(fs::path(target) / "translations")) {
+            ProjectInfo found;
+            if (ProjectFolder::readInfo(folder, found, ignored) && found.id == project.id) {
+                translationProjectSettings_.projectPath = normalizePath(folder.string());
+                break;
+            }
+        }
     }
 
     userDataDir_ = target;
@@ -1304,6 +1306,10 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
     if (!lookup("translation_person").empty()) {
         importedProject.person = trimCopy(lookup("translation_person"));
     }
+    if (prefs.count("translation_bibles")) {
+        importedProject.bibles = splitCsv(lookup("translation_bibles"));
+        importedProject.biblesChosen = true;
+    }
 
     setTranslationProjectSettings(importedProject);
     setPreviewDictionarySettings(importedPreview);
@@ -1433,6 +1439,10 @@ void VerdadApp::savePreferences() {
         }
         if (!translationProjectSettings_.person.empty()) {
             file << "translation_person=" << translationProjectSettings_.person << "\n";
+        }
+        if (translationProjectSettings_.biblesChosen) {
+            file << "translation_bibles="
+                 << joinCsv(translationProjectSettings_.bibles) << "\n";
         }
         file << "module_manager_show_remote_warning="
              << (moduleManagerSettings_.showRemoteNetworkWarning ? 1 : 0) << "\n";
@@ -1871,7 +1881,17 @@ std::string VerdadApp::textStyleOverrideCss() const {
     css << "span.draft-number,\nh3.draft-chapter { color: " << cssHex(palette.accent) << "; }\n"
         << "span.draft-state,\ndiv.draft-note { color: " << cssHex(palette.mutedForeground)
         << "; }\n"
-        << "div.draft-problem { color: " << cssHex(palette.danger) << "; }\n";
+        << "div.draft-problem { color: " << cssHex(palette.danger) << "; }\n"
+        << "span.review-number,\nh3.review-title,\nh4.review-heading { color: "
+        << cssHex(palette.accent) << "; }\n"
+        << "span.review-state,\ndiv.review-state,\nspan.review-gloss,\nspan.review-note,\n"
+        << "div.review-note { color: " << cssHex(palette.mutedForeground) << "; }\n"
+        << "div.review-problem { color: " << cssHex(palette.danger) << "; }\n"
+        << "a.review-open,\na.review-greek-word { color: " << cssHex(palette.foreground)
+        << "; }\n"
+        << "a.review-link { color: " << cssHex(palette.link) << "; }\n"
+        << "div.review-selected { background-color: " << cssHex(palette.tagBackground)
+        << "; }\n";
     if (appearanceSettings_.themeMode == ThemeMode::Light) {
         css << "body,\n"
             << "div.chapter,\n"

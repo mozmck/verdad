@@ -5,6 +5,7 @@
 #include "search/SmartSearch.h"
 #include "ui/MonthCalendarWidget.h"
 #include "ui/ReadingPlanEditorDialog.h"
+#include "ui/ReviewPanel.h"
 #include "ui/BiblePane.h"
 #include "ui/FilterableChoiceWidget.h"
 #include "ui/FocusUtils.h"
@@ -1912,6 +1913,8 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
             documentsEditor_->focusEditor();
         } else if (tab == TopTab::Commentary && commentaryEditing_ && commentaryEditor_) {
             commentaryEditor_->focusEditor();
+        } else if (tab == TopTab::Review && reviewPanel_) {
+            reviewPanel_->takeKeyboard();
         } else if (!(previousFocus && previousFocus != tabs_ &&
                      previousFocus->visible_r() && previousFocus->take_focus())) {
             if (app_ && app_->mainWindow()) app_->mainWindow()->focusBiblePane();
@@ -1999,6 +2002,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     if (cssStream.is_open()) {
         std::string css((std::istreambuf_iterator<char>(cssStream)),
                         std::istreambuf_iterator<char>());
+        masterCss_ = css;
         if (!css.empty()) {
             if (commentaryHtml_) commentaryHtml_->setMasterCSS(css);
             if (dictionaryHtml_) dictionaryHtml_->setMasterCSS(css);
@@ -2066,6 +2070,7 @@ void RightPane::layoutTopTabContents(int tabsX, int tabsY, int tabsW, int tabsH)
     generalBooksGroup_->resize(tabsX, panelY, clampedTabsW, panelH);
     devotionsPlansGroup_->resize(tabsX, panelY, clampedTabsW, panelH);
     documentsGroup_->resize(tabsX, panelY, clampedTabsW, panelH);
+    if (reviewPanel_) reviewPanel_->resize(tabsX, panelY, clampedTabsW, panelH);
 
     int commentaryButtonsW =
         commentaryEditButton_->w() + commentarySaveButton_->w() +
@@ -2288,6 +2293,7 @@ RightPane::TopTab RightPane::visibleTopTab() const {
     if (tabs_) {
         Fl_Widget* active = tabs_->value();
         if (active == documentsGroup_) return TopTab::Documents;
+        if (reviewPanel_ && active == reviewPanel_) return TopTab::Review;
         if (active == devotionsPlansGroup_) return TopTab::DevotionsPlans;
         if (active == generalBooksGroup_) return TopTab::GeneralBooks;
         if (active == commentaryGroup_) return TopTab::Commentary;
@@ -2490,6 +2496,7 @@ void RightPane::showCommentary(const std::string& moduleName,
 
     if (tabs_ &&
         visibleTopTab() != TopTab::Documents &&
+        visibleTopTab() != TopTab::Review &&
         visibleTopTab() != TopTab::DevotionsPlans) {
         tabs_->value(commentaryGroup_);
         activeTopTab_ = TopTab::Commentary;
@@ -3040,6 +3047,10 @@ void RightPane::setDictionaryTabActive(bool dictionaryActive) {
         activeTopTab_ = TopTab::Documents;
         return;
     }
+    if (visibleTopTab() == TopTab::Review) {
+        activeTopTab_ = TopTab::Review;
+        return;
+    }
     if (visibleTopTab() == TopTab::DevotionsPlans) {
         activeTopTab_ = TopTab::DevotionsPlans;
         return;
@@ -3092,6 +3103,33 @@ void RightPane::setDocumentsTabActive(bool active) {
                             : TopTab::Commentary;
     }
     tabs_->redraw();
+}
+
+void RightPane::addReviewTab(std::shared_ptr<TranslationWorkspace> workspace) {
+    if (reviewPanel_ || !tabs_ || !documentsGroup_) return;
+    Fl_Group* before = Fl_Group::current();
+    Fl_Group::current(nullptr);
+    reviewPanel_ = new ReviewPanel(app_, std::move(workspace), documentsGroup_->x(),
+                                   documentsGroup_->y(), documentsGroup_->w(),
+                                   documentsGroup_->h());
+    Fl_Group::current(before);
+    reviewPanel_->hide();
+    tabs_->add(reviewPanel_);
+    ui_font::applyCurrentAppUiFont(reviewPanel_);
+    reviewPanel_->setMasterCss(masterCss_);
+    reviewPanel_->setStyleOverrideCss(app_->textStyleOverrideCss());
+    reviewPanel_->setTextFont(app_->textEditorFont(), app_->appearanceSettings().textFontSize);
+    tabs_->redraw();
+}
+
+void RightPane::showReviewTab() {
+    if (!tabs_ || !reviewPanel_) return;
+    showGeneralBookTocOverlay(false);
+    tabs_->value(reviewPanel_);
+    activeTopTab_ = TopTab::Review;
+    dailyWorkspaceState_.tabActive = false;
+    tabs_->redraw();
+    reviewPanel_->open();
 }
 
 void RightPane::setDailyDevotionModule(const std::string& moduleName,
@@ -3453,6 +3491,8 @@ void RightPane::refresh() {
 
     if (keepTab == TopTab::Documents) {
         setDocumentsTabActive(true);
+    } else if (keepTab == TopTab::Review) {
+        showReviewTab();
     } else if (keepTab == TopTab::DevotionsPlans) {
         setDevotionsPlansTabActive(true);
     } else {
@@ -3572,6 +3612,7 @@ void RightPane::setHtmlStyleOverride(const std::string& css) {
     if (dictionaryHtml_) dictionaryHtml_->setStyleOverrideCss(css);
     if (generalBookHtml_) generalBookHtml_->setStyleOverrideCss(css);
     if (dailyHtml_) dailyHtml_->setStyleOverrideCss(css);
+    if (reviewPanel_) reviewPanel_->setStyleOverrideCss(css);
 }
 
 void RightPane::setEditorIndentWidth(int width) {
@@ -3587,6 +3628,7 @@ void RightPane::setEditorLineHeight(double lineHeight) {
 void RightPane::setEditorTextFont(Fl_Font regularFont, Fl_Font boldFont, int size) {
     if (commentaryEditor_) commentaryEditor_->setTextFont(regularFont, boldFont, size);
     if (documentsEditor_) documentsEditor_->setTextFont(regularFont, boldFont, size);
+    if (reviewPanel_) reviewPanel_->setTextFont(regularFont, size);
 }
 
 void RightPane::populateCommentaryModules() {
@@ -6132,6 +6174,11 @@ void RightPane::onTopTabChange(Fl_Widget* /*w*/, void* data) {
             self->secondaryTabIsGeneralBooks_ = false;
             return;
         }
+    }
+
+    if (self->reviewPanel_ && active == self->reviewPanel_) {
+        self->showReviewTab();
+        return;
     }
 
     if (active == self->documentsGroup_) {

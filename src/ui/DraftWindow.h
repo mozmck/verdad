@@ -3,8 +3,7 @@
 
 #include "project/AiServices.h"
 #include "project/Drafter.h"
-#include "project/GreekSource.h"
-#include "project/ProjectDatabase.h"
+#include "ui/TranslationWorkspace.h"
 
 #include <FL/Fl_Double_Window.H>
 
@@ -28,10 +27,10 @@ class HtmlWidget;
 class VerdadApp;
 
 /// Window for making first drafts of a translation with an AI model. Drafting
-/// runs in the background with its own connection to the project file.
-class DraftWindow : public Fl_Double_Window {
+/// runs in the background with its own connection to the project.
+class DraftWindow : public Fl_Double_Window, private TranslationView {
 public:
-    explicit DraftWindow(VerdadApp* app);
+    DraftWindow(VerdadApp* app, std::shared_ptr<TranslationWorkspace> workspace);
     ~DraftWindow() override;
 
     void open();
@@ -50,17 +49,17 @@ private:
     template <void (DraftWindow::*Method)()>
     void on(Fl_Widget* widget);
 
-    std::filesystem::path projectFolder() const;
+    bool leaveProject() override;
+    void projectChanged() override;
+    void workChanged() override;
+
     std::filesystem::path aiSettingsFile() const;
-
-    void newProject();
-    void chooseProject();
-    bool openProject(const std::filesystem::path& path);
-    void chooseGreek();
-    bool openGreek(const std::filesystem::path& path);
+    void showProjectMenu();
     void editAiSettings();
+    void review();
 
-    void connectSource();
+    /// A new drafter knows the verses that were approved most recently.
+    void makeDrafter();
     void fillBooks();
     void changeBook();
     void changeFirstChapter();
@@ -68,7 +67,6 @@ private:
     void selectVerses(int& first, int& last) const;
     DraftOptions options() const;
     bool readLimit(double& limit) const;
-    std::string english(int verse);
 
     void showSetup();
     void showPlan();
@@ -77,33 +75,27 @@ private:
     /// The first thing that is still missing, or "".
     std::string whatIsMissing() const;
 
-    /// The user's name, needed for every record. False if they give none.
-    bool askName();
     /// Keep the style notes in the project if they were changed.
     bool saveStyle();
     void preview();
     void start();
     void stop();
+    /// Ask to stop if drafts are being made. False to go on with that.
+    bool stopDrafting();
     static void onPoll(void* data);
     void poll();
     void finish();
 
     VerdadApp* app_;
-    ProjectDatabase project_;
-    std::filesystem::path projectPath_;
-    GreekSource greek_;
-    std::filesystem::path greekPath_;
-    std::vector<GreekBook> books_;
+    std::shared_ptr<TranslationWorkspace> workspace_;
     std::unique_ptr<Drafter> drafter_;
     std::vector<DraftPassage> passages_;
     AiSettings ai_;
-    std::map<int, std::string> english_;    // verses read from the KJV so far
     std::map<int, std::string> failures_;   // from the last run
     std::unique_ptr<Worker> worker_;
 
     Fl_Group* form_ = nullptr;
-    Fl_Box* projectBox_ = nullptr;
-    Fl_Box* greekBox_ = nullptr;
+    Fl_Button* projectButton_ = nullptr;
     Fl_Box* modelBox_ = nullptr;
     Fl_Choice* book_ = nullptr;
     Fl_Choice* firstChapter_ = nullptr;

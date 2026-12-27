@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <istream>
+#include <numeric>
 #include <ostream>
 #include <utility>
 
@@ -13,7 +14,7 @@ namespace {
 
 // Marks the file as a Verdad translation project ("VrdP").
 constexpr int kApplicationId = 0x56726450;
-constexpr int kFormatVersion = 1;
+constexpr int kFormatVersion = 2;
 constexpr int kBusyMilliseconds = 5000;
 
 // Raise this when the rules in VerseState.cpp change, so that saved states
@@ -50,6 +51,12 @@ CREATE TABLE peers (
     name     TEXT PRIMARY KEY,
     received INTEGER NOT NULL DEFAULT 0,
     sent     INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE files (
+    name     TEXT PRIMARY KEY,
+    position INTEGER NOT NULL,
+    mark     TEXT NOT NULL
 );
 
 CREATE TABLE verse_state (
@@ -159,6 +166,7 @@ public:
     explicit Transaction(ProjectDatabase& project) : project_(project) {
         project_.changedVerses_.clear();
         project_.policyChanged_ = false;
+        project_.insertFailed_ = false;
         active_ = project_.execute("BEGIN IMMEDIATE");
     }
     ~Transaction() {
@@ -189,6 +197,7 @@ void ProjectDatabase::close() {
     if (db_) sqlite3_close(db_);
     db_ = nullptr;
     fingerprint_ = nullptr;
+    journal_ = nullptr;
 }
 
 bool ProjectDatabase::fail(const std::string& message) {
@@ -228,8 +237,8 @@ bool ProjectDatabase::create(const std::filesystem::path& path,
     if (ok) {
         Transaction transaction(*this);
         ok = transaction.started() && execute(kSchema) && execute(marks.c_str()) &&
-             setValue("name", normalizeNfc(name)) && setValue("language", language) &&
-             setValue("rules", kRulesVersion) && transaction.commit();
+             setSetting("name", normalizeNfc(name)) && setSetting("language", language) &&
+             setSetting("rules", kRulesVersion) && transaction.commit();
     }
     if (!ok) {
         const std::string reason = error_;
@@ -250,7 +259,7 @@ bool ProjectDatabase::open(const std::filesystem::path& path) {
     }
     sqlite3_busy_timeout(db_, kBusyMilliseconds);
     if (!readFormat() || !execute("PRAGMA foreign_keys = ON") ||
-        (value("rules") != kRulesVersion && !rebuildStates())) {
+        (setting("rules") != kRulesVersion && !rebuildStates())) {
         const std::string reason = error_;
         close();
         return fail(reason);
@@ -267,19 +276,24 @@ bool ProjectDatabase::readFormat() {
     if (!version.row() || version.integer(0) < 1) {
         return fail("This translation project is damaged.");
     }
-    if (version.integer(0) > kFormatVersion) {
-        return fail("This project was made by a newer version of Verdad.");
+    if (version.integer(0) != kFormatVersion) {
+        return fail("This project was made by another version of Verdad.");
     }
     return true;
 }
 
-std::string ProjectDatabase::value(const std::string& key) const {
+bool ProjectDatabase::whileLocked(const std::function<bool()>& work) {
+    Transaction transaction(*this);
+    return transaction.started() && work() && transaction.commit();
+}
+
+std::string ProjectDatabase::setting(const std::string& key) const {
     SqliteStatement query(db_, "SELECT value FROM project WHERE key = ?");
     query.bind(key);
     return query.row() ? query.text(0) : std::string();
 }
 
-bool ProjectDatabase::setValue(const std::string& key, const std::string& value) {
+bool ProjectDatabase::setSetting(const std::string& key, const std::string& value) {
     SqliteStatement update(db_, "INSERT OR REPLACE INTO project(key, value) VALUES(?, ?)");
     return update.bind(key).bind(value).run() ||
            failFromDatabase("The project could not be changed");
@@ -289,7 +303,7 @@ bool ProjectDatabase::setSource(const std::string& version,
                                 std::function<std::string(int)> fingerprint) {
     if (!db_) return fail("No project is open.");
     fingerprint_ = std::move(fingerprint);
-    return value("source") == version || (rebuildStates() && setValue("source", version));
+    return setting("source") == version || (rebuildStates() && setSetting("source", version));
 }
 
 bool ProjectDatabase::find(const std::string& id, ProjectRecord& out) const {
@@ -397,6 +411,7 @@ ProjectDatabase::AddResult ProjectDatabase::insert(const ProjectRecord& record,
         ok = ok && insertReplaced.bind(old).bind(record.id).run();
     }
     if (!ok) {
+        insertFailed_ = true;
         failFromDatabase("The project could not be changed");
         return AddResult::Refused;
     }
@@ -419,7 +434,7 @@ bool ProjectDatabase::updateChangedStates() {
     }
     // States worked out without the Greek text have to be checked again once
     // it is available.
-    if (!fingerprint_ && !value("source").empty() && !setValue("source", "")) return false;
+    if (!fingerprint_ && !setting("source").empty() && !setSetting("source", "")) return false;
     const ReviewPolicy policy = reviewPolicy();
     const bool ok = std::all_of(changedVerses_.begin(), changedVerses_.end(),
                                 [&](int verse) { return updateState(verse, policy); });
@@ -442,7 +457,7 @@ bool ProjectDatabase::rebuildStates() {
     Transaction transaction(*this);
     if (!transaction.started() || !execute("DELETE FROM verse_state")) return false;
     policyChanged_ = true;  // look at every verse
-    return updateChangedStates() && setValue("rules", kRulesVersion) && transaction.commit();
+    return updateChangedStates() && setSetting("rules", kRulesVersion) && transaction.commit();
 }
 
 VerseResult ProjectDatabase::verseResult(int verse) const {
@@ -473,8 +488,41 @@ ProjectDatabase::AddResult ProjectDatabase::add(const ProjectRecord& record) {
     if (!transaction.started()) return AddResult::Refused;
     const AddResult result = insert(record, "");
     if (result != AddResult::Added) return result;
-    return updateChangedStates() && transaction.commit() ? AddResult::Added
-                                                         : AddResult::Refused;
+    return updateChangedStates() && writeJournal({record}) && transaction.commit()
+               ? AddResult::Added
+               : AddResult::Refused;
+}
+
+bool ProjectDatabase::writeJournal(const std::vector<ProjectRecord>& records) {
+    std::string message;
+    return !journal_ || records.empty() || journal_(records, message) || fail(message);
+}
+
+Json ProjectDatabase::policy() const {
+    Json out = Json::object();
+    for (const auto& record : liveRecords(RecordKind::Policy)) {
+        for (std::size_t i = 0; i < record.body.size(); ++i) {
+            out.set(record.body.keys()[i], record.body.items()[i]);
+        }
+    }
+    const ReviewPolicy strictest = reviewPolicy();
+    out.set("reviewers", strictest.reviewers);
+    out.set("reviewers_flagged", strictest.reviewersFlagged);
+    return out;
+}
+
+bool ProjectDatabase::changePolicy(const std::string& author, const Json& changes) {
+    const auto before = liveRecords(RecordKind::Policy);
+    Json body = policy();
+    for (std::size_t i = 0; i < changes.size(); ++i) {
+        body.set(changes.keys()[i], changes.items()[i]);
+    }
+    std::vector<std::string> replaces;
+    for (const auto& record : before) replaces.push_back(record.id);
+    const ProjectRecord record =
+        makeRecord(RecordKind::Policy, 0, author, std::move(body), std::move(replaces));
+    if (before.size() == 1 && before.front().body == record.body) return true;
+    return add(record) == AddResult::Added;
 }
 
 ProjectDatabase::ImportResult ProjectDatabase::addAll(
@@ -495,6 +543,7 @@ ProjectDatabase::ImportResult ProjectDatabase::addAll(
     Transaction transaction(*this);
     if (!transaction.started()) return failed(error_);
 
+    std::vector<ProjectRecord> added;
     std::vector<const ProjectRecord*> waiting;
     for (const auto& record : records) waiting.push_back(&record);
     // A record can come before one it refers to, so keep going over those
@@ -506,6 +555,7 @@ ProjectDatabase::ImportResult ProjectDatabase::addAll(
             case AddResult::Added:
                 ++result.added;
                 ++result.addedByAuthor[record->author];
+                added.push_back(*record);
                 break;
             case AddResult::AlreadyHere: ++result.alreadyHere; break;
             case AddResult::MissingReference: later.push_back(record); break;
@@ -515,9 +565,83 @@ ProjectDatabase::ImportResult ProjectDatabase::addAll(
         if (later.size() == waiting.size()) return failed(error_);
         waiting = std::move(later);
     }
-    if (!trialRun && (!updateChangedStates() || !transaction.commit())) return failed(error_);
+    if (!trialRun &&
+        (!updateChangedStates() || !writeJournal(added) || !transaction.commit())) {
+        return failed(error_);
+    }
     result.ok = true;
     return result;
+}
+
+ProjectDatabase::PartialResult ProjectDatabase::addPossible(
+    const std::vector<ProjectRecord>& records, const std::string& peer, bool trialRun) {
+    return addPossible(records, [&](std::size_t) { return peer; }, trialRun, true);
+}
+
+ProjectDatabase::PartialResult ProjectDatabase::addFromFiles(
+    const std::vector<ProjectRecord>& records, const std::vector<std::string>& peers) {
+    return addPossible(records, [&](std::size_t i) { return peers[i]; }, false, false);
+}
+
+ProjectDatabase::PartialResult ProjectDatabase::addPossible(
+    const std::vector<ProjectRecord>& records,
+    const std::function<std::string(std::size_t)>& peer,
+    bool trialRun,
+    bool toJournal) {
+    PartialResult result;
+    result.results.assign(records.size(), AddResult::MissingReference);
+    auto failed = [&](const std::string& message) {
+        PartialResult out;
+        out.error = message;
+        fail(message);
+        return out;
+    };
+    if (!db_) return failed("No project is open.");
+    Transaction transaction(*this);
+    if (!transaction.started()) return failed(error_);
+
+    std::vector<ProjectRecord> added;
+    std::vector<std::size_t> waiting(records.size());
+    std::iota(waiting.begin(), waiting.end(), std::size_t{0});
+    while (!waiting.empty()) {
+        std::vector<std::size_t> later;
+        for (const std::size_t i : waiting) {
+            const AddResult one = insert(records[i], peer(i));
+            result.results[i] = one;
+            if (one == AddResult::Added) {
+                ++result.added;
+                ++result.addedByAuthor[records[i].author];
+                if (toJournal) added.push_back(records[i]);
+            } else if (one == AddResult::MissingReference) {
+                later.push_back(i);
+            } else if (one == AddResult::Refused) {
+                if (insertFailed_) return failed(error_);
+                result.problems.push_back(error_);
+            }
+        }
+        if (later.size() == waiting.size()) break;
+        waiting = std::move(later);
+    }
+    if (!trialRun &&
+        (!updateChangedStates() || !writeJournal(added) || !transaction.commit())) {
+        return failed(error_);
+    }
+    result.ok = true;
+    return result;
+}
+
+std::map<std::string, ProjectDatabase::FilePosition> ProjectDatabase::filePositions() const {
+    std::map<std::string, FilePosition> out;
+    SqliteStatement query(db_, "SELECT name, position, mark FROM files");
+    while (query.row()) out[query.text(0)] = {query.integer(1), query.text(2)};
+    return out;
+}
+
+bool ProjectDatabase::setFilePosition(const std::string& file, const FilePosition& position) {
+    SqliteStatement update(
+        db_, "INSERT OR REPLACE INTO files(name, position, mark) VALUES(?, ?, ?)");
+    return update.bind(file).bind(position.position).bind(position.mark).run() ||
+           failFromDatabase("The project could not be changed");
 }
 
 ProjectDatabase::ImportResult ProjectDatabase::importRecords(std::istream& in,

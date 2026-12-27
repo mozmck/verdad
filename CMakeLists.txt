@@ -183,12 +183,16 @@ set(SOURCES
     src/project/Digest.cpp
     src/project/Drafter.cpp
     src/project/DraftText.cpp
+    src/project/FileUtils.cpp
     src/project/GreekSource.cpp
     src/project/Json.cpp
     src/project/ProjectDatabase.cpp
+    src/project/ProjectFolder.cpp
     src/project/ProjectRecord.cpp
+    src/project/Reviewer.cpp
     src/project/UnicodeText.cpp
     src/project/VerseState.cpp
+    src/project/ZipFile.cpp
     src/sword/HttpTransport.cpp
     src/sword/ModuleInstallManager.cpp
     src/sword/ModuleSourceConfig.cpp
@@ -212,6 +216,8 @@ set(SOURCES
     src/ui/MainWindow.cpp
     src/ui/AiSettingsDialog.cpp
     src/ui/DraftWindow.cpp
+    src/ui/ReviewPanel.cpp
+    src/ui/TranslationWorkspace.cpp
     src/ui/BibleBookChoice.cpp
     src/ui/FilterableChoiceWidget.cpp
     src/ui/WrappingChoice.cpp
@@ -244,13 +250,17 @@ set(HEADERS
     src/project/Digest.h
     src/project/Drafter.h
     src/project/DraftText.h
+    src/project/FileUtils.h
     src/project/GreekSource.h
     src/project/Json.h
     src/project/ProjectDatabase.h
+    src/project/ProjectFolder.h
     src/project/ProjectRecord.h
+    src/project/Reviewer.h
     src/project/SqliteStatement.h
     src/project/UnicodeText.h
     src/project/VerseState.h
+    src/project/ZipFile.h
     src/sword/HttpTransport.h
     src/sword/ModuleInstallManager.h
     src/sword/ModuleSourceConfig.h
@@ -276,6 +286,8 @@ set(HEADERS
     src/ui/MainWindow.h
     src/ui/AiSettingsDialog.h
     src/ui/DraftWindow.h
+    src/ui/ReviewPanel.h
+    src/ui/TranslationWorkspace.h
     src/ui/BibleBookChoice.h
     src/ui/FilterableChoiceWidget.h
     src/ui/WrappingChoice.h
@@ -585,6 +597,54 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-project-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME project-database COMMAND verdad-project-tests)
+
+    add_executable(verdad-project-folder-tests
+        tests/ProjectFolderTests.cpp
+        src/project/Digest.cpp
+        src/project/FileUtils.cpp
+        src/project/Json.cpp
+        src/project/ProjectDatabase.cpp
+        src/project/ProjectFolder.cpp
+        src/project/ProjectRecord.cpp
+        src/project/UnicodeText.cpp
+        src/project/VerseState.cpp
+        src/project/ZipFile.cpp
+    )
+    target_include_directories(verdad-project-folder-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    target_link_libraries(verdad-project-folder-tests PRIVATE
+        SQLite::SQLite3
+        Threads::Threads
+        ZLIB::ZLIB
+    )
+    if(WIN32)
+        target_compile_definitions(verdad-project-folder-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME project-folder COMMAND verdad-project-folder-tests)
+
+    add_executable(verdad-review-tests
+        tests/ReviewTests.cpp
+        src/project/Digest.cpp
+        src/project/DraftText.cpp
+        src/project/GreekSource.cpp
+        src/project/Json.cpp
+        src/project/ProjectDatabase.cpp
+        src/project/ProjectRecord.cpp
+        src/project/Reviewer.cpp
+        src/project/UnicodeText.cpp
+        src/project/VerseState.cpp
+    )
+    target_include_directories(verdad-review-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    target_link_libraries(verdad-review-tests PRIVATE
+        SQLite::SQLite3
+    )
+    if(WIN32)
+        target_compile_definitions(verdad-review-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME translation-review COMMAND verdad-review-tests)
 
     add_executable(verdad-drafting-tests
         tests/DraftingTests.cpp

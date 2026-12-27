@@ -148,6 +148,9 @@ public:
     struct TranslationProjectSettings {
         std::string projectPath;
         std::string person;  // the user's name in the history of projects
+        /// Bibles shown beside a verse that is reviewed.
+        std::vector<std::string> bibles;
+        bool biblesChosen = false;  // otherwise Verdad picks them
     };
 
     VerdadApp();

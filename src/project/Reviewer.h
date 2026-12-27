@@ -1,0 +1,140 @@
+#ifndef VERDAD_PROJECT_REVIEWER_H
+#define VERDAD_PROJECT_REVIEWER_H
+
+#include "project/ProjectRecord.h"
+#include "project/VerseState.h"
+
+#include <string>
+#include <vector>
+
+namespace verdad {
+
+class GreekSource;
+class ProjectDatabase;
+
+/// One wording of a verse: a draft, or what a reviewer or a final decision
+/// changed it to.
+struct VerseWording {
+    std::string id;  // of the record it is in
+    std::string text;
+    std::string author;  // the person, or the model that drafted it
+    std::string madeAt;
+    bool isDraft = false;
+    bool rejected = false;
+    std::vector<std::string> acceptedBy;
+    struct Problem {
+        bool serious = false;
+        std::string message;
+    };
+    std::vector<Problem> problems;  // found by the automatic checks
+};
+
+/// Something a person said about a verse.
+struct VerseRemark {
+    enum class Kind { Flag, Rejection, Comment, FinalDecision, WithDecision };
+    Kind kind = Kind::Comment;
+    std::string author;
+    std::string madeAt;
+    std::string text;
+    std::vector<std::string> reasons;
+};
+
+/// Everything a reviewer needs to know about a verse.
+struct VerseReview {
+    VerseResult result;
+    std::vector<VerseWording> wordings;  // the newest first
+    std::vector<VerseRemark> remarks;    // the oldest first
+    /// ID of the wording to begin with: this person's choice, or the approved
+    /// one, or else the newest draft. "" if there is none.
+    std::string startId;
+    bool decided = false;  // this person has made a decision
+    /// Decisions of others that aren't shown, so that a second reviewer
+    /// decides without knowing them.
+    int hiddenDecisions = 0;
+
+    const VerseWording* wording(const std::string& id) const;
+};
+
+/// A verse in the list of work.
+struct ReviewItem {
+    int verse = 0;
+    VerseState state = VerseState::NoDraft;
+    bool waitsForMe = false;
+};
+
+/// What a reviewer writes with a decision.
+struct ReviewNote {
+    std::string text;
+    std::vector<std::string> reasons;  // see kReviewReasons
+};
+
+struct ReviewReason {
+    const char* id;
+    const char* label;
+};
+constexpr ReviewReason kReviewReasons[] = {
+    {"meaning", "Meaning"}, {"grammar", "Grammar"},          {"term", "Word choice"},
+    {"style", "Style"},     {"tr_reading", "Not as in the Greek"},
+};
+/// The label of a reason, or the reason itself if it isn't known.
+std::string reviewReasonLabel(const std::string& id);
+
+/// Shows verses to one reviewer and records what they decide.
+class Reviewer {
+public:
+    Reviewer(ProjectDatabase& project, const GreekSource& greek, std::string person);
+
+    const std::string& person() const { return person_; }
+
+    /// Every verse from first to last.
+    std::vector<ReviewItem> items(int first, int last) const;
+
+    VerseReview look(int verse) const;
+
+    /// Approve this wording. If it is the same as the one it is based on,
+    /// this accepts that one; otherwise it is an edit. The base may be "".
+    bool approve(int verse, const std::string& baseId, const std::string& text,
+                 const ReviewNote& note = {});
+
+    /// Ask for somebody else to look at the verse.
+    bool flag(int verse, const std::string& baseId, const ReviewNote& note);
+
+    /// Say that no draft is usable, so that a new one is made.
+    bool reject(int verse, const std::string& baseId, const ReviewNote& note);
+
+    /// Settle the verse in place of everybody's decisions.
+    bool decideFinally(int verse, const std::string& baseId, const std::string& text,
+                       const std::string& reason);
+
+    bool comment(int verse, const std::string& baseId, const std::string& text);
+
+    /// Why the last decision wasn't saved, in words for the user.
+    const std::string& lastError() const { return error_; }
+
+private:
+    std::string modelOf(const ProjectRecord& draft) const;
+    bool fail(const std::string& message);
+    bool save(const ProjectRecord& record);
+    bool review(int verse, const std::string& baseId, Json body, const ReviewNote& note);
+    /// Put the wording in the body, by reference if it hasn't been changed.
+    bool putWording(int verse, const std::string& baseId, const std::string& text, Json& body);
+
+    ProjectDatabase& project_;
+    const GreekSource& greek_;
+    std::string person_;
+    std::string error_;
+};
+
+/// Part of a text, and whether it differs from another text.
+struct TextPart {
+    std::string text;
+    bool changed = false;
+};
+
+/// Divide a text into parts that are the same as in another text and parts
+/// that aren't, by whole words. The parts together are the text itself.
+std::vector<TextPart> markChanges(const std::string& text, const std::string& other);
+
+} // namespace verdad
+
+#endif // VERDAD_PROJECT_REVIEWER_H

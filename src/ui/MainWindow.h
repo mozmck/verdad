@@ -27,6 +27,7 @@ class RightPane;
 class StyledTabs;
 class HtmlWidget;
 class DraftWindow;
+class TranslationWorkspace;
 
 /// Main application window with left pane + tabbed Bible/Commentary workspaces.
 class MainWindow : public Fl_Double_Window {
@@ -36,6 +37,7 @@ public:
         GeneralBooks,
         DevotionsPlans,
         Documents,
+        Review,
     };
 
     struct StudyHistoryEntry {
@@ -134,6 +136,12 @@ public:
 
     /// Show a short-lived status message in the bottom status bar.
     void showTransientStatus(const std::string& text, double seconds = 2.5);
+
+    /// Add the Review tab if this user has a translation project.
+    void offerReviewTab();
+
+    /// Show the Review tab, with this verse (BBCCCVVV) if there is one.
+    void reviewTranslation(int verse = 0);
 
     /// Called by BiblePane when module/book/chapter context changes.
     void updateActiveStudyTabLabel();
@@ -391,7 +399,9 @@ private:
     static void onFileSaveDocument(Fl_Widget* w, void* data);
     static void onFileExportDocumentOdt(Fl_Widget* w, void* data);
     static void onToolsImportFiles(Fl_Widget* w, void* data);
+    static void onToolsReviewTranslation(Fl_Widget* w, void* data);
     static void onToolsDraftWithAi(Fl_Widget* w, void* data);
+    TranslationWorkspace& translation();
     static void onToolsImportSettings(Fl_Widget* w, void* data);
     static void onToolsExportSettings(Fl_Widget* w, void* data);
     static void onViewParallel(Fl_Widget* w, void* data);
@@ -406,6 +416,7 @@ private:
     void selectHelpTopic(int index);
     static void onHelpTopicSelect(Fl_Widget* w, void* data);
 
+    std::shared_ptr<TranslationWorkspace> translation_;
     std::unique_ptr<DraftWindow> draftWindow_;
     Fl_Double_Window* searchHelpWindow_ = nullptr;
     Fl_Hold_Browser* searchHelpTopicBrowser_ = nullptr;

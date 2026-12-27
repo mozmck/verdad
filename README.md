@@ -109,8 +109,11 @@ AI assistance.
 - First drafts of a New Testament translation from the Greek Textus Receptus,
   made by an AI model at Gemini, OpenRouter, or another OpenAI-compatible
   service, or by Ollama on your own computer. Every request can be read before
-  it is sent, and a spending limit applies. Reviewing the drafts in Verdad is
-  planned; see `doc/translation-project-design.md`.
+  it is sent, and a spending limit applies.
+- A Review tab for correcting and approving the drafts beside the Greek and your
+  Bibles, with notes, second opinions, and a full history. A project is a folder
+  that can be synced between computers or sent as a zip file; see
+  `doc/translation-project-design.md`.
 - Settings export and import for preferences, tags, reading plans, and
   Studypads through `verdad_settings.zip`. Dictionaries, imported documents,
   search indexes, semantic packs, translation projects, and API keys are not
@@ -414,6 +417,7 @@ Project layout:
 - `src/reading/`: reading-plan generation, editing, and completion state
 - `src/import/`: PDF, text, and Markdown library import
 - `src/translation/`: WikDict lookup and optional morphology providers
+- `src/project/`: translation projects: records, review rules, and AI drafting
 - `src/semantic_worker/`: Python semantic-search worker packaged into the model
   pack
 - `tools/`: development, morphology import, and semantic pack build utilities

@@ -1,14 +1,14 @@
 # Translation Project Design
 
-**Status, 26 December 2026:** the project database, the approval rules, the import
-and export of records (`src/project/`), and the drafting window
-(`src/ui/DraftWindow.cpp`) are built. The window has only been tried with a pretend
-AI service so far. Reviewing isn't built yet, and the rest is still a proposal.
+**Status, 27 December 2026:** the project folder, the approval rules, passing work by
+syncing or as a zip file, the drafting window and the Review tab are built. Drafting
+has only been tried with a pretend AI service so far. The review server, the browser
+page and the output are still a proposal.
 
 This covers how Verdad stores a translation project in which AI writes the
 drafts and people review, edit and approve every verse. It covers the project
-database, the record format, how work is merged between computers, and the window
-that produces the drafts. The project's aims, sources and open questions are in
+folder, the record format, how work is merged between computers, the window that
+produces the drafts, and the Review tab. The project's aims, sources and open questions are in
 `Guarani_translation_OVERVIEW.md`, outside this repository.
 
 ## The main ideas
@@ -32,17 +32,41 @@ that produces the drafts. The project's aims, sources and open questions are in
 
 ## Files
 
+A project is a folder. By default it is in `translations` in Verdad's user data
+folder, so it is synced if that folder is.
+
 | File | Contents | Who changes it |
 | --- | --- | --- |
+| `project.json` | The project's ID, name and language | Nobody, once it is made |
+| `records/*.jsonl` | The work, one record on each line | Each computer adds only to its own file |
 | `tr1894.sqlite3` | Greek text, one row per word ([details](greek-source-text.md)) | Nobody; it is rebuilt from its source |
-| `<project>.vtp` | The project database described below (SQLite) | Verdad, or the review server |
-| `*.jsonl` | Records to pass to another computer, or drafts made by another program | Written once, then only read |
-| `ai-services.conf` | Addresses and keys of the AI services, on this computer only | The person who makes drafts |
 
-The project databases and a copy of the Greek text are kept in the `translations`
-folder of Verdad's user data folder. `ai-services.conf` is in the settings folder,
-and **Export Settings** leaves out both. Don't open one copy from several computers through a shared or
-synchronized folder: SQLite files can be damaged that way. Copy records instead.
+Two more files stay on each computer, in the settings folder:
+
+| File | Contents |
+| --- | --- |
+| `translation-index/*.sqlite3` | An index of the records, so that verses are found quickly. It also holds wording a reviewer hasn't finished |
+| `ai-services.conf` | Addresses and keys of the AI services |
+
+**Export Settings** leaves out the projects, the index and the keys.
+
+### Why it can be synced
+
+- A sync program has trouble when one file is changed on two computers. Here that
+  doesn't happen: each computer picks a random name for its own file of records and
+  only adds to that one. Every computer reads all of them.
+- The index is a database, which must not be synced, so it isn't in the folder. If it
+  is missing or belongs to another folder, it is made again from the records.
+- Verdad looks for new records every three seconds, so work from another computer
+  appears while the project is open.
+- A file that has only half arrived does no harm. A line without an end is left for
+  the next time, and a record that refers to one that isn't here yet waits for it.
+- If the sync program makes a "conflict" copy of a file, it is read as well.
+- If a record this computer has already read disappears from the files, for example
+  because an old copy was put back, Verdad writes it to this computer's file again.
+
+`tests/ProjectFolderTests.cpp` tries all of this, with random trials of several
+computers whose files arrive late, in pieces and in any order.
 
 ## Records
 
@@ -162,20 +186,22 @@ The first line that applies gives the state:
   their own. Otherwise the second review adds little.
 
 Every copy needs the same version of the Greek database, or the "Recheck" state can
-differ between them. If a copy has no Greek database, it can't notice a change until
-it gets one.
+differ between them. The project folder contains it for that reason.
 
 `tests/ProjectDatabaseTests.cpp` covers each state in the table, the refusals listed
 later, and 100 random trials. In those, four people work offline on five computers
 and sync over a connection that keeps breaking. Every copy has to end with the same
 records and the same states.
 
-## Database
+## The index
+
+This is the database each computer makes from the records:
 
 ```sql
 CREATE TABLE project (
     key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL                  -- name, language, format version
+    value TEXT NOT NULL                  -- name, language, format version, and
+                                         -- settings of this computer
 );
 
 CREATE TABLE records (
@@ -219,9 +245,19 @@ BEGIN SELECT RAISE(ABORT, 'records are never deleted'); END;
 
 ## Moving work between computers
 
-The same records travel in either of two ways.
+The same records can travel in three ways.
 
-**Through a review server:**
+**In a synced folder**, as described above. This suits one person with several
+computers, or a few people who share a folder.
+
+**As a zip file:** **Save a Copy to Send** in the Project menu puts the whole project
+in one zip file. The Greek text can be left out for somebody who has the project
+already. **Open a Copy or Another Folder** opens it on the other computer. If the
+project is there already, the work is added to it, after a message that says how much
+is new and whose it is. The same works in the other direction, and it does no harm to
+open a copy twice.
+
+**Through a review server** (not built yet):
 
 1. Ask for the server's records after `received`, and add any that are new.
 2. Send our own records after `sent`.
@@ -230,14 +266,10 @@ The same records travel in either of two ways.
 If the connection drops, the next sync repeats some records, which does no harm
 because each `id` is stored once.
 
-**As a file:** one JSON record per line, imported all together or not at all.
-The lines may be in any order. A trial run shows what a file would add before
-anything is changed. This suits email or a USB drive.
-
-Rules for both:
+Rules for all of them:
 
 - A record with a known `id` but different contents is refused and reported.
-- A record that refers to one we don't have is refused with a clear message.
+- A record that refers to one we don't have isn't used until that one arrives.
 - The server takes `author` from the person's sign-in, not from what was sent. A
   file has no such proof, so Verdad shows whose records it contains and asks
   before importing them.
@@ -253,8 +285,7 @@ so it can run beside other work:
 
 ```text
 +-- Draft with AI -----------------------------------------------+
-| Project      Guarani New Testament          [New...] [Open...] |
-| Greek text   TR1894                         [Choose File...]   |
+| Project      [Guarani New Testament v]      [Review Drafts]    |
 | AI model     Gemini: gemini-4-carbon        [AI Settings...]   |
 |                                                                |
 | Book [Mark v]  Chapters [4] to [4]  [Only verses that need  v] |
@@ -332,7 +363,7 @@ but not yet with a real key.
 
 - Only the person making drafts needs a key. Drafts reach the reviewers as records.
 - Keys are kept in `ai-services.conf` in the user's own settings folder, readable
-  only by that user. They are never written to the project database, exports, logs
+  only by that user. They are never written to the project, exports, logs
   or run records, and the window shows only the last four characters.
 - A key can also come from an environment variable (`GEMINI_API_KEY` or
   `OPENROUTER_API_KEY`), for anyone who prefers not to store it.
@@ -347,21 +378,62 @@ only until its owner gives permission, because a draft made from it
 might count as an adaptation of a copyrighted text. The run record lists what was
 sent, so the origin of any verse can be shown later.
 
-## Review screen in Verdad
+## The Review tab
 
-- **Queue:** flagged and disputed verses first, then the rest in Bible order.
-- **Source:** Greek words with gloss and parsing, the KJV and the RVG, both read
-  from the modules installed on that computer.
-- **Drafts:** side by side, with the differences between them highlighted.
-- **Checks:** shown as plain messages beside the text they refer to.
-- **Drafting:** a button opens the drafting window described above.
-- **Decision:** accept, edit, flag or reject from the keyboard, then move to the
-  next verse. There is no "accept all".
-- **Around it:** the verses before and after, the glossary, and "how was this word
-  translated elsewhere?"
+Reviewing is a tab on the right side of the main window, beside Commentary, General
+Books, Daily and Studypad. It is there as soon as there is a project; **Tools >
+Review Translation** opens it at any time.
 
-Accepting a draft copies nothing by hand, and editing starts from the draft that
-is selected.
+```text
++--------------------------------------------------------+
+| [Guarani New Testament v]          [Waiting for me   v] |
+| [Mark                v] [4 v] [3 v]   [<] [>]   [List] |
+|--------------------------------------------------------|
+| Mark 4:3 to review                                     |
+| (Greek word)  (Greek word)  (Greek word)               |
+| gloss         gloss         gloss                      |
+| KJV      Hearken; Behold, there went out a sower...    |
+| SpaRVG   (the reviewer's own module)                   |
+| Wordings                                               |
+| (wording) by Ana, 2026-12-27 Use                       |
+| (wording) draft by gemini-4-carbon, 2026-12-27 Use     |
+| Notes                                                  |
+| Beto asks for another look: ...                        |
+| Before and after                                       |
+|--------------------------------------------------------|
+| [a~] [e~] [i~] [o~] [u~] [y~] [g~] [n~]                |
+| [ the wording, ready to edit                         ] |
+| Changed from the wording you started with              |
+| [ note                                    ] [Reason v] |
+| [ Approve ]          [ Ask Somebody ]         [More v] |
++--------------------------------------------------------+
+```
+
+- **Place:** the tab and the Bible pane follow each other. **List** shows a chapter
+  at a glance, and the choice at the top right limits the list and the arrows to
+  verses that wait for this person, need a second look, and so on.
+- **Source:** the Greek words with glosses. Hovering shows the form and the dictionary
+  entry, and a click opens the entry. The Bibles to compare are read from the modules
+  installed on that computer, normally the KJV and the RVG, and never leave it.
+- **Wordings:** every draft and every reviewer's wording, newest first, with the words
+  that differ marked. **Use** puts one in the editor.
+- **Checks:** shown under the text they refer to. Those that need only the text are
+  repeated while somebody types.
+- **Decision:** **Approve** (or Ctrl+Enter) approves the wording in the editor and
+  moves on to the next verse in the list. Verdad records `accept` if it is
+  unchanged and `edit` if it isn't. **Ask Somebody** records a `flag`, and **More**
+  has a new draft, a comment, and the final decision. There is no "approve all".
+- **Second opinions:** a second reviewer sees that somebody has decided, but not
+  what, until they have decided too.
+- **Unfinished work:** wording that isn't approved yet is kept on that computer, also
+  when Verdad is closed.
+
+The rules behind the tab are in `src/project/Reviewer.cpp`, apart from the interface
+(`src/ui/ReviewPanel.cpp`). The tab and the drafting window share one open project
+(`src/ui/TranslationWorkspace.cpp`).
+
+Still missing: the glossary, assigning verses to people, and "how was this word
+translated elsewhere?"
 
 ## Output
 
@@ -372,24 +444,24 @@ back. They carry a public domain (CC0) notice.
 Before a final export, Verdad lists anyone whose wording is in the text but who has
 no signed public domain statement recorded.
 
-## What must stay out of the project database
+## What must stay out of the project
 
-Copyrighted Bibles, such as the RVG and the modern Guaraní versions. The database is copied
-between people, so it may name such a text but not contain it. Verdad can show a
-copy the reviewer already has installed.
+Copyrighted Bibles, such as the RVG and the modern Guaraní versions. The project is
+copied between people, so it may name such a text but not contain it. Verdad can show
+a copy the reviewer already has installed.
 
 ## Order of work
 
-1. Project database and the rules above, with tests and no interface (done)
+1. Records and the rules above, with tests and no interface (done)
 2. Drafting code and its window (done, but not yet tried with a real service)
-3. Review screen, tried on one chapter of Mark
-4. Passing records by file, for reviewers who use Verdad on other computers
+3. Review tab (done), to be tried on one chapter of Mark
+4. Passing work in a synced folder or a zip file (done)
 5. Review server, so that nobody has to pass files
 6. Browser page on the same server
 
-Steps 1 to 3 are the least that lets one person draft, review and approve a
-chapter. Some reviewers will use Verdad and some a browser, so steps 4 to 6 are all
-expected, but the trial chapter should come first.
+With steps 1 to 4, a few people who all use Verdad can draft, review and approve a
+chapter. Some reviewers will use a browser, so steps 5 and 6 are expected too, but
+the trial chapter should come first.
 
 The drafting code is kept apart from its window. Its tests
 (`tests/DraftingTests.cpp`) use a pretend service, without a connection or any cost.

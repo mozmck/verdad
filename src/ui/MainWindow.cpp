@@ -11,8 +11,10 @@
 #include "ui/HtmlWidget.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/RightPane.h"
+#include "ui/ReviewPanel.h"
 #include "ui/ModuleManagerDialog.h"
 #include "ui/StyledTabs.h"
+#include "ui/TranslationWorkspace.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WrappingChoice.h"
 #include "reading/DateUtils.h"
@@ -2260,6 +2262,7 @@ void MainWindow::applyTabState(int index) {
                    index, step.elapsedMs());
         step.reset();
     }
+    if (rightPane_->currentTopTab() == RightPane::TopTab::Review) rightPane_->showReviewTab();
     biblePane_->redrawChrome();
     rightPane_->redrawChrome();
     perf::logf("applyTabState tab=%d redrawChrome panes: %.3f ms",
@@ -2348,6 +2351,7 @@ void MainWindow::openInNewStudyTab(const std::string& module,
 void MainWindow::showCommentary(const std::string& reference) {
     if (rightPane_) {
         rightPane_->showCommentary(reference);
+        if (auto* review = rightPane_->reviewPanel()) review->followBible(reference);
         if (!applyingTabState_) captureActiveTabState();
     }
 }
@@ -2765,6 +2769,9 @@ MainWindow::SessionState MainWindow::captureSessionState() {
         case RightPane::TopTab::Documents:
             state.rightPaneTab = RightPaneTab::Documents;
             break;
+        case RightPane::TopTab::Review:
+            state.rightPaneTab = RightPaneTab::Review;
+            break;
         case RightPane::TopTab::Commentary:
         default:
             state.rightPaneTab = RightPaneTab::Commentary;
@@ -2855,6 +2862,9 @@ void MainWindow::restoreSessionState(const SessionState& state) {
             case RightPaneTab::Documents:
                 rightPane_->setDocumentsTabActive(true);
                 break;
+            case RightPaneTab::Review:
+                reviewTranslation();
+                break;
             case RightPaneTab::DevotionsPlans:
                 rightPane_->setDevotionsPlansTabActive(true);
                 break;
@@ -2939,6 +2949,9 @@ void MainWindow::restoreSessionState(const SessionState& state) {
         switch (state.rightPaneTab) {
         case RightPaneTab::Documents:
             rightPane_->setDocumentsTabActive(true);
+            break;
+        case RightPaneTab::Review:
+            reviewTranslation();
             break;
         case RightPaneTab::DevotionsPlans:
             rightPane_->setDevotionsPlansTabActive(true);
@@ -3226,6 +3239,7 @@ void MainWindow::onUserDataSyncPoll(void* data) {
     if (!self->shown()) return;
 
     self->pollUserDataSyncChanges();
+    self->offerReviewTab();
     Fl::repeat_timeout(userDataSyncPollSeconds(), onUserDataSyncPoll, self);
     self->userDataSyncPollScheduled_ = true;
 }
@@ -3583,6 +3597,7 @@ bool MainWindow::requestClose() {
     if (rightPane_ && !rightPane_->maybeSaveDocumentChanges()) return false;
     // The program ends when its last window closes.
     if (draftWindow_ && !draftWindow_->requestClose()) return false;
+    if (rightPane_ && rightPane_->reviewPanel()) rightPane_->reviewPanel()->keepUnfinished();
     Fl_Double_Window::hide();
     return true;
 }
@@ -3594,6 +3609,7 @@ void MainWindow::buildMenu() {
     menuBar_->add("&File/&Quit", FL_COMMAND + 'q', onFileQuit, this);
     menuBar_->add("&Tools/&Module Manager...", 0, onFileModuleManager, this);
     menuBar_->add("&Tools/&Import Files...", 0, onToolsImportFiles, this);
+    menuBar_->add("&Tools/&Review Translation", 0, onToolsReviewTranslation, this);
     menuBar_->add("&Tools/&Draft with AI...", 0, onToolsDraftWithAi, this);
     menuBar_->add("&Tools/&Settings...", 0, onViewSettings, this);
     menuBar_->add("&Tools/&Import Settings...", 0, onToolsImportSettings, this);
@@ -3651,6 +3667,29 @@ void MainWindow::onToolsImportFiles(Fl_Widget* /*w*/, void* data) {
     }
 }
 
+TranslationWorkspace& MainWindow::translation() {
+    if (!translation_) translation_ = std::make_shared<TranslationWorkspace>(app_);
+    return *translation_;
+}
+
+void MainWindow::offerReviewTab() {
+    if (!rightPane_ || rightPane_->reviewPanel() || !translation().hasProjects()) return;
+    rightPane_->addReviewTab(translation_);
+}
+
+void MainWindow::reviewTranslation(int verse) {
+    if (!rightPane_) return;
+    translation();
+    rightPane_->addReviewTab(translation_);
+    rightPane_->showReviewTab();
+    if (verse && rightPane_->reviewPanel()) rightPane_->reviewPanel()->showVerse(verse);
+}
+
+void MainWindow::onToolsReviewTranslation(Fl_Widget* /*w*/, void* data) {
+    auto* self = static_cast<MainWindow*>(data);
+    if (self) self->reviewTranslation();
+}
+
 void MainWindow::onToolsDraftWithAi(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<MainWindow*>(data);
     if (!self || !self->app_) return;
@@ -3658,7 +3697,8 @@ void MainWindow::onToolsDraftWithAi(Fl_Widget* /*w*/, void* data) {
     if (!self->draftWindow_) {
         // A window made while another one is being filled would go inside it.
         Fl_Group::current(nullptr);
-        self->draftWindow_ = std::make_unique<DraftWindow>(self->app_);
+        self->translation();
+        self->draftWindow_ = std::make_unique<DraftWindow>(self->app_, self->translation_);
     }
     self->draftWindow_->open();
 }
@@ -4852,15 +4892,12 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                                : VerdadApp::UserDataDirectoryMode::CopyCurrentData;
             }
 
-            // A project can't be copied safely while drafts are added to it.
-            if (self->draftWindow_) {
-                if (!self->draftWindow_->requestClose()) {
-                    delete browseState;
-                    delete state;
-                    delete dlg;
-                    return;
-                }
-                self->draftWindow_.reset();
+            // A project can't be copied safely while work is added to it.
+            if (self->translation_ && !self->translation_->close()) {
+                delete browseState;
+                delete state;
+                delete dlg;
+                return;
             }
 
             std::string oldUserDataDir = self->app_->getUserDataDir();
@@ -4869,6 +4906,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                                             dataMode,
                                             errorMessage)) {
                 fl_alert("%s", errorMessage.c_str());
+                if (self->translation_) self->translation_->start();
                 delete browseState;
                 delete state;
                 delete dlg;
@@ -4880,6 +4918,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                     oldUserDataDir,
                     self->app_->getUserDataDir());
             }
+            if (self->translation_) self->translation_->start();
             self->refresh();
             self->resetUserDataMonitorSnapshot();
             self->showTransientStatus("User data folder updated.", 3.0);

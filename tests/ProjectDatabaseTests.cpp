@@ -399,8 +399,8 @@ void testFiles(const std::filesystem::path& directory) {
     sql("PRAGMA user_version = 99");
     sqlite3_close(db);
     ProjectDatabase project;
-    expect(!project.open(path) && project.lastError().find("newer") != std::string::npos,
-           "a newer project isn't opened");
+    expect(!project.open(path) && project.lastError().find("another version") != std::string::npos,
+           "a project of another version isn't opened");
 
     const auto other = directory / "other.db";
     sqlite3_open(other.u8string().c_str(), &db);

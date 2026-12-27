@@ -863,3 +863,86 @@ div.draft-problem {
     font-size: 0.85em;
     margin: -3px 0 6px 20px;
 }
+
+/* Reviewing a translation (colors come from the theme) */
+div.review {
+    padding: 4px 8px;
+}
+
+h3.review-title {
+    font-size: 1.1em;
+    margin: 2px 0 4px 0;
+}
+
+h4.review-heading {
+    font-size: 0.95em;
+    margin: 12px 0 4px 0;
+}
+
+div.review-line {
+    margin: 0 0 6px 0;
+}
+
+div.review-bible {
+    margin: 6px 0 0 0;
+}
+
+div.review-notice {
+    margin: 0 0 8px 0;
+}
+
+div.review-greek {
+    margin: 8px 0 4px 0;
+}
+
+span.review-word {
+    display: inline-block;
+    margin: 0 8px 4px 0;
+    text-align: left;
+    vertical-align: top;
+}
+
+a.review-greek-word {
+    font-size: 1.15em;
+    text-decoration: none;
+}
+
+span.review-gloss {
+    font-size: 0.75em;
+}
+
+span.review-number {
+    font-weight: bold;
+}
+
+span.review-state,
+div.review-state {
+    font-size: 0.8em;
+    font-weight: normal;
+    font-style: italic;
+}
+
+span.review-note,
+div.review-note,
+div.review-problem {
+    font-size: 0.85em;
+}
+
+div.review-note,
+div.review-problem,
+div.review-state {
+    margin: 0 0 6px 0;
+}
+
+span.review-changed {
+    font-weight: bold;
+    text-decoration: underline;
+}
+
+a.review-open {
+    text-decoration: none;
+}
+
+a.review-open:hover {
+    text-decoration: underline;
+}

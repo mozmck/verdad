@@ -31,6 +31,8 @@ class HtmlWidget;
 class HtmlEditorWidget;
 class FilterableChoiceWidget;
 class MonthCalendarWidget;
+class ReviewPanel;
+class TranslationWorkspace;
 
 struct DailyReadingPlanChoiceItem {
     enum class Kind {
@@ -57,6 +59,7 @@ public:
         GeneralBooks,
         DevotionsPlans,
         Documents,
+        Review,
     };
 
     struct HtmlState {
@@ -148,6 +151,12 @@ public:
 
     bool isDocumentsTabActive() const;
     void setDocumentsTabActive(bool active);
+
+    /// Add the Review tab, for people who work on a translation.
+    void addReviewTab(std::shared_ptr<TranslationWorkspace> workspace);
+    /// Null until the tab is added.
+    ReviewPanel* reviewPanel() const { return reviewPanel_; }
+    void showReviewTab();
     const std::string& currentDocumentPath() const { return currentDocumentPath_; }
 
     bool isDevotionsPlansTabActive() const;
@@ -355,6 +364,8 @@ private:
     Fl_Button* documentExportButton_;
     Fl_Button* documentDeleteButton_;
     HtmlEditorWidget* documentsEditor_;
+    ReviewPanel* reviewPanel_ = nullptr;
+    std::string masterCss_;
     std::vector<std::string> documentChoicePaths_;
     std::string currentDocumentPath_;
     bool documentChoiceSyncing_ = false;
