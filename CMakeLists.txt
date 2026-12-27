@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING
     "Minimum macOS version to target")
 
-project(Verdad VERSION 0.8.0 LANGUAGES CXX)
+project(Verdad VERSION 0.9.0 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CTest)
