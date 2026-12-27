@@ -297,6 +297,7 @@ set(HEADERS
     src/ui/TextBoundary.h
     src/ui/ModuleManagerDialog.h
     src/ui/HtmlWidget.h
+    src/ui/HtmlStylesheet.h
     src/ui/HtmlEditorWidget.h
     src/ui/MonthCalendarWidget.h
     src/ui/ReadingPlanEditorDialog.h
@@ -459,6 +460,7 @@ if(BUILD_TESTING)
     endif()
 
     add_executable(verdad-html-layout-tests tests/HtmlLayoutTests.cpp)
+    target_include_directories(verdad-html-layout-tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
     target_link_libraries(verdad-html-layout-tests PRIVATE litehtml)
     add_test(NAME html-layout COMMAND verdad-html-layout-tests)
 

@@ -26,6 +26,11 @@ h1, h2, h3, h4, h5, h6 {
     margin: 0.4em 0 0.25em 0;
 }
 
+/* Raised and lowered text must not push the lines apart. */
+sup, sub, a.footnote {
+    line-height: 0;
+}
+
 /* Verse numbers */
 sup.versenum {
     font-size: 0.7em;
@@ -194,11 +199,15 @@ div.verse {
 /* Footnotes */
 a.footnote,
 a.noteMarker {
-    font-size: 0.78em;
     color: #1a5276;
-    vertical-align: super;
     text-decoration: none;
     cursor: pointer;
+}
+
+/* A noteMarker has <small><sup> inside, so it is already small and raised. */
+a.footnote {
+    font-size: 0.78em;
+    vertical-align: super;
 }
 
 a.footnote:hover,

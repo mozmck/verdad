@@ -1,3 +1,5 @@
+#include "ui/HtmlStylesheet.h"
+
 #include <litehtml.h>
 #include <litehtml/master_css.h>
 
@@ -27,6 +29,8 @@ public:
         fm->ascent = size * 0.8f;
         fm->descent = size * 0.2f;
         fm->x_height = size * 0.5f;
+        fm->super_shift = size / 4;
+        fm->sub_shift = size / 5;
         fm->draw_spaces = true;
         return 1;
     }
@@ -279,6 +283,27 @@ int main() {
     startsAt("<div>a</div><div style='margin: 1em 0 0 2em'>b</div>", {{0, 5}, {40, 55}});
     startsAt("<div>a</div><div style='font-size: 10px; padding: 1em 0 0 2em'>b</div>",
              {{0, 5}, {20, 43}});
+
+    // Raised and lowered text moves by 5 px and 4 px here, and the lines stay in place.
+    startsAt("<div>a<sup style='font-size: 20px; line-height: 0'>b</sup>"
+             "<sub style='font-size: 20px; line-height: 0'>c</sub></div><div>d</div>",
+             {{0, 5}, {10, 0}, {20, 9}, {0, 35}});
+
+    // A shared stylesheet matches class names with capitals.
+    {
+        LayoutContainer container;
+        const auto sheet = verdad::parseHtmlStylesheet(
+            std::string(litehtml::master_css) + "a.noteMarker { display: none; }",
+            litehtml::cascade_scope_user_agent);
+        auto doc = litehtml::document::createFromString(
+            "<div>a<a class='noteMarker'>b</a></div>", &container, sheet, nullptr);
+        doc->render(400);
+        doc->draw(0, 0, 0, nullptr);
+        if (container.runs.size() != 1) {
+            std::cerr << "The shared stylesheet did not match a class name with capitals\n";
+            ++failures;
+        }
+    }
 
     {
         LayoutContainer container;
