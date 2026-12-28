@@ -13,13 +13,17 @@
 #include <sqlite3.h>
 
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -209,21 +213,36 @@ void testModelList() {
 
 // --- Settings --------------------------------------------------------------
 
+/// The models as "service/model+effort", with a star for the ones that are on
+/// and what is missing.
+std::string modelText(const AiSettings& settings) {
+    std::string out;
+    for (std::size_t i = 0; i < settings.models.size(); ++i) {
+        const DraftingModel& model = settings.models[i];
+        out += (model.on ? "*" : "") + model.service + "/" + model.model;
+        if (!model.effort.empty()) out += "+" + model.effort;
+        const std::string problem = settings.problemWith(i);
+        out += (problem.empty() ? "" : " (" + problem + ")") + "; ";
+    }
+    return out;
+}
+
 void testSettings(const std::filesystem::path& directory) {
     const auto path = directory / "config" / "ai-services.conf";
     AiSettings settings;
     std::string error;
-    expect(loadAiSettings(path, settings, error) && settings.current == "gemini",
-           "defaults without a file");
-    expect(settings.currentService().pricesKnown(), "the price of the default model");
+    expect(loadAiSettings(path, settings, error) && settings.models[0].on &&
+               settings.models[0].service == "gemini" && !settings.models[1].on,
+           "one model without a file");
+    expect(settings.models[0].pricesKnown() && settings.problemWith(0) == "no API key yet",
+           "only the key is missing");
 
-    settings.current = "other";
     settings.find("gemini")->key = " abcdefgh\nijklmnop ";
     settings.find("other")->url = "https://example.org/v1";
-    settings.find("other")->model = "m\nservice=gemini";
-    settings.find("other")->inputPrice = 0.125;
-    settings.find("other")->outputPrice = 3.0;
-    settings.find("gemini")->inputPrice = -1.0;
+    settings.models[0] = {true, "other", "m\nmodel1.service=gemini", "low", 0.125, 3.0};
+    settings.models[1].on = true;
+    settings.models[1].model = "g";
+    settings.models[3] = {false, "ollama", "local", "", 0.0, 0.0};
     expect(saveAiSettings(path, settings, error), "save: " + error);
     expect(saveAiSettings(path, settings, error), "save again: " + error);
 #ifndef _WIN32
@@ -232,12 +251,38 @@ void testSettings(const std::filesystem::path& directory) {
                std::filesystem::perms::none, "only the user can read the keys");
 #endif
     AiSettings loaded;
-    expect(loadAiSettings(path, loaded, error) && loaded.current == "other", "load");
+    expect(loadAiSettings(path, loaded, error), "load: " + error);
+    expect(modelText(loaded) == "*other/m model1.service=gemini+low; *gemini/g (no price yet); "
+                                "gemini/ (no model chosen yet); ollama/local; ",
+           "four models: " + modelText(loaded));
     expect(loaded.find("gemini")->key == "abcdefghijklmnop", "the key is cleaned");
     expect(loaded.find("other")->url == "https://example.org/v1" &&
-               near(loaded.find("other")->inputPrice, 0.125) &&
-               loaded.find("other")->model == "m service=gemini",
+               near(loaded.models[0].inputPrice, 0.125) && near(loaded.models[0].outputPrice, 3.0),
            "a service of one's own");
+
+    // Drafts of the same model can only be told apart by how long it thinks.
+    loaded.models[1] = loaded.models[0];
+    loaded.models[2] = loaded.models[0];
+    loaded.models[2].effort = "high";
+    expect(loaded.problemWith(1) == "the same as model 1" && loaded.problemWith(2).empty(),
+           "the same model twice");
+    loaded.models[0].on = false;
+    expect(loaded.problemWith(1).empty(), "a model that is off isn't in the way");
+
+    // The file as it was with one model for each service.
+    std::ofstream(path) << "service=openrouter\ngemini.key=k1\ngemini.model=g\ngemini.effort=high\n"
+                           "gemini.input_price=1\ngemini.output_price=2\nopenrouter.key=k2\n"
+                           "openrouter.model=a/b\nopenrouter.effort=low\n"
+                           "openrouter.input_price=3\nopenrouter.output_price=4\n"
+                           "ollama.url=http://localhost:11434/v1\nollama.model=\n"
+                           "other.url=\nother.model=\n";
+    expect(loadAiSettings(path, loaded, error) &&
+               modelText(loaded) == "*openrouter/a/b+low; gemini/g+high; "
+                                    "openrouter/ (no model chosen yet); "
+                                    "openrouter/ (no model chosen yet); " &&
+               near(loaded.models[0].inputPrice, 3.0) && near(loaded.models[1].outputPrice, 2.0) &&
+               loaded.find("gemini")->key == "k1" && loaded.find("openrouter")->key == "k2",
+           "older settings still work: " + modelText(loaded));
 
     // Somebody who can edit the file must not be able to send a key elsewhere.
     std::ofstream(path, std::ios::app) << "gemini.url=https://evil.example/v1\n";
@@ -364,6 +409,7 @@ struct Bench {
     ProjectDatabase project;
     std::unique_ptr<Drafter> drafter;
     DraftOptions options;
+    double limit = 5.0;  // dollars
     std::atomic<int> stop{Drafter::Continue};
     std::vector<ChatRequest> requests;
     std::vector<double> waits;
@@ -390,7 +436,6 @@ struct Bench {
         options.model = "maker/Model 1.5";
         options.inputPrice = 4.0;
         options.outputPrice = 20.0;
-        options.spendingLimit = 5.0;
     }
 
     void renew() {
@@ -400,8 +445,9 @@ struct Bench {
     }
 
     DraftSummary run() {
+        DraftBudget budget(limit);
         return drafter->run(
-            options,
+            drafter->plan(options), options, budget,
             [this](const ChatRequest& request) {
                 requests.push_back(request);
                 return service(request);
@@ -548,7 +594,7 @@ void testDrafting(const std::filesystem::path& greek) {
     expect(!contains(bench.drafter->request({{kChapter + 25}}, bench.options).text,
                      "Translation: " + wording(1) + "\n"), "a limit on examples");
 
-    bench.options.redraft = true;
+    bench.options.which = DraftVerses::NotApproved;
     int verses = 0;
     for (const auto& passage : bench.drafter->plan(bench.options)) {
         verses += static_cast<int>(passage.verses.size());
@@ -746,7 +792,7 @@ void testCutOffAnswers(const std::filesystem::path& greek) {
                    bench.requests.back().effort.empty(),
                "a long answer without thinking is divided: " + logText(bench));
         bench.service = [](const ChatRequest&) { return cutOff(500, 0); };
-        bench.options.redraft = true;
+        bench.options.which = DraftVerses::NotApproved;
         bench.requests.clear();
         expect(bench.run().end == End::Error && bench.requests.size() == 2,
                "but not again and again, if it costs money");
@@ -785,7 +831,7 @@ void testLog(const std::filesystem::path& greek, const std::filesystem::path& di
                    bench.log[2].model == "maker/Model 1.5" && !bench.log[2].run.empty(),
                "what the log says about a good answer");
         bench.log.clear();
-        bench.options.redraft = true;
+        bench.options.which = DraftVerses::NotApproved;
         bench.service = [&](const ChatRequest&) {
             bench.stop = Drafter::AfterPassage;
             return failure(ChatOutcome::Busy);
@@ -848,7 +894,7 @@ void testLimits(const std::filesystem::path& greek) {
             reply.cost = 0.45;  // the service's own figure counts
             return reply;
         };
-        bench.options.spendingLimit = 0.95;
+        bench.limit = 0.95;
         const auto summary = bench.run();
         expect(summary.end == End::SpendingLimit && near(summary.spent, 0.9) &&
                    bench.requests.size() == 2 && summary.saved == 14, "the spending limit");
@@ -858,7 +904,7 @@ void testLimits(const std::filesystem::path& greek) {
         bench.options.inputPrice = -1.0;
         expect(bench.run().end == End::Error && bench.requests.empty(), "an unknown price");
         bench.options.inputPrice = 4.0;
-        bench.options.spendingLimit = 0.0;
+        bench.limit = 0.0;
         expect(bench.run().end == End::SpendingLimit && bench.requests.empty(), "no money");
         bench.options.inputPrice = bench.options.outputPrice = 0.0;
         expect(bench.run().saved == 30, "a free model needs no limit");
@@ -880,6 +926,188 @@ void testLimits(const std::filesystem::path& greek) {
         };
         expect(bench.run().end == End::Stopped, "stop while waiting");
     }
+}
+
+/// The place, model and wording of each draft of a verse.
+std::string draftText(const Bench& bench, int number) {
+    std::map<std::string, std::string> models;
+    for (const auto& run : bench.project.liveRecords(RecordKind::Run)) {
+        models[run.body.text("run")] = draftingModelName(run);
+    }
+    std::string out;
+    for (const auto& record : bench.project.recordsForVerse(kChapter + number)) {
+        if (record.kind != RecordKind::Draft) continue;
+        out += std::to_string(draftPlace(record)) + " " + models[record.body.text("run")] + ": " +
+               record.body.text("text") + "; ";
+    }
+    return out;
+}
+
+void testSeveralModels(const std::filesystem::path& greek) {
+    Bench bench(greek);
+    auto use = [&](const std::string& model, const std::string& effort, int place,
+                   const std::string& start) {
+        bench.options.model = model;
+        bench.options.effort = effort;
+        bench.options.place = place;
+        bench.requests.clear();
+        bench.service = [start](const ChatRequest& request) {
+            Json verses = Json::array();
+            for (const int number : askedFor(request)) {
+                verses.push(object({{"number", number}, {"text", wording(number, start)},
+                                    {"unsure", Json::array()}}));
+            }
+            ChatReply reply = answerFor({});
+            reply.text = object({{"verses", verses}}).dump();
+            return reply;
+        };
+    };
+    use("alpha", "", 1, "ayvu porã ");
+    expect(bench.run().saved == 30, "the first model");
+    use("beta", "low", 2, "ñe'ẽ porã ");
+    expect(bench.run().saved == 30, "another model drafts the same verses");
+    expect(draftText(bench, 8) == "1 alpha: ayvu porã ai; 2 beta, low thinking: ñe'ẽ porã ai; ",
+           "drafts side by side: " + draftText(bench, 8));
+    expect(contains(bench.requests[1].text, "Translation: " + wording(7, "ñe'ẽ porã ")) &&
+               !contains(bench.requests[1].text, "ayvu porã"),
+           "a model goes on from its own drafts");
+    expect(planText(bench).empty(), "each model drafts a verse once");
+    bench.options.effort = "high";
+    expect(!planText(bench).empty(), "other thinking makes another draft");
+    bench.options.which = DraftVerses::WithoutDraft;
+    expect(planText(bench).empty(), "only verses without any draft");
+    bench.options.which = DraftVerses::New;
+
+    // Also when it is asked later, and only until people have decided.
+    use("gamma", "", 3, "gamma ");
+    review(bench, 8, "accept");
+    review(bench, 9, "flag");
+    bench.renew();
+    int verses = 0;
+    for (const auto& passage : bench.drafter->plan(bench.options)) {
+        verses += static_cast<int>(passage.verses.size());
+    }
+    expect(verses == 28, "verses that people have decided about are left alone");
+
+    // The main model's draft shows, and then the others.
+    const auto records = bench.project.recordsForVerse(kChapter + 1);
+    expect(currentWording({VerseState::ToReview, ""}, records) == wording(1), "the main model");
+    Json about = object({{"action", "reject"}, {"comment", "No"}});
+    for (const auto& record : records) {
+        if (draftPlace(record) == 1) about.set("about", record.id);
+    }
+    bench.project.add(makeRecord(RecordKind::Review, kChapter + 1, "ana", about));
+    expect(currentWording({VerseState::ToReview, ""},
+                          bench.project.recordsForVerse(kChapter + 1)) == wording(1, "ñe'ẽ porã "),
+           "a rejected draft comes last");
+    expect(bench.state(1) == VerseState::ToReview, "another draft is left");
+    use("beta", "low", 2, "again ");
+    expect(planText(bench).empty(), "so no new one is needed");
+}
+
+void testSharedLimit(const std::filesystem::path& greek) {
+    DraftBudget budget(1.0);
+    expect(budget.setAside(0.6) && !budget.setAside(0.5) && budget.isWaiting(), "set aside");
+    budget.settle(0.6, 0.3);
+    expect(!budget.isWaiting() && near(budget.spent(), 0.3) && budget.setAside(0.7) &&
+               !budget.setAside(0.01),
+           "a request that cost less leaves more for the others");
+    budget.settle(0.7, 0.9);
+    expect(!budget.setAside(0.0), "a request that cost more than expected");
+
+    // If something unexpected happens, the others mustn't wait for this money.
+    Bench bench(greek);
+    DraftBudget shared(5.0);
+    bool caught = false;
+    try {
+        bench.drafter->run(
+            bench.drafter->plan(bench.options), bench.options, shared,
+            [](const ChatRequest&) -> ChatReply { throw std::runtime_error("broken"); },
+            [](double) { return true; }, bench.stop, [](const DraftProgress&) {},
+            [](const DraftLogEntry&) {});
+    } catch (const std::runtime_error&) {
+        caught = true;
+    }
+    expect(caught && !shared.isWaiting(), "money comes back after an error");
+}
+
+/// Four models at the same time, each with its own connection, as in the window.
+void testTogether(const std::filesystem::path& greekPath, const std::filesystem::path& directory) {
+    const auto path = directory / "together.sqlite3";
+    {
+        ProjectDatabase project;
+        expect(project.create(path, "Test", "gn"), "make a project: " + project.lastError());
+    }
+    auto work = [&](double limit, std::vector<DraftSummary>& summaries) {
+        DraftBudget budget(limit);
+        std::atomic<int> stop{Drafter::Continue};
+        std::vector<std::thread> threads;
+        summaries.resize(4);
+        for (int i = 0; i < 4; ++i) {
+            threads.emplace_back([&, i] {
+                std::string error;
+                GreekSource greek;
+                ProjectDatabase project;
+                if (!greek.open(greekPath, error) || !project.open(path) ||
+                    !project.setSource(greek.version(),
+                                       [&](int verse) { return greek.fingerprint(verse); })) {
+                    summaries[i].message = "can't open: " + error + project.lastError();
+                    return;
+                }
+                Drafter drafter(project, greek, [](int) { return std::string(); });
+                DraftOptions options;
+                options.firstVerse = kChapter + 1;
+                options.lastVerse = kChapter + 999;
+                options.author = "lead";
+                options.model = "model " + std::to_string(i);
+                options.inputPrice = 4.0;
+                options.outputPrice = 20.0;
+                options.place = i + 1;
+                summaries[i] = drafter.run(
+                    drafter.plan(options), options, budget,
+                    [&](const ChatRequest& request) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                        // One of them doesn't work.
+                        if (i == 2) return failure(ChatOutcome::NoCredit);
+                        ChatReply reply = answerFor(askedFor(request));
+                        reply.cost = 0.3;
+                        return reply;
+                    },
+                    [](double) {
+                        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                        return true;
+                    },
+                    stop, [](const DraftProgress&) {}, [](const DraftLogEntry&) {});
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        return budget.spent();
+    };
+    std::vector<DraftSummary> summaries;
+    const double limited = work(1.6, summaries);
+    int saved = 0;
+    double spent = 0.0;
+    for (const auto& summary : summaries) {
+        saved += summary.saved;
+        spent += summary.spent;
+    }
+    expect(limited <= 1.6 + 1e-9 && limited > 1.1 && near(limited, spent) && saved > 0 &&
+               saved < 90,
+           "one limit for all: " + std::to_string(limited));
+
+    work(100.0, summaries);
+    ProjectDatabase project;
+    expect(project.open(path), "open the project again");
+    std::string counts;
+    for (int i = 0; i < 4; ++i) counts += std::to_string(summaries[i].saved) + " ";
+    std::size_t drafts = 0;
+    for (int verse = 1; verse <= 30; ++verse) {
+        drafts += project.draftRuns(kChapter + verse, kChapter + verse)[kChapter + verse].size();
+    }
+    expect(drafts == 90 && summaries[2].saved == 0 &&
+               summaries[2].end == DraftSummary::End::Error &&
+               summaries[0].end == DraftSummary::End::Finished,
+           "the others go on when one fails: " + counts + std::to_string(drafts));
 }
 
 #ifdef VERDAD_TEST_HTTP
@@ -964,6 +1192,9 @@ int main() {
     testCutOffAnswers(greek);
     testLog(greek, directory);
     testLimits(greek);
+    testSeveralModels(greek);
+    testSharedLimit(greek);
+    testTogether(greek, directory);
 #ifdef VERDAD_TEST_HTTP
     testConnection();
 #endif

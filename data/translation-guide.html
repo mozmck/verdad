@@ -48,7 +48,7 @@
     <tr><td>8. Read the finished chapter through</td><td>The reviewers</td><td><a href="#finishing">Finishing a Chapter</a></td></tr>
     <tr><td>9. Read or search the approved verses as a Bible</td><td>Everybody; Verdad makes it by itself</td><td><a href="#bible-module">The Bible Made from Approved Verses</a></td></tr>
   </table>
-  <p>Then go on with the next chapter. Begin with only one chapter, and <a href="#compare-models">compare two AI models</a> on it if you don't know yet which one to use. The verses you approve are shown to the AI as examples, so later drafts can follow what you decided in the first ones.</p>
+  <p>Then go on with the next chapter. Begin with only one chapter, and <a href="#compare-models">compare several AI models</a> on it if you don't know yet which one to use. The verses you approve are shown to the AI as examples, so later drafts can follow what you decided in the first ones.</p>
 
   <h2 id="needs">What You Need</h2>
   <ul>
@@ -89,18 +89,28 @@
     <li>Leave <b>Thinking</b> at <b>Up to the model</b>. More thinking doesn't always give better drafts, and you pay for it like for the answer. With <b>High</b>, some models think so long that no room is left for the drafts.</li>
     <li>Click <b>Test</b>. When it says that the model answered, click <b>Save</b>.</li>
   </ol>
+  <h3>Several models</h3>
+  <p>The four lines at the top of the AI Settings are four models. Every one that is checked makes a draft of each verse, all at the same time. Click a line to choose its model below, and remove the check mark to leave a model out without losing its settings.</p>
+  <ul>
+    <li><b>Put the model you trust most first.</b> The Review tab begins with its drafts.</li>
+    <li><b>One key is enough</b> for all models of the same service.</li>
+    <li>The same model can be in two lines if its <b>Thinking</b> is different. This shows whether more thinking is worth its price.</li>
+    <li>A model that is checked but not ready, for example because its price is missing, is skipped. The line says what is missing.</li>
+    <li>You pay for every model. Four models cost about four times as much as one.</li>
+  </ul>
   <p>The key is saved only on this computer. It is never put in the project or in an exported settings file. Don't send it to anybody. Set a spending limit at the service too, if it offers one.</p>
 
   <h2 id="drafts">Drafting a Chapter</h2>
   <ol>
     <li>Choose <code>Tools &gt; Draft with AI...</code> and pick a book and a chapter.</li>
-    <li>Leave the list beside the chapters at <b>Only verses that need a draft</b>.</li>
+    <li>Leave the list beside the chapters at <b>Verses the model hasn't drafted yet</b>. If you use several models, each one drafts the verses that it hasn't done. The other choices are only the verses that no model has drafted, and all verses that aren't approved.</li>
     <li>Read the <b>Style notes</b> once more. Short, definite instructions work best, such as which kind of words to prefer.</li>
-    <li>Look at the <b>Estimate</b>, and enter the most you want to spend this time at <b>Stop at</b>. The cost is only a guess for a model that you haven't used yet. After that, Verdad goes by what the model needed before. "At worst" is the cost if every answer gets as long as is allowed. For the first try of a model, draft one chapter and choose a low limit, such as $1.</li>
+    <li>Look at the <b>Estimate</b>, and enter the most you want to spend this time at <b>Stop at</b>. This is one limit for all models together. The cost is only a guess for a model that you haven't used yet. After that, Verdad goes by what the model needed before. "At worst" is the cost if every answer gets as long as is allowed. For the first try of a model, draft one chapter and choose a low limit, such as $1.</li>
     <li>Click <b>Show What Will Be Sent...</b> if you want to read the requests first. This is free.</li>
     <li>Click <b>Start Drafting</b>.</li>
   </ol>
-  <p>Verdad sends up to 12 verses at a time and saves each passage as soon as it comes back. You can go on using Verdad meanwhile, and even review the verses that are ready. <b>Stop</b> finishes the passage that is being drafted. If the connection fails or you close Verdad, start again later: verses that have a draft are skipped.</p>
+  <p>Verdad sends up to 12 verses at a time and saves each passage as soon as it comes back. You can go on using Verdad meanwhile, and even review the verses that are ready. <b>Stop</b> finishes the passage that is being drafted. If the connection fails or you close Verdad, start again later, and each model goes on where it stopped.</p>
+  <p>With several models, each has a line that shows how far it is, what it has cost, and what went wrong if it had to stop. The others go on. Point to a line to read all of it.</p>
 
   <h3>If the model thinks too long</h3>
   <p>Many models think before they answer, and the thinking counts as a part of the answer. If a model uses up the whole answer this way, you pay for it without getting a draft. Verdad then tries the passage once more with less thinking, and goes on like that if it works. If it doesn't, Verdad stops and tells you why. In either case, choose less thinking or another model in the AI Settings before you go on.</p>
@@ -109,7 +119,7 @@
   <p><b>Show Log...</b> lists every request that was sent from this computer, the last run first: which verses, how long it took, how much the model thought and wrote, what it cost, and what came of it. "Tokens" are pieces of words, by which the services charge. "About" before a cost means that no answer came, but that the service may charge for it all the same. The log is only on this computer. It isn't part of the project, and it has no keys in it.</p>
 
   <h3>What the AI gets</h3>
-  <p>It gets the Greek words with their forms and short meanings, the King James Version, your style notes, the <a href="#agreed-words">agreed words</a> that occur in the passage, approved verses with similar words, the verses just before and after the passage, and what reviewers wrote when they asked for a new draft. It doesn't get the other Bibles that you compare with.</p>
+  <p>It gets the Greek words with their forms and short meanings, the King James Version, your style notes, the <a href="#agreed-words">agreed words</a> that occur in the passage, approved verses with similar words, the verses just before and after the passage, and what reviewers wrote when they rejected a draft. If you use several models, each one sees its own drafts of those verses, not those of the others. It doesn't get the other Bibles that you compare with.</p>
 
   <h3>Notes under a draft</h3>
   <p>Verdad checks every draft by itself. These notes don't mean that the draft is wrong, only that you should look carefully:</p>
@@ -165,7 +175,7 @@
   <table>
     <tr><th>What you want</th><th>What to do</th></tr>
     <tr><td>Another person's opinion</td><td>Write your question in the note and click <b>Ask Somebody</b>. The verse stays open until it is settled.</td></tr>
-    <tr><td>A new draft</td><td>Write in the note what is wrong, then choose <b>More &gt; Ask for a New Draft</b>. The verse gets one the next time its chapter is drafted, and the AI is given your note.</td></tr>
+    <tr><td>Another draft</td><td>Write in the note what is wrong, then choose <b>More &gt; Reject This Draft</b>. If another draft is left, Verdad shows it next. Otherwise the verse gets a new one the next time its chapter is drafted, and the AI is given your notes.</td></tr>
     <tr><td>To write the verse yourself</td><td>Type it in the box and approve it. This works without a draft too.</td></tr>
     <tr><td>Only to say something</td><td>Write it in the note and choose <b>More &gt; Save the Note as a Comment</b>. Nothing else changes.</td></tr>
     <tr><td>To stop in the middle</td><td>Go to another verse, or close Verdad. What you wrote stays in the box of that verse, on this computer. The list says "with your unfinished changes".</td></tr>
@@ -246,31 +256,30 @@
     <tr><td><b>to review</b></td><td>Nobody has decided yet</td><td>Review it</td></tr>
     <tr><td><b>needs a second review</b></td><td>Another person has to look at it</td><td>Somebody who hasn't decided yet reviews it</td></tr>
     <tr><td><b>to settle</b></td><td>There are different opinions, or an answered question</td><td>Agree, or make a final decision</td></tr>
-    <tr><td><b>needs a new draft</b></td><td>A reviewer refused the drafts</td><td>Draft its chapter again, or write it yourself</td></tr>
+    <tr><td><b>needs a new draft</b></td><td>Every draft was rejected</td><td>Draft its chapter again, or write it yourself</td></tr>
     <tr><td><b>the Greek has changed</b></td><td>The Greek text was corrected after the verse was approved</td><td>Compare them, and approve it again</td></tr>
     <tr><td><b>approved</b></td><td>Enough people approved the same wording</td><td>Nothing</td></tr>
   </table>
 
   <h2 id="compare-models">Comparing AI Models</h2>
-  <p>Models can differ a lot in how well they write a language such as Guaraní, and the price doesn't tell you. Let two of them draft the same chapter before you do a whole book:</p>
+  <p>Models can differ a lot in how well they write a language such as Guaraní, and the price doesn't tell you. Let several of them draft the same chapter before you do a whole book:</p>
   <ol>
-    <li>Draft the chapter with the first model.</li>
-    <li>In the <b>Draft with AI</b> window, click <b>AI Settings...</b> and choose the other model.</li>
-    <li>In the list beside the chapters, choose <b>Also verses that aren't approved yet</b>, and click <b>Start Drafting</b>. The drafts of the first model stay.</li>
-    <li>In the Review tab, go to the chapter and click <b>Compare</b>.</li>
+    <li>In the <b>Draft with AI</b> window, click <b>AI Settings...</b>, set up as many as four models, and check them.</li>
+    <li>Draft one chapter.</li>
+    <li>Above the drafts, click <b>Compare the drafts of the ... models</b>. In the Review tab, the <b>Compare</b> button does the same.</li>
   </ol>
-  <p>Do this before you approve verses of the chapter, because approved verses aren't drafted again.</p>
-  <p>Each model has a column. Under its name you see how many verses it drafted and how many of them have something to look at. Where two wordings are much alike, the words that differ are marked. <b>Click a wording</b> to open its verse with that wording in the box, ready to correct and approve. So you can take one verse from one model and the next from the other.</p>
-  <p><b>Choose what to show</b> adds and removes columns: other models, earlier drafts of the same model, the approved wording, and the Bibles you compare with. Two or three columns are the easiest to read. For more, make the right side of the window wider.</p>
-  <p>Don't choose a model by the notes under its drafts alone. A model that says where it is unsure can be better than one that never does. Let somebody who speaks the language well read both columns.</p>
+  <p>You can also add a model later. Leave the list beside the chapters at <b>Verses the model hasn't drafted yet</b>, and only the new model has something to do. Do this before you review the chapter: a verse that somebody has approved or asked about isn't drafted again.</p>
+  <p>Each model has a column, with the first one of the AI Settings on the left. If a certain level of thinking was chosen, it is in the name. Under its name you see how many verses it drafted and how many of them have something to look at. Where a wording is much like the one on the left, the words that differ are marked. <b>Click a wording</b> to open its verse with that wording in the box, ready to correct and approve. So you can take one verse from one model and the next from another.</p>
+  <p><b>Choose what to show</b> adds and removes columns: other models, earlier drafts of the same model, the approved wording, and the Bibles you compare with. Two or three columns are the easiest to read. For four, make the right side of the window wider.</p>
+  <p>Don't choose a model by the notes under its drafts alone. A model that says where it is unsure can be better than one that never does. Let somebody who speaks the language well read the columns. When you know which model is best, remove the check marks of the others, so that you don't pay for drafts that nobody uses.</p>
 
   <h2 id="better-drafts">Getting Better Drafts</h2>
   <ul>
     <li><b>Approve before you go on.</b> With each request, the AI gets up to 80 approved verses that have words in common with the passage. A chapter that was corrected well helps the next one.</li>
     <li><b>Add to the agreed words</b> when you keep correcting the same word. See <a href="#agreed-words">Agreeing on Important Words</a>.</li>
     <li><b>Change the style notes</b> when you keep making the same correction to many words, for example if the drafts use too many Spanish loanwords or sound too formal. The notes are in the <b>Draft with AI</b> window. They count for new drafts only and don't change anything that is there already.</li>
-    <li><b>Say what is wrong</b> when you ask for a new draft. "The second half is missing" helps the AI more than "bad".</li>
-    <li><b>Draft again</b> with <b>Also verses that aren't approved yet</b>, in the list beside the chapters. This makes new drafts for every verse of those chapters that isn't approved, and costs as much as the first time. The older wordings and all decisions stay.</li>
+    <li><b>Say what is wrong</b> when you reject a draft. "The second half is missing" helps the AI more than "bad".</li>
+    <li><b>Draft again</b> with <b>All verses that aren't approved yet</b>, in the list beside the chapters. This makes new drafts for every verse of those chapters that isn't approved, and costs as much as the first time. The older wordings and all decisions stay.</li>
     <li><b>Try another model</b> on the same chapter. See <a href="#compare-models">Comparing AI Models</a>.</li>
   </ul>
 
@@ -336,10 +345,11 @@
     <tr><td><b>Compare</b> shows only one model</td><td>Only one has drafted this chapter. See <a href="#compare-models">Comparing AI Models</a>.</td></tr>
     <tr><td>My other computer doesn't show my work</td><td>Look whether the sync program has finished, and whether both computers have the same project open. "Some of the work from another computer is still on its way" goes away by itself when the rest has arrived.</td></tr>
     <tr><td>I count as two people</td><td>Your name is spelled differently on your computers. Correct it with <b>Your Name...</b> in the Project menu. What you did before keeps the old name.</td></tr>
-    <tr><td>Drafting stopped before the end</td><td>The reason is shown beside the progress bar. Most often it is the spending limit, the connection, the credit at the service, or a model that thinks too long. <b>Show Log...</b> has the details. Start again, and it goes on with the verses that have no draft.</td></tr>
+    <tr><td>Drafting stopped before the end</td><td>The reason is shown below the buttons. Most often it is the spending limit, the connection, the credit at the service, or a model that thinks too long. <b>Show Log...</b> has the details. Start again, and it goes on with the verses that are left.</td></tr>
     <tr><td>Drafting is slow or costs much more than expected</td><td>Look at <b>Thinking</b> in the log. If the numbers there are much larger than those under <b>Answer</b>, choose less thinking in the AI Settings, or another model.</td></tr>
+    <tr><td>One of my models makes no drafts</td><td>Look at its line in the <b>Draft with AI</b> window. If it has no line, it isn't checked in the AI Settings. "Skipped" is followed by what is missing. "Nothing to draft in these chapters" means that it has drafted them already.</td></tr>
     <tr><td>One verse didn't get a draft</td><td>The model refused it or gave no usable answer. The reason is under the verse in the <b>Draft with AI</b> window. Try again, try another model, or write the verse yourself.</td></tr>
-    <tr><td><b>Start Drafting</b> can't be clicked</td><td>Something is missing, such as the key or the price of the model, and the window says what. If the estimate says "Nothing to draft in these chapters", every verse has a draft already.</td></tr>
+    <tr><td><b>Start Drafting</b> can't be clicked</td><td>Something is missing, such as the key or the price of the model, and the window says what. If the estimate says "Nothing to draft in these chapters", the model has drafted every verse already. To have them drafted again, choose <b>All verses that aren't approved yet</b> in the list beside the chapters.</td></tr>
   </table>
   <p>For the rest of the program, see <a href="help.html">Verdad Help</a>.</p>
 </div>

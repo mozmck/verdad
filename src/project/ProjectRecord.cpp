@@ -11,8 +11,6 @@
 namespace verdad {
 namespace {
 
-constexpr const char* kRunAuthorPrefix = "run:";
-
 struct KindName {
     RecordKind kind;
     const char* name;
@@ -188,7 +186,8 @@ bool validateBody(const ProjectRecord& record, std::string& error) {
         return check.requiredText("run") && check.requiredText("model");
     case RecordKind::Draft:
         return check.requiredText("text") && check.requiredText("run") &&
-               check.requiredText("source") && check.optionalIds("answers");
+               check.requiredText("source") && check.optionalIds("answers") &&
+               check.optionalCount("place");
     case RecordKind::Check:
         return check.requiredId("about") && check.requiredText("check") &&
                check.requiredText("version") &&
@@ -427,7 +426,8 @@ ProjectRecord makeDraft(const std::string& run,
                         int verse,
                         const std::string& text,
                         const std::string& source,
-                        const std::vector<std::string>& answers) {
+                        const std::vector<std::string>& answers,
+                        int place) {
     Json body = Json::object();
     body.set("run", run);
     body.set("text", text);
@@ -437,10 +437,24 @@ ProjectRecord makeDraft(const std::string& run,
         for (const auto& answer : answers) list.push(answer);
         body.set("answers", std::move(list));
     }
+    if (place > 1) body.set("place", place);
     ProjectRecord record =
         makeRecord(RecordKind::Draft, verse, kRunAuthorPrefix + run, std::move(body));
     record.id = draftRecordId(record.body.text("run"), verse);
     return record;
+}
+
+int draftPlace(const ProjectRecord& draft) {
+    const Json* place = draft.body.find("place");
+    return place && place->isInteger() ? static_cast<int>(place->integer()) : 1;
+}
+
+std::string draftingModelName(const std::string& model, const std::string& effort) {
+    return effort.empty() ? model : model + ", " + effort + " thinking";
+}
+
+std::string draftingModelName(const ProjectRecord& run) {
+    return draftingModelName(run.body.text("model"), run.body.text("effort"));
 }
 
 std::string runRecordId(const std::string& run) {

@@ -32,6 +32,7 @@ constexpr int kMaxUselessAnswers = 8;    // in a row
 constexpr int kMaxCutOffAnswers = 2;     // in a row, if they cost money
 constexpr double kChargedSeconds = 30.0; // a model has begun to write by then
 constexpr std::size_t kLoggedAnswer = 2000;  // bytes
+constexpr double kBudgetSeconds = 1.0;       // between looks at the money that is left
 
 std::string shortModelName(const std::string& model) {
     const auto slash = model.rfind('/');
@@ -148,6 +149,31 @@ bool endsRun(ChatOutcome outcome) {
 
 } // namespace
 
+bool DraftBudget::setAside(double dollars) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    if (spent_ + setAside_ + dollars > limit_) return false;
+    setAside_ += dollars;
+    ++requests_;
+    return true;
+}
+
+void DraftBudget::settle(double setAside, double cost) {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    // Nothing is left over from adding and subtracting fractions.
+    setAside_ = --requests_ == 0 ? 0.0 : setAside_ - setAside;
+    spent_ += cost;
+}
+
+bool DraftBudget::isWaiting() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return requests_ > 0;
+}
+
+double DraftBudget::spent() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return spent_;
+}
+
 struct Drafter::Run {
     DraftOptions options;  // the effort may be lowered on the way
     const Send& send;
@@ -207,14 +233,38 @@ std::string Drafter::reference(const DraftPassage& passage) const {
     return out;
 }
 
+std::string Drafter::modelOf(const std::string& run) const {
+    if (runModels_.empty()) {
+        for (const auto& record : project_.liveRecords(RecordKind::Run)) {
+            runModels_[record.body.text("run")] = draftingModelName(record);
+        }
+    }
+    const auto found = runModels_.find(run);
+    return found == runModels_.end() ? run : found->second;
+}
+
 std::vector<DraftPassage> Drafter::plan(const DraftOptions& options) const {
     const auto results = project_.verseResults(options.firstVerse, options.lastVerse);
+    const auto runs = project_.draftRuns(options.firstVerse, options.lastVerse);
+    const std::string model = draftingModelName(options.model, options.effort);
+    auto isNew = [&](int verse) {
+        const auto found = runs.find(verse);
+        return found == runs.end() ||
+               std::none_of(found->second.begin(), found->second.end(),
+                            [&](const std::string& run) { return modelOf(run) == model; });
+    };
     auto wanted = [&](int verse) {
         const auto found = results.find(verse);
         const VerseState state =
             found == results.end() ? VerseState::NoDraft : found->second.state;
-        return state == VerseState::NoDraft || state == VerseState::Redraft ||
-               (options.redraft && state != VerseState::Approved);
+        if (state == VerseState::NoDraft || state == VerseState::Redraft) return true;
+        switch (options.which) {
+        // When people have begun to decide, another draft would come too late.
+        case DraftVerses::New: return state == VerseState::ToReview && isNew(verse);
+        case DraftVerses::WithoutDraft: return false;
+        case DraftVerses::NotApproved: return state != VerseState::Approved;
+        }
+        return false;
     };
 
     // Stretches of verses that follow each other in the same chapter.
@@ -364,7 +414,8 @@ std::string Drafter::examples(const DraftPassage& passage,
     return out;
 }
 
-std::string Drafter::neighbours(const DraftPassage& passage, bool before) const {
+std::string Drafter::neighbours(const DraftPassage& passage, bool before,
+                                const std::string& model) const {
     const int edge = before ? passage.verses.front() : passage.verses.back();
     const int book = edge / 1000000 * 1000000;
     std::vector<int> verses =
@@ -379,8 +430,12 @@ std::string Drafter::neighbours(const DraftPassage& passage, bool before) const 
         const std::string english = english_(verse);
         if (!english.empty()) out += "KJV: " + english + "\n";
         if (before) {
-            const std::string wording =
-                currentWording(project_.verseResult(verse), project_.recordsForVerse(verse));
+            // A model goes on from its own drafts, not from those of the others.
+            const std::string wording = currentWording(
+                project_.verseResult(verse), project_.recordsForVerse(verse),
+                [&](const ProjectRecord& draft) {
+                    return modelOf(draft.body.text("run")) == model;
+                });
             if (!wording.empty()) out += "Translation: " + wording + "\n";
         }
     }
@@ -442,8 +497,9 @@ ChatRequest Drafter::request(const DraftPassage& passage, const DraftOptions& op
     section("Agreed wording for words in this passage", glossary(lemmas));
     section("Approved verses, as examples of the style",
             examples(passage, lemmas, options.maxExamples));
-    section("Verses just before the passage (don't translate)", neighbours(passage, true));
-    section("Verses just after the passage (don't translate)", neighbours(passage, false));
+    const std::string model = draftingModelName(options.model, options.effort);
+    section("Verses just before the passage (don't translate)", neighbours(passage, true, model));
+    section("Verses just after the passage (don't translate)", neighbours(passage, false, model));
     out.text += "## Translate " + reference(passage) + "\n" + verses + "\nAnswer with " +
                 (numbers.size() == 1 ? "verse " : "these verses: ") + joined(numbers, ", ") +
                 ".\n";
@@ -542,7 +598,8 @@ bool Drafter::save(const DraftPassage& passage,
             if (decision.body.text("action") == "reject") answers.push_back(decision.id);
         }
         const ProjectRecord draft =
-            makeDraft(run.name, verse, verses[i].text, greek_.fingerprint(verse), answers);
+            makeDraft(run.name, verse, verses[i].text, greek_.fingerprint(verse), answers,
+                      run.options.place);
         records.push_back(draft);
 
         const auto problems = checkDraft(verses[i], project_.language(),
@@ -589,13 +646,14 @@ void Drafter::finish(Run& run) {
     }
 }
 
-DraftSummary Drafter::run(const DraftOptions& options,
+DraftSummary Drafter::run(const std::vector<DraftPassage>& passages,
+                          const DraftOptions& options,
+                          DraftBudget& budget,
                           const Send& send,
                           const Wait& wait,
                           const std::atomic<int>& stop,
                           const Report& report,
                           const Log& log) {
-    const auto passages = plan(options);
     std::deque<DraftPassage> queue(passages.begin(), passages.end());
 
     Run run(options, send, wait, report, log);
@@ -637,6 +695,8 @@ DraftSummary Drafter::run(const DraftOptions& options,
     if (!english_(queue.front().verses.front()).empty()) sources.push("KJV");
     body.set("sources", std::move(sources));
     run.record = makeRun(run.name, options.author, std::move(body));
+    modelOf(run.name);  // reads the earlier runs
+    runModels_[run.name] = draftingModelName(options.model, options.effort);
 
     const bool free = options.inputPrice + options.outputPrice <= 0.0;
     int uselessAnswers = 0;
@@ -648,14 +708,21 @@ DraftSummary Drafter::run(const DraftOptions& options,
         DraftPassage passage = std::move(queue.front());
         queue.pop_front();
         const std::string name = reference(passage);
-        const ChatRequest question = request(passage, run.options);
+        ChatRequest question = request(passage, options);
+        question.effort = run.options.effort;
         // What the last requests really cost says more than any estimate.
         const double expected =
             answers > 0 ? paid / answers
                         : expectedCost(question, passage.verses.size(), run.options);
-        if (!free && summary.spent + expected > options.spendingLimit) {
-            return end(DraftSummary::End::SpendingLimit,
-                       "The next passage would probably go over the spending limit.");
+        while (!free && !budget.setAside(expected)) {
+            // Other models may need less than what is set aside for them.
+            if (!budget.isWaiting()) {
+                return end(DraftSummary::End::SpendingLimit,
+                           "The next passage would probably go over the spending limit.");
+            }
+            run.tell(DraftProgress::Kind::Waiting, name,
+                     "Waiting to see how much the other models leave of the spending limit.");
+            if (!wait(kBudgetSeconds)) return end(DraftSummary::End::Stopped, "");
         }
 
         run.tell(DraftProgress::Kind::Asking, name,
@@ -663,7 +730,19 @@ DraftSummary Drafter::run(const DraftOptions& options,
                      ? "Waiting for the answer."
                      : "Waiting for the answer. The model thought too long before, so it now "
                        "gets less thinking (" + run.options.effort + ").");
-        const ChatReply reply = ask(passage, question, expected, run);
+        const ChatReply reply = [&] {
+            // Other models wait for this money, also if something goes wrong.
+            struct Settling {
+                DraftBudget* budget;
+                double expected;
+                const double& spent;
+                double before;
+                ~Settling() {
+                    if (budget) budget->settle(expected, spent - before);
+                }
+            } settling{free ? nullptr : &budget, expected, summary.spent, summary.spent};
+            return ask(passage, question, expected, run);
+        }();
         if (endsRun(reply.outcome)) {
             if (!run.entry.passage.empty()) run.write(resultName(reply.outcome), reply.message);
             return reply.outcome == ChatOutcome::Cancelled

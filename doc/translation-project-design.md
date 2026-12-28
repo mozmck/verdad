@@ -46,7 +46,7 @@ Two more files stay on each computer, in the settings folder:
 | File | Contents |
 | --- | --- |
 | `translation-index/*.sqlite3` | An index of the records, so that verses are found quickly. It also holds wording a reviewer hasn't finished |
-| `ai-services.conf` | Addresses and keys of the AI services |
+| `ai-services.conf` | Addresses and keys of the AI services, and the four models |
 
 **Export Settings** leaves out the projects, the index and the keys.
 
@@ -85,7 +85,7 @@ Every record has the same outer fields:
 | Kind | Purpose | Main contents |
 | --- | --- | --- |
 | `run` | One drafting run | `run` (its name), service, exact `model`, full instructions, settings, every source text sent, the style notes, `agreed_words` (the lines of the list that were sent), example verses used, tokens used (`thinking_tokens` among them), `requests`, and `effort_lowered_to` if the model had to think less on the way |
-| `draft` | Machine text for one verse | `text`, `run`, `source`, `answers` if a rejection asked for it |
+| `draft` | Machine text for one verse | `text`, `run`, `source`, `answers` if a rejection asked for it, and `place` (2 to 4) if it is by another than the main model of several |
 | `check` | Result of an automatic check | `about` (the text checked), `check`, `version`, `result` (`pass`, `warn` or `fail`), `important`, `message` |
 | `review` | A reviewer's decision | `action`, `about`, `text` if edited, `source`, `reasons`, `comment` |
 | `settle` | A final decision on a disagreement | `about` or `text`, `source`, `reason` |
@@ -146,7 +146,7 @@ chooses. Meanwhile, the stricter number of reviewers applies.
 | `accept` | This exact wording is right |
 | `edit` | This wording is right once changed as shown; `size` is `minor` or `meaning` |
 | `flag` | Something is wrong or uncertain and somebody else should look |
-| `reject` | None of the drafts is usable; ask for new ones |
+| `reject` | This draft isn't usable. Without `about`, none of them is |
 
 Reasons come from a fixed list: meaning, grammar, term, TR reading, style.
 
@@ -164,9 +164,9 @@ The first line that applies gives the state:
 | --- | --- |
 | No draft | There is no draft, and nobody has supplied wording |
 | Recheck | The Greek verse has changed since the live wording was made |
-| To review | Nobody has reviewed it yet |
+| To review | Nobody has reviewed it yet, or some drafts were rejected and others are left |
 | To settle | The live decisions disagree, or a flag is still open after a second person has reviewed it |
-| Redraft | A reviewer rejected the drafts, and no newer draft answers that |
+| Redraft | Every draft was rejected, and no newer draft answers that |
 | Second review | It has fewer reviewers than it needs |
 | Approved | Everyone who reviewed it chose identical wording, and there are enough of them |
 
@@ -175,7 +175,11 @@ The first line that applies gives the state:
   edited from. These numbers are project settings.
 - One person may work offline on two computers and decide differently on each. That
   counts as a disagreement too, until they review the verse again.
-- Once a new draft answers a rejection, the rejection stops counting.
+- A rejection is about one wording. It disagrees with a decision for that wording, or
+  for one that was made from it, but not with a decision for another draft. Whoever
+  only rejected drafts doesn't count as a reviewer of the wording that is chosen.
+- Once a new draft answers a rejection, the rejection stops counting. The wording is
+  still remembered as rejected, so that it isn't offered as the draft that is left.
 - Two reviewers agree when their final wording is identical, however each got
   there. Text is compared after Unicode normalization (NFC).
 - A `settle` record counts as enough reviewers by itself, because it is made after
@@ -287,16 +291,18 @@ so it can run beside other work:
 ```text
 +-- Draft with AI -----------------------------------------------+
 | Project      [Guarani New Testament v]      [Review Drafts]    |
-| AI model     Gemini: gemini-4-carbon        [AI Settings...]   |
+| AI model     3 models at the same time      [AI Settings...]   |
 |                                                                |
-| Book [Mark v]  Chapters [4] to [4]  [Only verses that need  v] |
+| Book [Mark v]  Chapters [4] to [4]  [Verses the model ...   v] |
 | Style notes  [Use a fairly pure Guarani. Prefer a native...  ] |
-| Estimate     41 verses in 4 requests        Stop at $ [5.00]   |
+| Estimate     12 requests, roughly $0.81     Stop at $ [5.00]   |
 |                                                                |
 | [Show What Will Be Sent...] [Show Log...]  [Start...] [Stop]   |
-| [#####       ]  Mark 4:13-24: waiting for the answer           |
+| gemini-4-carbon        [#####  ] $0.03  Mark 4:13-24: waiting  |
+| writer-x, low thinking [###    ] $0.02  Mark 4:1-12: saved     |
+| writer-y               [       ] Skipped: no price yet         |
 |----------------------------------------------------------------|
-| Mark 4                                                         |
+| Mark 4     Compare the drafts of the 2 models                  |
 | 1 (wording) to review                                          |
 | 2 (wording) to review                                          |
 |     The model is unsure of: (word)                             |
@@ -327,12 +333,34 @@ sentence where possible. For each passage it:
 Finished passages are saved as they arrive. If the program is closed or the
 connection fails, drafting again skips the verses that are done.
 
+### Several models at the same time
+
+The AI settings have room for four models. Every one that is on and complete drafts
+the chosen verses, all at the same time:
+
+- **Each works for itself**, in its own thread, with its own connection to the project
+  and its own run. If one fails, the others go on.
+- **A model is known by its name and its level of thinking.** The same model with low
+  and with high thinking counts as two, and their drafts can be compared.
+- **What is left to do is worked out for each model.** Normally it drafts the verses
+  that it hasn't drafted, as long as nobody has decided about them. So a model can be
+  added later, or go on after it had to stop.
+- **A model sees its own drafts** of the verses around a passage, unless they are
+  approved. Otherwise the models would copy from each other, and a comparison would
+  say little.
+- **There is one spending limit.** Money is set aside for a request before it is sent,
+  and what wasn't needed goes back afterwards. If too little is left while others are
+  still waiting for answers, a model waits to see what they really cost.
+- **The first model is the main one.** Its draft is where a review begins, and what the
+  lists show. Then come the others in their order. The `place` of a draft keeps this,
+  so it is the same for every reviewer.
+
 Every request is written to a log on that computer (`drafting-log.jsonl` in the
 settings folder) with its passage, model, level of thinking, time, tokens, cost and
 result, and the start of an answer that couldn't be used. **Show Log...** shows it. The
 estimate uses it too: how long a model thinks can't be known beforehand, but the last
 requests with the same model and level show it. The spending limit goes by what the
-requests of the run have really cost so far.
+requests of all models have really cost so far.
 
 Changing the style notes adds a `policy` record, so the history shows which notes
 applied when. The notes are also in the record of every run.
@@ -438,14 +466,15 @@ are shown if there is a project. While they are hidden, the project is closed.
 - **Decision:** **Approve** (or Ctrl+Enter) approves the wording in the editor and
   moves on to the next verse in the list. Verdad records `accept` if it is
   unchanged and `edit` if it isn't. **Ask Somebody** records a `flag`, and **More**
-  has a new draft, a comment, and the final decision. There is no "approve all".
+  has a rejection, a comment, and the final decision. There is no "approve all".
 - **Second opinions:** a second reviewer sees that somebody has decided, but not
   what, until they have decided too.
 - **Unfinished work:** wording that isn't approved yet is kept on that computer, also
   when Verdad is closed.
 
-**Compare** shows a chapter with one column for each model that drafted it. The words
-that differ are marked if at least half of them are the same; otherwise marks would
+**Compare** shows a chapter with one column for each model that drafted it. It begins
+with the models that drafted together last, or else with the two that were used last. The
+words that differ from the first column are marked if at least half of them are the same; otherwise marks would
 only be in the way. Earlier drafts, the approved wording and the Bibles to compare can
 be added as columns, and the choice is kept on that computer. A click on a wording opens
 its verse with that wording in the editor.

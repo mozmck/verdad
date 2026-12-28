@@ -43,6 +43,9 @@ public:
     /// Show one verse (BBCCCVVV) for reviewing.
     void showVerse(int verse);
 
+    /// Show the drafts of a verse's chapter side by side.
+    void compareChapter(int verse);
+
     /// The Bible pane shows another verse.
     void followBible(const std::string& reference);
 
@@ -129,7 +132,7 @@ private:
     bool needsNote(const char* why);
     void approve();
     void askForAnotherLook();
-    void askForDraft();
+    void rejectDraft();
     void addComment();
     void decideFinally();
     void undoChanges();

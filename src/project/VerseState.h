@@ -3,6 +3,8 @@
 
 #include "project/ProjectRecord.h"
 
+#include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -45,9 +47,17 @@ VerseResult evaluateVerse(const std::vector<ProjectRecord>& records,
 /// The decisions (reviews and final decisions) that still count.
 std::vector<ProjectRecord> liveDecisions(const std::vector<ProjectRecord>& records);
 
-/// The wording a verse has now: the approved one, or else the newest.
+/// The wordings that somebody rejected, also after a new draft came. One that
+/// the same decision-maker accepted after all isn't among them.
+std::set<std::string> rejectedTexts(const std::vector<ProjectRecord>& records);
+
+/// The wording a verse has now: the approved one, or else the newest one that a
+/// person or the main model wrote. The drafts of other models, and wordings
+/// that were rejected, only count if there is nothing else. With a function that knows them, some other drafts
+/// take the place of the main model's.
 std::string currentWording(const VerseResult& result,
-                           const std::vector<ProjectRecord>& records);
+                           const std::vector<ProjectRecord>& records,
+                           const std::function<bool(const ProjectRecord&)>& isMain = nullptr);
 
 /// Settings from every policy record that still counts. If two disagree, the
 /// stricter one applies until somebody replaces both.

@@ -145,8 +145,9 @@ public:
     /// Show or hide the Review tab and the window for drafting.
     void showTranslationTools(bool show);
 
-    /// Show the Review tab, with this verse (BBCCCVVV) if there is one.
-    void reviewTranslation(int verse = 0);
+    /// Show the Review tab, with this verse (BBCCCVVV) if there is one, or with
+    /// the drafts of its chapter side by side.
+    void reviewTranslation(int verse = 0, bool compare = false);
 
     /// Show the words that the translation should always translate alike, and
     /// begin with this one (a Strong's number) if there is one.

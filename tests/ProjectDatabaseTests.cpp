@@ -203,6 +203,30 @@ void testStates() {
                 "one rejects and one accepts");
     expectState({d1, rejectA, decide("ben", "reject", d1)}, "redraft", "both reject");
 
+    // One of two drafts is rejected.
+    const auto rejectOther = decide("ana", "reject", d2);
+    expectState({d1, d2, rejectA}, "to_review", "another draft is left");
+    expectState({d1, d2, rejectA, rejectOther}, "redraft", "no draft is left");
+    expectState({d1, d2, rejectA, decide("ben", "reject", d2)}, "redraft",
+                "two people reject one each");
+    expectState({d1, draft("one", "r2"), rejectA}, "redraft", "both drafts say the same");
+    expectState({d1, d2, rejectOther, decide("ben", "accept", d1)}, "approved",
+                "rejecting one draft and accepting the other go together");
+    expectState({d1, d2, rejectOther, decide("ben", "flag", d1)}, "second_review",
+                "a question about the draft that is left");
+    expectState({d1, d2, rejectA, editB}, "to_settle", "an edit of the rejected draft");
+    expectState({d1, d2, rejectA, edit("ben", d2, "one")}, "to_settle",
+                "the rejected wording, reached another way");
+    const auto d3 = draft("new", "r3", {rejectA.id});
+    expectState({d1, rejectA, d3, decide("ana", "reject", d3)}, "redraft",
+                "an answered rejection isn't forgotten");
+    const auto accepted = decide("ana", "accept", d1, {rejectA.id});
+    expectState({d1, d2, rejectA, accepted, decide("ana", "reject", d2, {accepted.id})},
+                "to_review", "a rejection that was taken back");
+    auto everything = rejectA;
+    everything.body = object({{"action", "reject"}});
+    expectState({d1, d2, everything}, "redraft", "a rejection of the whole verse");
+
     // Failed checks.
     const auto check = failedCheck(d1);
     expectState({d1, check, acceptA}, "second_review", "a failed check needs two people");

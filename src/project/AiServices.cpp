@@ -1,5 +1,7 @@
 #include "project/AiServices.h"
 
+#include "project/ProjectRecord.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -63,6 +65,11 @@ std::string lowerCase(std::string text) {
     return text;
 }
 
+/// Where a model is in the settings file.
+std::string modelPrefix(std::size_t index) {
+    return "model" + std::to_string(index + 1) + ".";
+}
+
 } // namespace
 
 std::string AiService::activeKey() const {
@@ -78,13 +85,36 @@ AiService* AiSettings::find(const std::string& id) {
     return nullptr;
 }
 
-AiService& AiSettings::currentService() {
-    AiService* service = find(current);
+const AiService& AiSettings::serviceOf(const DraftingModel& model) const {
+    const AiService* service = const_cast<AiSettings*>(this)->find(model.service);
     return service ? *service : services.front();
 }
 
-const AiService& AiSettings::currentService() const {
-    return const_cast<AiSettings*>(this)->currentService();
+std::string AiSettings::problemWith(std::size_t index) const {
+    const DraftingModel& model = models[index];
+    const AiService& service = serviceOf(model);
+    if (service.url.empty()) return "no address yet";
+    if (service.activeKey().empty() && !service.keyPage.empty()) return "no API key yet";
+    if (model.model.empty()) return "no model chosen yet";
+    if (!model.pricesKnown()) return "no price yet";
+    // Their drafts couldn't be told apart.
+    for (std::size_t i = 0; i < index; ++i) {
+        if (models[i].on && draftingModelName(models[i].model, models[i].effort) ==
+                                draftingModelName(model.model, model.effort)) {
+            return "the same as model " + std::to_string(i + 1);
+        }
+    }
+    return "";
+}
+
+DraftingModel usualModelOf(const AiService& service) {
+    DraftingModel out;
+    out.service = service.id;
+    out.model = service.usualModel;
+    // Using one's own computer is free.
+    if (service.id == "ollama") out.inputPrice = out.outputPrice = 0.0;
+    listPrice(service.id, out.model, out.inputPrice, out.outputPrice);
+    return out;
 }
 
 AiSettings defaultAiSettings() {
@@ -94,8 +124,7 @@ AiSettings defaultAiSettings() {
     gemini.url = "https://generativelanguage.googleapis.com/v1beta/openai";
     gemini.keyVariable = "GEMINI_API_KEY";
     gemini.keyPage = "https://aistudio.google.com/apikey";
-    gemini.model = "gemini-4-carbon";
-    listPrice(gemini.id, gemini.model, gemini.inputPrice, gemini.outputPrice);
+    gemini.usualModel = "gemini-4-carbon";
 
     AiService openRouter;
     openRouter.id = "openrouter";
@@ -109,8 +138,6 @@ AiSettings defaultAiSettings() {
     ollama.name = "Ollama (your own computer)";
     ollama.url = "http://localhost:11434/v1";
     ollama.ownUrl = true;
-    ollama.inputPrice = 0.0;
-    ollama.outputPrice = 0.0;
 
     AiService other;
     other.id = "other";
@@ -119,7 +146,9 @@ AiSettings defaultAiSettings() {
 
     AiSettings out;
     out.services = {gemini, openRouter, ollama, other};
-    out.current = gemini.id;
+    out.models[0] = usualModelOf(gemini);
+    out.models[0].on = true;
+    for (std::size_t i = 1; i < out.models.size(); ++i) out.models[i].service = gemini.id;
     return out;
 }
 
@@ -141,26 +170,54 @@ bool loadAiSettings(const fs::path& path, AiSettings& out, std::string& error) {
         values[trimmed(line.substr(0, equals))] = trimmed(line.substr(equals + 1));
     }
 
-    if (out.find(values["service"])) out.current = values["service"];
-    for (auto& service : out.services) {
-        const std::string prefix = service.id + ".";
-        auto read = [&](const char* name, std::string& target) {
-            const auto found = values.find(prefix + name);
-            if (found != values.end()) target = found->second;
-        };
-        read("key", service.key);
-        read("model", service.model);
-        read("effort", service.effort);
-        // The other addresses are fixed, so a key can't be sent elsewhere.
-        if (service.ownUrl) read("url", service.url);
-        std::string price;
+    auto read = [&](const std::string& name, std::string& target) {
+        const auto found = values.find(name);
+        if (found != values.end()) target = found->second;
+    };
+    auto readModel = [&](const std::string& prefix, DraftingModel& model) {
+        read(prefix + "model", model.model);
+        read(prefix + "effort", model.effort);
         if (values.count(prefix + "input_price")) {
-            read("input_price", price);
-            service.inputPrice = priceFromText(price);
-            read("output_price", price);
-            service.outputPrice = priceFromText(price);
+            model.inputPrice = priceFromText(values[prefix + "input_price"]);
+            model.outputPrice = priceFromText(values[prefix + "output_price"]);
+        }
+    };
+    for (auto& service : out.services) {
+        read(service.id + ".key", service.key);
+        // The other addresses are fixed, so a key can't be sent elsewhere.
+        if (service.ownUrl) read(service.id + ".url", service.url);
+    }
+
+    if (values.count(modelPrefix(0) + "service")) {
+        for (std::size_t i = 0; i < out.models.size(); ++i) {
+            const std::string prefix = modelPrefix(i);
+            DraftingModel model;
+            model.service = values[prefix + "service"];
+            if (!out.find(model.service)) model.service = out.services.front().id;
+            model.on = values[prefix + "on"] == "yes";
+            readModel(prefix, model);
+            out.models[i] = model;
+        }
+        return true;
+    }
+
+    // Before 28 December 2026 there was one model for each service, and only
+    // one of them was used. Keep the others where there is a model.
+    const std::string current = out.find(values["service"]) ? values["service"]
+                                                            : out.services.front().id;
+    std::size_t next = 1;
+    for (const auto& service : out.services) {
+        DraftingModel model = usualModelOf(service);
+        readModel(service.id + ".", model);
+        if (service.id == current) {
+            model.on = true;
+            out.models[0] = model;
+        } else if (!model.model.empty() && (!service.key.empty() || service.keyPage.empty()) &&
+                   next < out.models.size()) {
+            out.models[next++] = model;
         }
     }
+    for (; next < out.models.size(); ++next) out.models[next].service = current;
     return true;
 }
 
@@ -189,17 +246,22 @@ bool saveAiSettings(const fs::path& path, const AiSettings& settings, std::strin
     }
 #endif
     file << "# AI services for drafting translations. Keep this file private: anyone with\n"
-            "# a key can spend the credit of its account.\n"
-         << "service=" << oneLine(settings.current) << '\n';
+            "# a key can spend the credit of its account.\n";
     for (const auto& service : settings.services) {
         const std::string prefix = service.id + ".";
         if (!service.key.empty()) file << prefix << "key=" << cleanKey(service.key) << '\n';
         if (service.ownUrl) file << prefix << "url=" << oneLine(service.url) << '\n';
-        file << prefix << "model=" << oneLine(service.model) << '\n'
-             << prefix << "effort=" << oneLine(service.effort) << '\n';
-        if (service.pricesKnown()) {
-            file << prefix << "input_price=" << priceText(service.inputPrice) << '\n'
-                 << prefix << "output_price=" << priceText(service.outputPrice) << '\n';
+    }
+    for (std::size_t i = 0; i < settings.models.size(); ++i) {
+        const DraftingModel& model = settings.models[i];
+        const std::string prefix = modelPrefix(i);
+        file << prefix << "on=" << (model.on ? "yes" : "no") << '\n'
+             << prefix << "service=" << oneLine(model.service) << '\n'
+             << prefix << "model=" << oneLine(model.model) << '\n'
+             << prefix << "effort=" << oneLine(model.effort) << '\n';
+        if (model.pricesKnown()) {
+            file << prefix << "input_price=" << priceText(model.inputPrice) << '\n'
+                 << prefix << "output_price=" << priceText(model.outputPrice) << '\n';
         }
     }
     file.close();

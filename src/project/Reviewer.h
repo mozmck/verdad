@@ -18,9 +18,10 @@ class ProjectDatabase;
 struct VerseWording {
     std::string id;  // of the record it is in
     std::string text;
-    std::string author;  // the person, or the model that drafted it
+    std::string author;  // the person, or the model as draftingModelName() writes it
     std::string madeAt;
     bool isDraft = false;
+    int place = 1;  // of the model, if several drafted together
     bool rejected = false;
     std::vector<std::string> acceptedBy;
     struct Problem {
@@ -46,9 +47,9 @@ struct VerseReview {
     std::vector<VerseWording> wordings;  // the newest first
     std::vector<VerseRemark> remarks;    // the oldest first
     /// ID of the wording to begin with: this person's choice, or the approved
-    /// one, or else the newest draft. "" if there is none.
+    /// one, or else the newest draft of the main model. "" if there is none.
     std::string startId;
-    bool decided = false;  // this person has made a decision
+    bool decided = false;  // this person has done more than reject a draft
     /// Decisions of others that aren't shown, so that a second reviewer
     /// decides without knowing them.
     int hiddenDecisions = 0;
@@ -62,8 +63,9 @@ struct DraftColumn {
     std::string model;
     int age = 0;  // 0 for the newest drafts, 1 for the ones before them
     std::map<int, VerseWording> drafts;  // by verse
-    /// Worth comparing first: the newest drafts of the two models that were
-    /// used last, or of the only model and the ones before them.
+    /// Worth comparing first: the newest drafts of the models that drafted
+    /// together, or of the two that were used last, or else the drafts of the
+    /// only model and the ones before them.
     bool usual = false;
 };
 
@@ -103,8 +105,8 @@ public:
 
     VerseReview look(int verse) const;
 
-    /// The drafts of the verses from first to last, to compare models. In the
-    /// order of the models' names.
+    /// The drafts of the verses from first to last, to compare models. The
+    /// main model comes first.
     std::vector<DraftColumn> draftColumns(int first, int last) const;
 
     /// Approve this wording. If it is the same as the one it is based on,
@@ -139,6 +141,7 @@ private:
     const GreekSource& greek_;
     std::string person_;
     std::string error_;
+    mutable std::map<std::string, std::string> runModels_;  // by name of the run
 };
 
 /// Part of a text, and whether it should stand out.

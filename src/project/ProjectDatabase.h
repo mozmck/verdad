@@ -116,6 +116,9 @@ public:
     /// Every record of a verse, in order of arrival.
     std::vector<ProjectRecord> recordsForVerse(int verse) const;
 
+    /// The names of the runs that drafted each verse from first to last.
+    std::map<int, std::set<std::string>> draftRuns(int first, int last) const;
+
     /// Records of one kind that nothing has replaced. If two people changed
     /// the same thing separately, both of their records are here.
     std::vector<ProjectRecord> liveRecords(RecordKind kind) const;

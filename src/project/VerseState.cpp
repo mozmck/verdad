@@ -63,6 +63,32 @@ std::optional<Wording> chosenWording(const ProjectRecord& decision, const Record
     return std::nullopt;
 }
 
+/// The wording that a flag or a rejection is about, or that another decision
+/// chose. Nothing if a flag or rejection names no wording.
+std::optional<Wording> discussedWording(const ProjectRecord& decision, const RecordsById& byId) {
+    if (!hasAction(decision, "flag") && !hasAction(decision, "reject")) {
+        return chosenWording(decision, byId);
+    }
+    const auto about = byId.find(decision.about());
+    return about == byId.end() ? std::nullopt : chosenWording(*about->second, byId);
+}
+
+/// Whether a decision is for a wording that was rejected, or for one that was
+/// made from it.
+bool isOpposed(const ProjectRecord& decision,
+               const std::set<std::string>& rejected,
+               const RecordsById& byId) {
+    const ProjectRecord* record = &decision;
+    for (std::size_t steps = 0; steps <= byId.size(); ++steps) {
+        const auto wording = discussedWording(*record, byId);
+        if (wording && rejected.count(wording->text)) return true;
+        const auto next = byId.find(record->about());
+        if (next == byId.end()) return false;
+        record = next->second;
+    }
+    return false;
+}
+
 /// Whether an important check failed on the chosen wording, or on anything it
 /// was made from.
 bool failedCheck(const ProjectRecord& decision,
@@ -114,6 +140,29 @@ bool verseStateFromName(const std::string& name, VerseState& out) {
     return false;
 }
 
+std::set<std::string> rejectedTexts(const std::vector<ProjectRecord>& records) {
+    RecordsById byId;
+    for (const auto& record : records) byId[record.id] = &record;
+    // A later decision about the same wording takes the place of a rejection.
+    std::set<std::string> takenBack;
+    for (const auto& record : records) {
+        if (!isDecision(record) || record.replaces.empty()) continue;
+        const auto wording = discussedWording(record, byId);
+        for (const auto& id : record.replaces) {
+            const auto earlier = byId.find(id);
+            if (!wording || earlier == byId.end()) continue;
+            const auto before = discussedWording(*earlier->second, byId);
+            if (before && before->text == wording->text) takenBack.insert(id);
+        }
+    }
+    std::set<std::string> out;
+    for (const auto& record : records) {
+        if (!hasAction(record, "reject") || takenBack.count(record.id)) continue;
+        if (const auto wording = discussedWording(record, byId)) out.insert(wording->text);
+    }
+    return out;
+}
+
 std::vector<ProjectRecord> liveDecisions(const std::vector<ProjectRecord>& records) {
     const std::set<std::string> replaced = replacedIds(records);
     std::vector<ProjectRecord> out;
@@ -132,22 +181,26 @@ VerseResult evaluateVerse(const std::vector<ProjectRecord>& records,
     const std::set<std::string> replaced = replacedIds(records);
 
     std::set<std::string> texts;
-    std::set<std::string> people;
+    std::set<std::string> people;    // who chose a wording or asked something
+    std::set<std::string> rejected;  // wordings, by the decisions that count
+    bool allRejected = false;        // somebody rejected the verse as a whole
     bool hasDraft = false;
-    bool reviewed = false;
     bool flagged = false;
-    bool rejected = false;
     bool settled = false;
     bool sourceChanged = false;
     std::vector<std::pair<const ProjectRecord*, std::optional<Wording>>> decisions;
     for (const auto& record : records) {
         if (record.kind == RecordKind::Draft) hasDraft = true;
         if (!isDecision(record) || replaced.count(record.id)) continue;
+        if (hasAction(record, "reject")) {
+            const auto about = discussedWording(record, byId);
+            if (about) rejected.insert(about->text);
+            else allRejected = true;
+            continue;
+        }
         auto wording = chosenWording(record, byId);
-        reviewed = true;
         people.insert(record.author);
         flagged = flagged || hasAction(record, "flag");
-        rejected = rejected || hasAction(record, "reject");
         settled = settled || record.kind == RecordKind::Settle;
         if (wording) {
             texts.insert(wording->text);
@@ -161,12 +214,26 @@ VerseResult evaluateVerse(const std::vector<ProjectRecord>& records,
     // The first rule that applies gives the state.
     if (!hasDraft && texts.empty()) return {VerseState::NoDraft, ""};
     if (sourceChanged) return {VerseState::Recheck, ""};
-    if (!reviewed) return {VerseState::ToReview, ""};
-    if (texts.size() > 1 || (rejected && !texts.empty()) ||
-        (flagged && people.size() > 1)) {
+    if (decisions.empty()) {
+        if (rejected.empty() && !allRejected) return {VerseState::ToReview, ""};
+        // Another model's draft may still be good.
+        const auto everRejected = rejectedTexts(records);
+        const bool draftLeft =
+            !allRejected &&
+            std::any_of(records.begin(), records.end(), [&](const ProjectRecord& record) {
+                return record.kind == RecordKind::Draft &&
+                       !everRejected.count(normalizeNfc(record.body.text("text")));
+            });
+        return {draftLeft ? VerseState::ToReview : VerseState::Redraft, ""};
+    }
+    // A rejected wording only matters to those who want it, or a part of it.
+    const bool opposed =
+        allRejected || std::any_of(decisions.begin(), decisions.end(), [&](const auto& item) {
+            return isOpposed(*item.first, rejected, byId);
+        });
+    if (texts.size() > 1 || opposed || (flagged && people.size() > 1)) {
         return {VerseState::ToSettle, ""};
     }
-    if (rejected && !flagged) return {VerseState::Redraft, ""};
 
     std::set<std::string> failedIds;
     std::set<std::string> failedTexts;
@@ -218,16 +285,28 @@ ReviewPolicy combinedPolicy(const std::vector<ProjectRecord>& livePolicies) {
 }
 
 std::string currentWording(const VerseResult& result,
-                           const std::vector<ProjectRecord>& records) {
+                           const std::vector<ProjectRecord>& records,
+                           const std::function<bool(const ProjectRecord&)>& isMain) {
     if (!result.text.empty()) return result.text;
+    constexpr int kRejectedPlace = 1000;  // after all others
+    const auto rejected = rejectedTexts(records);
+    std::string best;
+    int bestPlace = 0;
     for (auto record = records.rbegin(); record != records.rend(); ++record) {
-        if (record->kind == RecordKind::Draft || record->kind == RecordKind::Review ||
-            record->kind == RecordKind::Settle) {
-            const std::string text = record->body.text("text");
-            if (!text.empty()) return text;
+        const bool draft = record->kind == RecordKind::Draft;
+        if (!draft && !isDecision(*record)) continue;
+        const std::string text = record->body.text("text");
+        if (text.empty()) continue;
+        int place = 1;
+        if (draft && !isMain) place = draftPlace(*record);
+        if (draft && isMain && !isMain(*record)) place = draftPlace(*record) + 1;
+        if (rejected.count(normalizeNfc(text))) place += kRejectedPlace;
+        if (best.empty() || place < bestPlace) {
+            best = text;
+            bestPlace = place;
         }
     }
-    return "";
+    return best;
 }
 
 } // namespace verdad

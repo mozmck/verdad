@@ -4,6 +4,7 @@
 #include "project/Json.h"
 
 #include <algorithm>
+#include <mutex>
 #include <system_error>
 
 namespace verdad {
@@ -13,6 +14,9 @@ namespace fs = std::filesystem;
 
 constexpr std::uintmax_t kMaxBytes = 2 * 1024 * 1024;
 constexpr std::size_t kRecentRequests = 20;
+
+/// Several models may be drafting while the log is being shown.
+std::mutex fileMutex;
 
 Json toJson(const DraftLogEntry& entry) {
     Json out = Json::object();
@@ -68,6 +72,7 @@ DraftLogEntry fromJson(const Json& json) {
 } // namespace
 
 bool DraftLog::add(const DraftLogEntry& entry, std::string& error) const {
+    const std::lock_guard<std::mutex> lock(fileMutex);
     std::error_code problem;
     const std::uintmax_t size = fs::file_size(file_, problem);
     if (!problem && size > kMaxBytes) {
@@ -83,6 +88,7 @@ bool DraftLog::add(const DraftLogEntry& entry, std::string& error) const {
 }
 
 std::vector<DraftLogEntry> DraftLog::entries() const {
+    const std::lock_guard<std::mutex> lock(fileMutex);
     std::vector<DraftLogEntry> out;
     std::error_code problem;
     std::string text;

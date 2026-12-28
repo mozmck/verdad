@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <set>
 #include <string>
 #include <vector>
@@ -20,22 +21,51 @@ class GreekSource;
 class ProjectDatabase;
 struct DraftedVerse;
 
+/// Which verses to draft. Approved ones aren't drafted again, and the ones
+/// that wait for a new draft always are.
+enum class DraftVerses {
+    New,           // the ones that this model hasn't drafted
+    WithoutDraft,  // the ones that no model has drafted
+    NotApproved,   // all of them
+};
+
 /// What to draft, and with which model.
 struct DraftOptions {
     int firstVerse = 0;  // BBCCCVVV
     int lastVerse = 0;
-    bool redraft = false;  // also verses that have a draft but aren't approved
-    std::string author;    // the person who starts the run
+    DraftVerses which = DraftVerses::New;
+    std::string author;  // the person who starts the run
     std::string service;
     std::string model;
     std::string effort;
     double inputPrice = -1.0;  // dollars per million tokens
     double outputPrice = -1.0;
-    double spendingLimit = 0.0;  // dollars
+    int place = 1;               // 1 for the main model of several
     int maxExamples = 80;        // approved verses shown to the model
     /// Tokens the model needs for thinking in one request, as far as earlier
     /// requests have shown; negative = not known.
     double usualThinking = -1.0;
+};
+
+/// The money that all the models drafting at the same time may spend together.
+class DraftBudget {
+public:
+    explicit DraftBudget(double dollars) : limit_(dollars) {}
+
+    /// Set money aside for a request. False if that would go over the limit.
+    bool setAside(double dollars);
+    /// Take back what was set aside, and count what the request really cost.
+    void settle(double setAside, double cost);
+    /// Whether requests are still under way that may cost less than expected.
+    bool isWaiting() const;
+    double spent() const;
+
+private:
+    mutable std::mutex mutex_;
+    double limit_ = 0.0;
+    double spent_ = 0.0;
+    double setAside_ = 0.0;
+    int requests_ = 0;  // that money is set aside for
 };
 
 /// Verses that are translated in one request.
@@ -103,8 +133,10 @@ public:
     DraftEstimate estimate(const std::vector<DraftPassage>& passages,
                            const DraftOptions& options) const;
 
-    /// Draft every passage. Each one is saved as soon as it is ready.
-    DraftSummary run(const DraftOptions& options,
+    /// Draft the passages of a plan. Each one is saved as soon as it is ready.
+    DraftSummary run(const std::vector<DraftPassage>& passages,
+                     const DraftOptions& options,
+                     DraftBudget& budget,
                      const Send& send,
                      const Wait& wait,
                      const std::atomic<int>& stop,
@@ -128,9 +160,12 @@ private:
     std::string examples(const DraftPassage& passage,
                          const Lemmas& lemmas,
                          int most) const;
-    std::string neighbours(const DraftPassage& passage, bool before) const;
+    std::string neighbours(const DraftPassage& passage, bool before,
+                           const std::string& model) const;
     std::string rejections(int verse) const;
     void loadExamples() const;
+    /// The model of a run, as draftingModelName() writes it.
+    std::string modelOf(const std::string& run) const;
 
     ChatReply ask(const DraftPassage& passage, ChatRequest request, double expected, Run& run);
     bool save(const DraftPassage& passage,
@@ -145,6 +180,7 @@ private:
     std::map<std::string, int> verseCounts_;
     mutable bool examplesLoaded_ = false;
     mutable std::vector<Example> examples_;
+    mutable std::map<std::string, std::string> runModels_;  // by name of the run
 };
 
 } // namespace verdad

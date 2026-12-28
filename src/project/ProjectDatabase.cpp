@@ -19,7 +19,7 @@ constexpr int kBusyMilliseconds = 5000;
 
 // Raise this when the rules in VerseState.cpp change, so that saved states
 // are worked out again.
-constexpr const char* kRulesVersion = "1";
+constexpr const char* kRulesVersion = "2";
 
 constexpr const char* kSchema = R"SQL(
 CREATE TABLE project (
@@ -319,6 +319,21 @@ std::vector<ProjectRecord> ProjectDatabase::recordsForVerse(int verse) const {
     SqliteStatement query(db_, selectRecords("WHERE r.verse = ? ORDER BY r.seq").c_str());
     query.bind(std::int64_t{verse});
     return readRecords(query);
+}
+
+std::map<int, std::set<std::string>> ProjectDatabase::draftRuns(int first, int last) const {
+    std::map<int, std::set<std::string>> out;
+    SqliteStatement query(
+        db_, "SELECT verse, author FROM records WHERE verse BETWEEN ? AND ? AND kind = ?");
+    query.bind(std::int64_t{first}).bind(std::int64_t{last});
+    query.bind(recordKindName(RecordKind::Draft));
+    const std::string prefix = kRunAuthorPrefix;
+    while (query.row()) {
+        const std::string author = query.text(1);
+        if (author.compare(0, prefix.size(), prefix) != 0) continue;
+        out[static_cast<int>(query.integer(0))].insert(author.substr(prefix.size()));
+    }
+    return out;
 }
 
 std::vector<ProjectRecord> ProjectDatabase::liveRecords(RecordKind kind) const {

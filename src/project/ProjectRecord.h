@@ -61,6 +61,9 @@ ProjectRecord makeRecord(RecordKind kind,
                          Json body,
                          std::vector<std::string> replaces = {});
 
+/// The author of a draft is its run, written "run:" and the name of the run.
+constexpr const char* kRunAuthorPrefix = "run:";
+
 /// The first record of a drafting run. Its ID comes from the run's name, so
 /// a name can only be used once. A later record with the same run name can
 /// replace it, for example to add the number of tokens used.
@@ -73,7 +76,19 @@ ProjectRecord makeDraft(const std::string& run,
                         int verse,
                         const std::string& text,
                         const std::string& source,
-                        const std::vector<std::string>& answers = {});
+                        const std::vector<std::string>& answers = {},
+                        int place = 1);
+
+/// When several models draft together, the main one has the first place. Its
+/// drafts are shown before those of the others.
+int draftPlace(const ProjectRecord& draft);
+
+/// A model and how long it may think, such as "gemini-4-carbon, low thinking".
+/// This is what tells the drafts of different models apart.
+std::string draftingModelName(const std::string& model, const std::string& effort);
+
+/// The same for the model of a drafting run.
+std::string draftingModelName(const ProjectRecord& run);
 
 std::string runRecordId(const std::string& run);
 std::string draftRecordId(const std::string& run, int verse);

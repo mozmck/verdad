@@ -5,7 +5,7 @@
 
 namespace verdad {
 
-/// Lets the user choose an AI service and model, and enter an API key.
+/// Lets the user choose the AI models that draft, and enter API keys.
 class AiSettingsDialog {
 public:
     /// Returns true when the settings were saved to the file.

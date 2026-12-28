@@ -134,6 +134,8 @@ them, and **Help > Translation Guide** goes through the whole work step by step.
   service, or from Ollama on your own computer. Every request can be read before
   it is sent. The King James Version goes with the Greek; other Bibles that you
   compare with are never sent.
+- Up to four models at the same time, each with its own progress and cost, and
+  one spending limit for all of them.
 - An estimate of the cost before drafting, a spending limit, and a log of every
   request with its time, tokens, cost, and result. If a model uses up its answers
   on thinking, Verdad tries once more with less thinking, and stops if that

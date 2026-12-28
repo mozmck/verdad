@@ -15,6 +15,7 @@
 #include <ctime>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <sstream>
 #include <utility>
 
@@ -69,13 +70,12 @@ std::string shortText(const std::string& text) {
     return text.substr(0, end) + "...";
 }
 
-std::string runHtml(const std::vector<DraftLogEntry>& entries, std::size_t first,
-                    std::size_t end) {
+std::string runHtml(const std::vector<const DraftLogEntry*>& entries) {
     double cost = 0.0;
     double seconds = 0.0;
     std::ostringstream rows;
-    for (std::size_t i = first; i < end; ++i) {
-        const DraftLogEntry& entry = entries[i];
+    for (const DraftLogEntry* item : entries) {
+        const DraftLogEntry& entry = *item;
         cost += entry.cost;
         seconds += entry.seconds;
         rows << "<tr><td>" << htmlText(entry.passage) << "</td><td>"
@@ -99,11 +99,11 @@ std::string runHtml(const std::vector<DraftLogEntry>& entries, std::size_t first
         }
         rows << "</td></tr>";
     }
-    const DraftLogEntry& entry = entries[first];
+    const DraftLogEntry& entry = *entries.front();
     std::ostringstream html;
     html << "<h3 class=\"draft-chapter\">" << htmlText(localTime(entry.time)) << ", "
          << htmlText(entry.model) << "</h3><p class=\"review-hint\">"
-         << countedText(static_cast<int>(end - first), "request", "requests") << ", "
+         << countedText(static_cast<int>(entries.size()), "request", "requests") << ", "
          << duration(seconds) << ", " << dollars(cost)
          << "</p><table class=\"draft-log\"><tr><th>Verses</th><th>Thinking level</th>"
             "<th>Took</th><th>Tokens sent</th><th>Thinking</th><th>Answer</th><th>Cost</th>"
@@ -163,12 +163,16 @@ std::string DraftLogWindow::page() const {
         html += "<p>Nothing has been sent yet. Every request to an AI model will be listed "
                 "here.</p>";
     }
-    std::size_t runs = 0;
-    for (std::size_t end = entries.size(); end > 0 && runs < kMostRuns; ++runs) {
-        std::size_t first = end - 1;
-        while (first > 0 && entries[first - 1].run == entries[end - 1].run) --first;
-        html += runHtml(entries, first, end);
-        end = first;
+    // Models that draft at the same time take turns in the log.
+    std::map<std::string, std::vector<const DraftLogEntry*>> runs;
+    for (const auto& entry : entries) runs[entry.run].push_back(&entry);
+    std::size_t shown = 0;
+    for (auto entry = entries.rbegin(); entry != entries.rend() && shown < kMostRuns; ++entry) {
+        const auto run = runs.find(entry->run);
+        if (run == runs.end()) continue;
+        html += runHtml(run->second);
+        runs.erase(run);
+        ++shown;
     }
     return html + "</div></body></html>";
 }

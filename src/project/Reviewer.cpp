@@ -3,10 +3,12 @@
 #include "project/DraftText.h"
 #include "project/GreekSource.h"
 #include "project/ProjectDatabase.h"
+#include "project/UnicodeText.h"
 
 #include <algorithm>
 #include <map>
 #include <set>
+#include <tuple>
 #include <utility>
 
 namespace verdad {
@@ -66,8 +68,12 @@ Reviewer::Reviewer(ProjectDatabase& project, const GreekSource& greek, std::stri
 
 std::string Reviewer::modelOf(const ProjectRecord& draft) const {
     const std::string run = draft.body.text("run");
-    ProjectRecord record;
-    return project_.find(runRecordId(run), record) ? record.body.text("model") : run;
+    std::string& model = runModels_[run];
+    if (model.empty()) {
+        ProjectRecord record;
+        model = project_.find(runRecordId(run), record) ? draftingModelName(record) : run;
+    }
+    return model;
 }
 
 bool Reviewer::fail(const std::string& message) {
@@ -93,8 +99,9 @@ std::vector<ReviewItem> Reviewer::items(int first, int last) const {
             // It waits for somebody who hasn't decided yet.
             const auto decisions = liveDecisions(project_.recordsForVerse(verse));
             item.waitsForMe = std::none_of(
-                decisions.begin(), decisions.end(),
-                [&](const ProjectRecord& record) { return record.author == person_; });
+                decisions.begin(), decisions.end(), [&](const ProjectRecord& record) {
+                    return record.author == person_ && !isAction(record, "reject");
+                });
             break;
         }
         case VerseState::NoDraft:
@@ -117,24 +124,20 @@ VerseReview Reviewer::look(int verse) const {
     std::set<std::string> live;
     for (const auto& decision : decisions) {
         live.insert(decision.id);
-        out.decided = out.decided || decision.author == person_;
+        // Whoever only rejected a draft can still decide about the others.
+        out.decided = out.decided ||
+                      (decision.author == person_ && !isAction(decision, "reject"));
     }
     const bool hideOthers = out.result.state == VerseState::SecondReview && !out.decided;
 
-    std::set<std::string> rejected;
-    for (const auto& record : records) {
-        if (isAction(record, "reject") && !record.about().empty()) {
-            if (const auto about = byId.find(record.about()); about != byId.end()) {
-                if (const auto* wording = wordingOf(*about->second, byId)) {
-                    rejected.insert(wording->id);
-                }
-            }
-        }
-    }
-
+    const auto rejected = rejectedTexts(records);
+    auto isRejected = [&](const ProjectRecord& wording) {
+        return rejected.count(normalizeNfc(wording.body.text("text"))) > 0;
+    };
     std::string mine;
     std::string approved;
-    std::string newestDraft;
+    std::string mainDraft;
+    int mainPlace = 0;
     std::map<std::string, std::vector<std::string>> acceptedBy;
     for (const auto& record : records) {
         const bool draft = record.kind == RecordKind::Draft;
@@ -157,9 +160,13 @@ VerseReview Reviewer::look(int verse) const {
                 item.author = draft ? modelOf(record) : record.author;
                 item.madeAt = record.madeAt;
                 item.isDraft = draft;
-                item.rejected = rejected.count(record.id) > 0;
+                item.place = draft ? draftPlace(record) : 1;
+                item.rejected = isRejected(record);
+                if (draft && !item.rejected && (mainDraft.empty() || item.place <= mainPlace)) {
+                    mainDraft = record.id;
+                    mainPlace = item.place;
+                }
                 out.wordings.push_back(std::move(item));
-                if (draft && !rejected.count(record.id)) newestDraft = record.id;
             } else {
                 acceptedBy[wording->id].push_back(record.author);
                 // It may be an older edit that only this decision keeps.
@@ -169,6 +176,7 @@ VerseReview Reviewer::look(int verse) const {
                     item.text = wording->body.text("text");
                     item.author = wording->author;
                     item.madeAt = wording->madeAt;
+                    item.rejected = isRejected(*wording);
                     out.wordings.push_back(std::move(item));
                 }
             }
@@ -211,14 +219,18 @@ VerseReview Reviewer::look(int verse) const {
         }
     }
     std::reverse(out.wordings.begin(), out.wordings.end());
-    out.startId = !mine.empty() ? mine : !approved.empty() ? approved : newestDraft;
+    out.startId = !mine.empty() ? mine : !approved.empty() ? approved : mainDraft;
     if (out.startId.empty() && !out.wordings.empty()) out.startId = out.wordings.front().id;
     return out;
 }
 
 std::vector<DraftColumn> Reviewer::draftColumns(int first, int last) const {
+    struct Use {
+        std::string time;  // of the model's last draft
+        int place = 1;     // that it had then
+    };
     std::map<std::pair<std::string, int>, DraftColumn> columns;
-    std::map<std::string, std::string> lastUse;  // when each model made its last draft
+    std::map<std::string, Use> uses;  // by model
     for (const int verse : greek_.verses(first, last)) {
         std::map<std::string, int> ages;
         VerseReview review = look(verse);
@@ -226,27 +238,41 @@ std::vector<DraftColumn> Reviewer::draftColumns(int first, int last) const {
             if (!wording.isDraft) continue;
             const std::string model = wording.author;
             const int age = ages[model]++;
-            auto& time = lastUse[model];
-            time = std::max(time, wording.madeAt);
+            Use& use = uses[model];
+            if (wording.madeAt >= use.time) use = {wording.madeAt, wording.place};
             auto& column = columns[{model, age}];
             column.model = model;
             column.age = age;
             column.drafts.emplace(verse, std::move(wording));
         }
     }
-    std::vector<std::pair<std::string, std::string>> models;  // the last one used first
-    for (const auto& [model, time] : lastUse) models.emplace_back(time, model);
-    std::sort(models.rbegin(), models.rend());
-    if (models.size() > 2) models.resize(2);
+
+    // The model that was used last in each place. If they all had the first
+    // place, they didn't draft together, and the last two are compared.
+    std::vector<std::string> byTime;  // the last one used first
+    for (const auto& item : uses) byTime.push_back(item.first);
+    std::sort(byTime.begin(), byTime.end(), [&](const std::string& a, const std::string& b) {
+        return std::tie(uses[a].time, a) > std::tie(uses[b].time, b);
+    });
+    std::map<int, std::string> inPlace;
+    for (const auto& model : byTime) inPlace.emplace(uses[model].place, model);
+    std::set<std::string> usual;
+    for (const auto& item : inPlace) usual.insert(item.second);
+    if (inPlace.size() == 1) {
+        usual.insert(byTime.begin(), byTime.begin() + std::min<std::ptrdiff_t>(
+                                                          2, static_cast<std::ptrdiff_t>(
+                                                                 byTime.size())));
+    }
 
     std::vector<DraftColumn> out;
-    for (auto& [key, column] : columns) {
-        const bool recent = std::any_of(models.begin(), models.end(), [&](const auto& model) {
-            return model.second == column.model;
-        });
-        column.usual = recent && column.age < (models.size() == 1 ? 2 : 1);
+    for (auto& item : columns) {
+        DraftColumn& column = item.second;
+        column.usual = usual.count(column.model) && column.age < (usual.size() == 1 ? 2 : 1);
         out.push_back(std::move(column));
     }
+    std::stable_sort(out.begin(), out.end(), [&](const DraftColumn& a, const DraftColumn& b) {
+        return uses[a.model].place < uses[b.model].place;
+    });
     return out;
 }
 
@@ -282,10 +308,13 @@ bool Reviewer::review(int verse, const std::string& baseId, Json body, const Rev
         for (const auto& reason : note.reasons) reasons.push(reason);
         body.set("reasons", std::move(reasons));
     }
-    // A new decision takes the place of this person's earlier ones.
+    // A new decision takes the place of this person's earlier ones. Only when
+    // one draft after the other is rejected, all of that counts.
+    const bool rejecting = body.text("action") == "reject";
     std::vector<std::string> replaces;
     for (const auto& decision : liveDecisions(project_.recordsForVerse(verse))) {
-        if (decision.kind == RecordKind::Review && decision.author == person_) {
+        if (decision.kind == RecordKind::Review && decision.author == person_ &&
+            !(rejecting && isAction(decision, "reject") && decision.about() != baseId)) {
             replaces.push_back(decision.id);
         }
     }

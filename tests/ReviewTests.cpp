@@ -54,11 +54,13 @@ struct Bench {
 
     std::string draft(const std::string& text, int verse = kVerse,
                       const std::vector<std::string>& answers = {},
-                      const std::string& model = "careful-writer") {
+                      const std::string& model = "careful-writer", int place = 1,
+                      const std::string& effort = "") {
         const std::string run = "r" + std::to_string(++runs);
         Json body = Json::object();
         body.set("model", model);
-        auto record = makeDraft(run, verse, text, greek.fingerprint(verse), answers);
+        body.set("effort", effort);
+        auto record = makeDraft(run, verse, text, greek.fingerprint(verse), answers, place);
         // One a day, so that it is clear which one is the newest.
         record.madeAt = "2027-01-" + std::to_string(10 + runs) + "T12:00:00Z";
         expect(project.addAll({makeRun(run, "Ana", body), record}, "").ok,
@@ -219,6 +221,49 @@ void testFlagsAndRejections(const std::filesystem::path& greek) {
            "a comment changes nothing");
 }
 
+void testSeveralModels(const std::filesystem::path& greek) {
+    Bench bench(greek);
+    Reviewer& ana = *bench.ana;
+    Reviewer& ben = *bench.ben;
+    const auto d1 = bench.draft("one", kVerse, {}, "alpha", 1);
+    const auto d2 = bench.draft("two", kVerse, {}, "beta", 2, "low");
+    const auto d3 = bench.draft("three", kVerse, {}, "gamma", 3);
+    auto look = ana.look(kVerse);
+    expect(look.startId == d1 && look.wordings.size() == 3 &&
+               look.wording(d2)->author == "beta, low thinking",
+           "begin with the main model");
+
+    expect(ana.reject(kVerse, d1, {"No", {}}), ana.lastError());
+    look = ana.look(kVerse);
+    expect(bench.state() == VerseState::ToReview && waits(ana) && !look.decided &&
+               look.startId == d2 && look.wording(d1)->rejected && !look.wording(d2)->rejected,
+           "then the next one");
+    expect(ana.reject(kVerse, d2, {"No", {}}) && bench.last().replaces.empty() &&
+               ana.look(kVerse).startId == d3 && bench.state() == VerseState::ToReview,
+           "and the one after it");
+    expect(ana.reject(kVerse, d2, {"Really not", {}}) && bench.last().replaces.size() == 1,
+           "the same draft again");
+
+    // Two people are needed, and rejecting other drafts isn't an opinion about this one.
+    bench.check(d3, "fail", true, "Problem");
+    expect(ben.approve(kVerse, d3, "three") && bench.state() == VerseState::SecondReview &&
+               waits(ana) && !waits(ben),
+           "it waits for the one who rejected the others");
+    look = ana.look(kVerse);
+    expect(look.hiddenDecisions == 1 && !look.decided && look.startId == d3,
+           "who isn't told about the first decision");
+    expect(ana.approve(kVerse, d3, "three") && bench.last().replaces.size() == 2 &&
+               bench.state() == VerseState::Approved,
+           "accepting one ends the rejections of the others");
+
+    const int other = kVerse + 1;
+    const auto e1 = bench.draft("one", other, {}, "alpha", 1);
+    const auto e2 = bench.draft("two", other, {}, "beta", 2);
+    expect(ana.reject(other, e1, {"No", {}}) && ana.reject(other, e2, {"No", {}}) &&
+               bench.state(other) == VerseState::Redraft && !waits(ana, other),
+           "a new draft is only needed when all are rejected");
+}
+
 void testFinalDecision(const std::filesystem::path& greek) {
     Bench bench(greek);
     Reviewer& ana = *bench.ana;
@@ -351,6 +396,18 @@ void testComparing(const std::filesystem::path& greek) {
                "alpha 0: 3=a3b 4=a4; alpha 1: 3=a3; beta 0*: 4=b4; gamma 0*: 3=g3; ",
            "the last two of three models: " + columnText(bench));
 
+    // Models that draft together are shown together, the main one first.
+    {
+        Bench several(greek);
+        several.draft("a", kVerse, {}, "alpha");
+        several.draft("z", kVerse, {}, "zeta", 1);
+        several.draft("b", kVerse, {}, "beta", 2, "low");
+        several.draft("c", kVerse, {}, "beta", 3, "high");
+        expect(columnText(several) == "alpha 0: 3=a; zeta 0*: 3=z; beta, low thinking 0*: 3=b; "
+                                      "beta, high thinking 0*: 3=c; ",
+               "models that drafted together: " + columnText(several));
+    }
+
     // What people decide isn't a draft, but it shows with the one they chose.
     expect(bench.ana->approve(kVerse, newer, "a3b") && bench.ben->approve(kVerse, newer, "own"),
            "decisions");
@@ -481,6 +538,7 @@ int main() {
     testApproving(greek);
     testSecondReviewer(greek);
     testFlagsAndRejections(greek);
+    testSeveralModels(greek);
     testFinalDecision(greek);
     testGreekCorrection(directory);
     testPolicy(greek);

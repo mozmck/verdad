@@ -7,6 +7,8 @@
 
 #include <FL/Fl_Double_Window.H>
 
+#include <array>
+#include <cstddef>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -27,8 +29,9 @@ class DraftLogWindow;
 class HtmlWidget;
 class VerdadApp;
 
-/// Window for making first drafts of a translation with an AI model. Drafting
-/// runs in the background with its own connection to the project.
+/// Window for making first drafts of a translation with AI models. Every model
+/// that is on works in the background, at the same time as the others and with
+/// its own connection to the project.
 class DraftWindow : public Fl_Double_Window, private TranslationView {
 public:
     DraftWindow(VerdadApp* app, std::shared_ptr<TranslationWorkspace> workspace);
@@ -46,7 +49,25 @@ public:
 private:
     struct Worker;
 
+    /// A model that is on, and what it would draft.
+    struct Model {
+        std::size_t number = 0;  // in the AI settings
+        std::string name;
+        std::string problem;  // why it can't draft, or ""
+        DraftOptions options;
+        std::vector<DraftPassage> passages;
+        DraftEstimate estimate;
+    };
+    /// A line that shows how far one of several models is.
+    struct Row {
+        Fl_Box* name = nullptr;
+        Fl_Progress* progress = nullptr;
+        Fl_Box* text = nullptr;
+    };
+
     void build();
+    /// Make room for a line for each model, if there are several.
+    void layoutRows();
     template <void (DraftWindow::*Method)()>
     void on(Fl_Widget* widget);
 
@@ -67,13 +88,20 @@ private:
     void changeFirstChapter();
     void changeLastChapter();
     void selectVerses(int& first, int& last) const;
-    DraftOptions options() const;
+    /// Work out what each model that is on would draft.
+    void planModels();
     bool readLimit(double& limit) const;
 
     void showSetup();
+    /// The user chose something else to draft.
+    void changePlan();
     void showPlan();
     void showDrafts(bool keepPosition);
     void say(const std::string& text);
+    /// Show how far a model is: in its line, or below the buttons if it is the
+    /// only one.
+    void sayFor(std::size_t model, const std::string& text);
+    Fl_Progress* progressOf(std::size_t model) const;
     /// The first thing that is still missing, or "".
     std::string whatIsMissing() const;
 
@@ -87,15 +115,18 @@ private:
     bool stopDrafting();
     static void onPoll(void* data);
     void poll();
+    void showNews(Worker& worker);
     void finish();
 
     VerdadApp* app_;
     std::shared_ptr<TranslationWorkspace> workspace_;
     std::unique_ptr<Drafter> drafter_;
-    std::vector<DraftPassage> passages_;
     AiSettings ai_;
-    std::map<int, std::string> failures_;   // from the last run
-    std::unique_ptr<Worker> worker_;
+    std::vector<Model> models_;
+    std::map<std::size_t, std::string> results_;  // of the last run, by number of the model
+    std::map<int, std::string> failures_;         // from the last run
+    std::vector<std::unique_ptr<Worker>> workers_;
+    int shownInLog_ = 0;
     std::unique_ptr<DraftLogWindow> logWindow_;
 
     Fl_Group* form_ = nullptr;
@@ -114,6 +145,7 @@ private:
     Fl_Button* stop_ = nullptr;
     Fl_Progress* progress_ = nullptr;
     Fl_Box* status_ = nullptr;
+    std::array<Row, 4> rows_;
     HtmlWidget* drafts_ = nullptr;
 };
 

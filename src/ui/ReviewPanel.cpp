@@ -87,7 +87,7 @@ std::string explanation(const VerseReview& review) {
 const char* remarkText(VerseRemark::Kind kind) {
     switch (kind) {
     case VerseRemark::Kind::Flag: return "asks for another look";
-    case VerseRemark::Kind::Rejection: return "asked for a new draft";
+    case VerseRemark::Kind::Rejection: return "rejected a draft";
     case VerseRemark::Kind::Comment: return "comments";
     case VerseRemark::Kind::FinalDecision: return "made a final decision";
     case VerseRemark::Kind::WithDecision: return "decided";
@@ -190,8 +190,8 @@ void ReviewPanel::build() {
     auto add = [this](const char* text, int flags, void (*callback)(Fl_Widget*, void*)) {
         more_->add(text, 0, callback, this, flags);
     };
-    add("Ask for a New Draft", 0,
-        [](Fl_Widget*, void* data) { static_cast<ReviewPanel*>(data)->askForDraft(); });
+    add("Reject This Draft", 0,
+        [](Fl_Widget*, void* data) { static_cast<ReviewPanel*>(data)->rejectDraft(); });
     add("Save the Note as a Comment", 0,
         [](Fl_Widget*, void* data) { static_cast<ReviewPanel*>(data)->addComment(); });
     add("Final Decision...", FL_MENU_DIVIDER,
@@ -465,6 +465,15 @@ void ReviewPanel::showVerse(int verse) {
     goToVerse(verse, true);
 }
 
+void ReviewPanel::compareChapter(int verse) {
+    workspace_->start();
+    stale_ = false;
+    notice_.clear();
+    comparing_ = true;
+    showChapter(verse / 1000, verse);
+    moveBible();
+}
+
 void ReviewPanel::goToVerse(int verse, bool withKeyboard) {
     if (!isReady() || workspace_->greek().verseText(verse).empty()) return;
     keepUnfinished();
@@ -722,12 +731,18 @@ std::string ReviewPanel::comparisonPage() const {
     if (models < 2) {
         html << "<p>" << (models == 0 ? "There are no drafts of this chapter yet."
                                       : "Only one AI model has drafted this chapter.")
-             << " To compare two models, open \"Draft with AI\" in the Tools menu, choose the "
-                "other model in the AI Settings, and draft the chapter again with \"Also verses "
-                "that aren't approved yet\".</p>";
+             << " To compare models, open \"Draft with AI\" in the Tools menu, check the models "
+                "in the AI Settings, and draft the chapter.</p>";
     } else {
+        const auto wordings = std::count_if(all.begin(), all.end(), [](const Column& column) {
+            return column.kind != Column::Kind::Bible;
+        });
         html << "<div class=\"review-state\">Click a wording to open its verse with that wording. "
-                "Where two wordings are much alike, the words that differ are marked.</div>";
+             << (wordings > 2 ? "Where a wording is much like the first one, the words that differ "
+                                "from it are marked."
+                              : "Where two wordings are much alike, the words that differ are "
+                                "marked.")
+             << "</div>";
     }
     html << "<p>" << link("columns:", "Choose what to show") << "</p>";
     if (all.empty()) return html.str() + "</div></body></html>";
@@ -799,7 +814,7 @@ std::string ReviewPanel::comparisonPage() const {
                  << "\">" << markedHtml(markFewChanges(texts[i], texts[other])) << "</a>";
             if (isDraft) {
                 const VerseWording& wording = draft->second;
-                if (wording.rejected) html << " <span class=\"review-state\">not used</span>";
+                if (wording.rejected) html << " <span class=\"review-state\">rejected</span>";
                 if (!wording.acceptedBy.empty()) {
                     html << " <span class=\"review-state\">approved by "
                          << htmlText(joined(wording.acceptedBy)) << "</span>";
@@ -886,12 +901,14 @@ std::string ReviewPanel::versePage() const {
         const VerseWording& item = review_.wordings[i];
         html << "<div class=\"review-line\">";
         const bool hasOlder = i + 1 < review_.wordings.size();
-        html << markedHtml(
-            markChanges(item.text, hasOlder ? review_.wordings[i + 1].text : item.text));
+        const std::string& below = hasOlder ? review_.wordings[i + 1].text : item.text;
+        // Two models rarely have much in common.
+        html << markedHtml(item.isDraft ? markFewChanges(item.text, below)
+                                        : markChanges(item.text, below));
         html << " <span class=\"review-state\">"
              << (item.isDraft ? "draft by " : "by ") << htmlText(item.author) << ", "
              << day(item.madeAt);
-        if (item.rejected) html << ", not used";
+        if (item.rejected) html << ", rejected";
         if (!item.acceptedBy.empty()) {
             html << ", approved by " << htmlText(joined(item.acceptedBy));
         }
@@ -1122,7 +1139,7 @@ void ReviewPanel::askForAnotherLook() {
     finish(saved, person.lastError(), "has your question now");
 }
 
-void ReviewPanel::askForDraft() {
+void ReviewPanel::rejectDraft() {
     if (!verse_ ||
         !needsNote("Write in the note what is wrong with the draft first. The AI is given your "
                    "note, so that the next draft can be better.") ||
@@ -1130,7 +1147,19 @@ void ReviewPanel::askForDraft() {
         return;
     }
     Reviewer person = reviewer();
-    const bool saved = person.reject(verse_, baseId_, note());
+    const int verse = verse_;
+    const bool saved = person.reject(verse, baseId_, note());
+    if (saved && workspace_->project().verseResult(verse).state == VerseState::ToReview) {
+        // Go on with the draft of another model.
+        unfinished_.erase(verse);
+        saveUnfinished();
+        verse_ = 0;
+        workspace_->workDone();
+        notice_ = "<div class=\"review-notice\">You rejected a draft of this verse. Here is "
+                  "another one.</div>";
+        goToVerse(verse, true);
+        return;
+    }
     finish(saved, person.lastError(), "waits for a new draft now");
 }
 

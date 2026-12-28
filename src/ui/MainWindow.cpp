@@ -3767,12 +3767,15 @@ void MainWindow::updateTranslationMenu() {
     menuBar_->update();
 }
 
-void MainWindow::reviewTranslation(int verse) {
+void MainWindow::reviewTranslation(int verse, bool compare) {
     if (!rightPane_) return;
     translation();
     rightPane_->addReviewTab(translation_);
     rightPane_->showReviewTab();
-    if (verse && rightPane_->reviewPanel()) rightPane_->reviewPanel()->showVerse(verse);
+    if (verse && rightPane_->reviewPanel()) {
+        compare ? rightPane_->reviewPanel()->compareChapter(verse)
+                : rightPane_->reviewPanel()->showVerse(verse);
+    }
     updateTranslationMenu();
 }
 
