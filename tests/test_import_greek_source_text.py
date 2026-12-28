@@ -87,6 +87,15 @@ class GreekImporterTests(unittest.TestCase):
         self.assertEqual(
             database.execute("SELECT max(book), count(*) FROM verses").fetchone(), (66, 27))
 
+    def test_glosses_are_safe_to_put_in_the_module(self):
+        cases = {"the": "the", 'a "bath," a measure': "a “bath,” a measure",
+                 "a word: ho!": ":a word: ho!"}
+        for gloss, expected in cases.items():
+            self.assertEqual(IMPORTER.gloss_attribute(gloss), expected)
+        for gloss in ("this & that", "<more>", 'one " quote'):
+            with self.subTest(gloss), self.assertRaisesRegex(ValueError, "cannot be stored"):
+                IMPORTER.gloss_attribute(gloss)
+
     def test_package_has_everything_another_computer_needs(self):
         expected = ["NOTICE", "sword/mods.d/tr1894.conf", "sword/modules/x/nt.bzz",
                     IMPORTER.DATABASE_NAME]
@@ -166,7 +175,8 @@ class GreekImporterTests(unittest.TestCase):
         entries = dict(IMPORTER.export_module(IMPORTER.MODULE_NAME, library))
         self.assertEqual(
             entries["Matthew 1:1"].split("</w>")[0],
-            '(<w lemma="strong:G3588" morph="robinson:T-NSM">ὁ')
+            '(<w lemma="strong:G3588" morph="robinson:T-NSM" gloss="the">ὁ')
+        self.assertIn('gloss="a word, speech">λ\u03ccγος</w>,', entries["Matthew 1:1"])
 
         # A copy installed for the user must not be read instead.
         changed = records()

@@ -30,6 +30,8 @@ AI assistance.
 - Display controls for Strong's markers, morphology markers, footnotes, cross
   references, and highlighting tagged verses with their tag colors. Hiding
   markers does not disable hover lookups or context actions.
+- Glosses, the short meanings some Bible modules give for each word, shown in
+  small type below the words with the Gloss button.
 - A daily reading-plan bar under the Bible text showing the selected day's
   readings, with clickable readings, a Completed checkbox, and a button to open
   the Daily workspace.

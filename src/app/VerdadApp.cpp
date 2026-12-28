@@ -1168,6 +1168,9 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
     importedOptions.showMorphMarkers =
         parseBoolOr(lookup("show_morph_markers"),
                     importedOptions.showMorphMarkers);
+    importedOptions.showGlosses =
+        parseBoolOr(lookup("show_glosses"),
+                    importedOptions.showGlosses);
     importedOptions.showFootnoteMarkers =
         parseBoolOr(lookup("show_footnote_markers"),
                     importedOptions.showFootnoteMarkers);
@@ -1385,6 +1388,7 @@ void VerdadApp::savePreferences() {
              << (optionDisplaySettings_.showWordsOfChristRed ? 1 : 0) << "\n";
         file << "show_strongs_markers=" << (optionDisplaySettings_.showStrongsMarkers ? 1 : 0) << "\n";
         file << "show_morph_markers=" << (optionDisplaySettings_.showMorphMarkers ? 1 : 0) << "\n";
+        file << "show_glosses=" << (optionDisplaySettings_.showGlosses ? 1 : 0) << "\n";
         file << "show_footnote_markers=" << (optionDisplaySettings_.showFootnoteMarkers ? 1 : 0) << "\n";
         file << "show_cross_reference_markers=" << (optionDisplaySettings_.showCrossReferenceMarkers ? 1 : 0) << "\n";
         file << "highlight_tagged_verses=" << (optionDisplaySettings_.highlightTaggedVerses ? 1 : 0) << "\n";
@@ -2100,6 +2104,13 @@ std::string VerdadApp::textStyleOverrideCss() const {
     if (options.showStrongsMarkers || options.showMorphMarkers) {
         css << "span.w { display: inline-table; vertical-align: top; text-align: center; white-space: nowrap; }\n";
         css << "span.w > span.wt { display: table-row; }\n";
+    }
+    if (options.showGlosses) {
+        css << "span.w.glossed { display: inline-table; vertical-align: top; text-align: center; white-space: nowrap; }\n";
+        css << "span.w.glossed > span.wt { display: table-row; }\n";
+        // Long glosses wrap, so that the words stay close together.
+        css << "span.w > span.verdad-inline-marker.gloss-marker { display: block; max-width: "
+            << size * 8 << "px; color: " << cssHex(palette.mutedForeground) << " !important; }\n";
     }
     if (options.showStrongsMarkers) {
         css << "span.w > span.verdad-inline-marker.strongs-marker { display: table-row; margin-left: 0; line-height: 1.05; text-align: center; }\n";

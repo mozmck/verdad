@@ -394,6 +394,28 @@ if(BUILD_TESTING)
     target_link_libraries(verdad-sword-text-tests PRIVATE sword_static)
     add_test(NAME sword-text-compatibility COMMAND verdad-sword-text-tests)
 
+    if(UNIX)
+        add_executable(verdad-gloss-tests
+            tests/GlossTests.cpp
+            src/app/PlatformPaths.cpp
+            src/import/ImportedModuleManager.cpp
+            src/search/SearchSnippet.cpp
+            src/sword/ScriptureLink.cpp
+            src/sword/ScriptureReference.cpp
+            src/sword/SwordManager.cpp
+            src/sword/SwordPaths.cpp
+        )
+        target_include_directories(verdad-gloss-tests PRIVATE
+            ${CMAKE_SOURCE_DIR}/src
+            ${VERDAD_SWORD_INCLUDE_DIRS}
+        )
+        target_link_libraries(verdad-gloss-tests PRIVATE
+            sword_static
+            SQLite::SQLite3
+        )
+        add_test(NAME bible-glosses COMMAND verdad-gloss-tests)
+    endif()
+
     add_executable(verdad-module-manager-tests
         tests/ModuleManagerTests.cpp
         src/sword/ModuleInstallManager.cpp

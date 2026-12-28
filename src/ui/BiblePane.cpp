@@ -52,6 +52,7 @@ constexpr int kDisplayOptionsMenuButtonW = 40;
 constexpr int kRedWordsButtonW = 34;
 constexpr int kStrongsButtonW = 34;
 constexpr int kMorphButtonW = 52;
+constexpr int kGlossButtonW = 46;
 constexpr int kFootnotesButtonW = 50;
 constexpr int kCrossRefsButtonW = 46;
 constexpr int kHighlightButtonW = 50;
@@ -61,6 +62,7 @@ enum DisplayOptionMenuIndex {
     kDisplayOptionRedWords,
     kDisplayOptionStrongs,
     kDisplayOptionMorph,
+    kDisplayOptionGlosses,
     kDisplayOptionFootnotes,
     kDisplayOptionCrossRefs,
     kDisplayOptionHighlightTags,
@@ -840,7 +842,7 @@ void BiblePane::resize(int X, int Y, int W, int H) {
         !parallelButton_ || !interlinearButton_ || !paragraphButton_ ||
         !redWordsToggleButton_ ||
         !parallelAddButton_ ||
-        !strongsToggleButton_ || !morphToggleButton_ ||
+        !strongsToggleButton_ || !morphToggleButton_ || !glossToggleButton_ ||
         !footnotesToggleButton_ || !crossRefsToggleButton_ ||
         !highlightToggleButton_ ||
         !displayOptionsMenuButton_ || !crossRefsRightSeparator_ ||
@@ -879,7 +881,7 @@ void BiblePane::layoutNavBarControls() {
         !parallelButton_ || !interlinearButton_ || !paragraphButton_ ||
         !redWordsToggleButton_ ||
         !parallelAddButton_ || !strongsToggleButton_ || !morphToggleButton_ ||
-        !footnotesToggleButton_ || !crossRefsToggleButton_ ||
+        !glossToggleButton_ || !footnotesToggleButton_ || !crossRefsToggleButton_ ||
         !highlightToggleButton_ ||
         !displayOptionsMenuButton_ || !crossRefsRightSeparator_ ||
         !navSpacer_) {
@@ -941,6 +943,7 @@ void BiblePane::layoutNavBarControls() {
         kRedWordsButtonW + spacing +
         kStrongsButtonW + spacing +
         kMorphButtonW + spacing +
+        kGlossButtonW + spacing +
         kFootnotesButtonW + spacing +
         kCrossRefsButtonW + spacing +
         kHighlightButtonW +
@@ -955,6 +958,7 @@ void BiblePane::layoutNavBarControls() {
         redWordsToggleButton_->hide();
         strongsToggleButton_->hide();
         morphToggleButton_->hide();
+        glossToggleButton_->hide();
         footnotesToggleButton_->hide();
         crossRefsToggleButton_->hide();
         highlightToggleButton_->hide();
@@ -977,6 +981,10 @@ void BiblePane::layoutNavBarControls() {
         morphToggleButton_->show();
         morphToggleButton_->resize(cx, cy, kMorphButtonW, nh);
         cx += kMorphButtonW + spacing;
+
+        glossToggleButton_->show();
+        glossToggleButton_->resize(cx, cy, kGlossButtonW, nh);
+        cx += kGlossButtonW + spacing;
 
         footnotesToggleButton_->show();
         footnotesToggleButton_->resize(cx, cy, kFootnotesButtonW, nh);
@@ -1329,6 +1337,9 @@ void BiblePane::syncOptionButtons() {
     if (morphToggleButton_) {
         morphToggleButton_->value(options.showMorphMarkers ? 1 : 0);
     }
+    if (glossToggleButton_) {
+        glossToggleButton_->value(options.showGlosses ? 1 : 0);
+    }
     if (footnotesToggleButton_) {
         footnotesToggleButton_->value(options.showFootnoteMarkers ? 1 : 0);
     }
@@ -1345,12 +1356,42 @@ void BiblePane::syncOptionButtons() {
                            options.showStrongsMarkers);
     setToggleMenuItemValue(displayOptionsMenuButton_, kDisplayOptionMorph,
                            options.showMorphMarkers);
+    setToggleMenuItemValue(displayOptionsMenuButton_, kDisplayOptionGlosses,
+                           options.showGlosses);
     setToggleMenuItemValue(displayOptionsMenuButton_, kDisplayOptionFootnotes,
                            options.showFootnoteMarkers);
     setToggleMenuItemValue(displayOptionsMenuButton_, kDisplayOptionCrossRefs,
                            options.showCrossReferenceMarkers);
     setToggleMenuItemValue(displayOptionsMenuButton_, kDisplayOptionHighlightTags,
                            options.highlightTaggedVerses);
+    syncGlossButton();
+}
+
+bool BiblePane::shownBiblesHaveGlosses() const {
+    if (!app_) return false;
+    const SwordManager& sword = app_->swordManager();
+    if (!parallelMode_ && !interlinearMode_) {
+        return sword.moduleHasGlosses(moduleName_);
+    }
+    const auto shown =
+        interlinearMode_ ? effectiveInterlinearModules() : parallelModules_;
+    return std::any_of(shown.begin(), shown.end(), [&](const std::string& name) {
+        return sword.moduleHasGlosses(name);
+    });
+}
+
+void BiblePane::syncGlossButton() {
+    if (!glossToggleButton_ || !displayOptionsMenuButton_) return;
+    const int mode = displayOptionsMenuButton_->mode(kDisplayOptionGlosses);
+    if (shownBiblesHaveGlosses()) {
+        glossToggleButton_->activate();
+        glossToggleButton_->tooltip("Show or hide the short meaning below each word");
+        displayOptionsMenuButton_->mode(kDisplayOptionGlosses, mode & ~FL_MENU_INACTIVE);
+    } else {
+        glossToggleButton_->deactivate();
+        glossToggleButton_->tooltip("None of the Bibles shown has glosses");
+        displayOptionsMenuButton_->mode(kDisplayOptionGlosses, mode | FL_MENU_INACTIVE);
+    }
 }
 
 void BiblePane::setNavigationHistory(const std::vector<std::string>& labels,
@@ -1398,6 +1439,7 @@ void BiblePane::redrawChrome() {
     if (redWordsToggleButton_) redWordsToggleButton_->redraw();
     if (strongsToggleButton_) strongsToggleButton_->redraw();
     if (morphToggleButton_) morphToggleButton_->redraw();
+    if (glossToggleButton_) glossToggleButton_->redraw();
     if (footnotesToggleButton_) footnotesToggleButton_->redraw();
     if (crossRefsToggleButton_) crossRefsToggleButton_->redraw();
     if (highlightToggleButton_) highlightToggleButton_->redraw();
@@ -1788,6 +1830,7 @@ void BiblePane::buildNavBar() {
     displayOptionsMenuButton_->add("Words of Jesus in red", 0, onRedWordsToggle, this, FL_MENU_TOGGLE);
     displayOptionsMenuButton_->add("Strong's markers", 0, onStrongsToggle, this, FL_MENU_TOGGLE);
     displayOptionsMenuButton_->add("Morphology markers", 0, onMorphToggle, this, FL_MENU_TOGGLE);
+    displayOptionsMenuButton_->add("Glosses", 0, onGlossToggle, this, FL_MENU_TOGGLE);
     displayOptionsMenuButton_->add("Footnotes", 0, onFootnotesToggle, this, FL_MENU_TOGGLE);
     displayOptionsMenuButton_->add("Cross references", 0, onCrossRefsToggle, this, FL_MENU_TOGGLE);
     displayOptionsMenuButton_->add("Highlight tagged verses", 0, onHighlightTagsToggle, this, FL_MENU_TOGGLE);
@@ -1818,6 +1861,11 @@ void BiblePane::buildNavBar() {
     morphToggleButton_->tooltip("Show or hide inline morphology markers");
     morphToggleButton_->type(FL_TOGGLE_BUTTON);
     cx += morphToggleButton_->w() + 2;
+
+    glossToggleButton_ = new Fl_Button(cx, cy, kGlossButtonW, nh, "Gloss");
+    glossToggleButton_->callback(onGlossToggle, this);
+    glossToggleButton_->type(FL_TOGGLE_BUTTON);
+    cx += glossToggleButton_->w() + 2;
 
     footnotesToggleButton_ = new Fl_Button(cx, cy, kFootnotesButtonW, nh, "Notes");
     footnotesToggleButton_->callback(onFootnotesToggle, this);
@@ -1955,6 +2003,7 @@ void BiblePane::updateDisplay() {
     }
 
     syncParallelAddButton();
+    syncGlossButton();
     syncReferenceInput();
 
     int contentY = y() + kNavH + kContentPadding;
@@ -2688,6 +2737,17 @@ void BiblePane::onMorphToggle(Fl_Widget* /*w*/, void* data) {
 
     auto options = self->app_->optionDisplaySettings();
     options.showMorphMarkers = !options.showMorphMarkers;
+    self->app_->setOptionDisplaySettings(options);
+    self->syncOptionButtons();
+    self->focusText();
+}
+
+void BiblePane::onGlossToggle(Fl_Widget* /*w*/, void* data) {
+    auto* self = static_cast<BiblePane*>(data);
+    if (!self || !self->app_) return;
+
+    auto options = self->app_->optionDisplaySettings();
+    options.showGlosses = !options.showGlosses;
     self->app_->setOptionDisplaySettings(options);
     self->syncOptionButtons();
     self->focusText();

@@ -251,6 +251,34 @@ int main() {
     attached("<b>a</b>   <i>b</i>", "a", "b", 30);
     breaksBetween("<b>a</b>   <i>b</i>", "a", "b", 25);
 
+    // Glossed words, styled as VerdadApp does it: the words stay on one line
+    // and a long gloss wraps below its word instead of pushing them apart.
+    {
+        LayoutContainer container;
+        container.layout(
+            "<style>.w { display: inline-table; vertical-align: top; text-align: center;"
+            " white-space: nowrap } .wt { display: table-row }"
+            " .g { display: block; max-width: 100px; white-space: normal }</style>"
+            "<span class='w'><span class='wt'>one</span><span class='g'>first second third</span>"
+            "</span> <span class='w'><span class='wt'>two</span><span class='g'>last</span></span>",
+            400);
+        const auto at = [&](const std::string& word) {
+            for (const auto& run : container.runs) {
+                if (run.text.rfind(word, 0) == 0) return run.pos;
+            }
+            std::cerr << "Missing glossed text: " << word << '\n';
+            ++failures;
+            return litehtml::position();
+        };
+        if (at("one").y != at("two").y || at("first").y <= at("one").y ||
+            at("second").y <= at("first").y || at("last").y != at("first").y ||
+            static_cast<float>(at("two").x) < 100.0f ||
+            static_cast<float>(at("two").x) > 150.0f) {
+            std::cerr << "Glosses are not laid out below their words\n";
+            ++failures;
+        }
+    }
+
     {
         LayoutContainer container;
         const auto checkInner = [&](const std::string& html, const std::string& expected) {
