@@ -20,11 +20,13 @@ class Fl_Menu_Button;
 namespace verdad {
 
 class HtmlWidget;
+class LetterBar;
 class VerdadApp;
 class WordingInput;
 
-/// The Review tab: a chapter of the translation with the state of each verse,
-/// or one verse with the Greek, its drafts and a place to edit and approve it.
+/// The Review tab: a chapter of the translation with the state of each verse or
+/// with the drafts of different models side by side, or one verse with the
+/// Greek, its drafts and a place to edit and approve it.
 /// It goes along with the Bible pane, in both directions.
 class ReviewPanel : public Fl_Group, private TranslationView {
 public:
@@ -61,6 +63,15 @@ private:
         std::string note;
         std::vector<std::string> reasons;
     };
+    /// Something to show beside the drafts of a model in the comparison.
+    struct Column {
+        enum class Kind { Drafts, Approved, Bible };
+        Kind kind = Kind::Drafts;
+        std::string key;    // for remembering the user's choice
+        std::string title;
+        DraftColumn drafts;
+        bool shown = false;
+    };
     enum class Filter { All, WaitingForMe, NotApproved, SecondLook, Approved };
 
     bool leaveProject() override;
@@ -87,6 +98,7 @@ private:
     void goBack();
     void goOn();
     void showList();
+    void showComparison();
     void showChapter(int chapter, int verse);
     void goToVerse(int verse, bool withKeyboard);
     bool matches(const ReviewItem& item) const;
@@ -99,6 +111,9 @@ private:
     void renderAll(bool keepPosition);
     std::string messagePage(const std::string& message) const;
     std::string listPage() const;
+    std::string comparisonPage() const;
+    std::vector<Column> columns() const;
+    void chooseColumns();
     std::string versePage() const;
     void showChecks();
 
@@ -111,7 +126,6 @@ private:
     ReviewNote note() const;
     void showReasons();
     void useWording(const std::string& id);
-    void typeLetter(int letter);
     bool needsNote(const char* why);
     void approve();
     void askForAnotherLook();
@@ -131,6 +145,8 @@ private:
     std::string baseId_;  // the wording that the text in the editor began as
     std::string baseText_;
     std::map<int, Unfinished> unfinished_;
+    bool comparing_ = false;   // the chapter is shown side by side, not as a list
+    std::map<std::string, bool> columnChoices_;  // shown or not, if the user said so
     std::string notice_;       // HTML about the last decision
     bool movingBible_ = false;
     bool stale_ = true;        // something changed while the tab was hidden
@@ -144,9 +160,10 @@ private:
     Fl_Button* back_ = nullptr;
     Fl_Button* on_ = nullptr;
     Fl_Button* list_ = nullptr;
+    Fl_Button* compare_ = nullptr;
     HtmlWidget* page_ = nullptr;
     Fl_Group* editing_ = nullptr;
-    std::vector<Fl_Button*> letters_;
+    LetterBar* letters_ = nullptr;
     WordingInput* wording_ = nullptr;
     Fl_Box* checks_ = nullptr;
     Fl_Input* noteInput_ = nullptr;

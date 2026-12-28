@@ -9,7 +9,7 @@
 <div class="help-doc">
   <h1>Translation Guide</h1>
   <p>This guide goes through translating the New Testament with Verdad, from an empty project to approved text. An AI model writes the first drafts from the Greek. People check, correct and approve every verse.</p>
-  <p>If you only review, read <a href="#review-tab">The Review Tab</a>, <a href="#review-verse">Reviewing a Verse</a> and <a href="#bible-pane">The Bible Pane and the Review Tab</a>. You don't need an account with an AI service.</p>
+  <p>If you only review, read <a href="#review-tab">The Review Tab</a>, <a href="#review-verse">Reviewing a Verse</a>, <a href="#bible-pane">The Bible Pane and the Review Tab</a> and <a href="#agreed-words">Agreeing on Important Words</a>. You don't need an account with an AI service.</p>
 
   <div class="general-book-toc">
     <div class="general-book-toc-title">Contents</div>
@@ -23,7 +23,9 @@
       <li><a href="#review-verse">Reviewing a Verse</a></li>
       <li><a href="#bible-pane">The Bible Pane and the Review Tab</a></li>
       <li><a href="#compare">Choosing the Bibles to Compare</a></li>
+      <li><a href="#agreed-words">Agreeing on Important Words</a></li>
       <li><a href="#reviewers">Working with Several Reviewers</a></li>
+      <li><a href="#compare-models">Comparing AI Models</a></li>
       <li><a href="#better-drafts">Getting Better Drafts</a></li>
       <li><a href="#computers">Several Computers and Sending Copies</a></li>
       <li><a href="#finishing">Finishing a Chapter</a></li>
@@ -38,14 +40,15 @@
     <tr><th>Step</th><th>Who</th><th>Where</th></tr>
     <tr><td>1. Install the Bibles and find the Greek file</td><td>Everybody; the Greek file only for whoever makes the project</td><td><a href="#needs">What You Need</a></td></tr>
     <tr><td>2. Make the project</td><td>One person</td><td><a href="#project">Making the Project</a></td></tr>
-    <tr><td>3. Draft a chapter</td><td>Whoever has the key for the AI service</td><td><a href="#drafts">Drafting a Chapter</a></td></tr>
-    <tr><td>4. Pass the project to the others</td><td>One person</td><td><a href="#computers">Several Computers and Sending Copies</a></td></tr>
-    <tr><td>5. Review each verse</td><td>People who know the language well</td><td><a href="#review-verse">Reviewing a Verse</a></td></tr>
-    <tr><td>6. Settle questions and disagreements</td><td>The reviewers together</td><td><a href="#reviewers">Working with Several Reviewers</a></td></tr>
-    <tr><td>7. Read the finished chapter through</td><td>The reviewers</td><td><a href="#finishing">Finishing a Chapter</a></td></tr>
-    <tr><td>8. Read or search the approved verses as a Bible</td><td>Everybody; Verdad makes it by itself</td><td><a href="#bible-module">The Bible Made from Approved Verses</a></td></tr>
+    <tr><td>3. Agree on the first important words, such as "God", "Spirit" and "repent"</td><td>The reviewers together</td><td><a href="#agreed-words">Agreeing on Important Words</a></td></tr>
+    <tr><td>4. Draft a chapter</td><td>Whoever has the key for the AI service</td><td><a href="#drafts">Drafting a Chapter</a></td></tr>
+    <tr><td>5. Pass the project to the others</td><td>One person</td><td><a href="#computers">Several Computers and Sending Copies</a></td></tr>
+    <tr><td>6. Review each verse</td><td>People who know the language well</td><td><a href="#review-verse">Reviewing a Verse</a></td></tr>
+    <tr><td>7. Settle questions and disagreements</td><td>The reviewers together</td><td><a href="#reviewers">Working with Several Reviewers</a></td></tr>
+    <tr><td>8. Read the finished chapter through</td><td>The reviewers</td><td><a href="#finishing">Finishing a Chapter</a></td></tr>
+    <tr><td>9. Read or search the approved verses as a Bible</td><td>Everybody; Verdad makes it by itself</td><td><a href="#bible-module">The Bible Made from Approved Verses</a></td></tr>
   </table>
-  <p>Then go back to step 3 with the next chapter. Begin with only one chapter: the verses you approve are shown to the AI as examples, so later drafts can follow what you decided in the first ones.</p>
+  <p>Then go on with the next chapter. Begin with only one chapter, and <a href="#compare-models">compare two AI models</a> on it if you don't know yet which one to use. The verses you approve are shown to the AI as examples, so later drafts can follow what you decided in the first ones.</p>
 
   <h2 id="needs">What You Need</h2>
   <ul>
@@ -99,7 +102,7 @@
   <p>Verdad sends up to 12 verses at a time and saves each passage as soon as it comes back. You can go on using Verdad meanwhile, and even review the verses that are ready. <b>Stop</b> finishes the passage that is being drafted. If the connection fails or you close Verdad, start again later: verses that have a draft are skipped.</p>
 
   <h3>What the AI gets</h3>
-  <p>It gets the Greek words with their forms and short meanings, the King James Version, your style notes, approved verses with similar words, the verses just before and after the passage, and what reviewers wrote when they asked for a new draft. It doesn't get the other Bibles that you compare with.</p>
+  <p>It gets the Greek words with their forms and short meanings, the King James Version, your style notes, the <a href="#agreed-words">agreed words</a> that occur in the passage, approved verses with similar words, the verses just before and after the passage, and what reviewers wrote when they asked for a new draft. It doesn't get the other Bibles that you compare with.</p>
 
   <h3>Notes under a draft</h3>
   <p>Verdad checks every draft by itself. These notes don't mean that the draft is wrong, only that you should look carefully:</p>
@@ -113,15 +116,17 @@
   <p>A clean draft can still be wrong. The checks can't judge the meaning.</p>
 
   <h2 id="review-tab">The Review Tab</h2>
-  <p>The tab is on the right side, beside Commentary and Studypad. It is there as soon as you have a project. It shows either the list of a chapter or one verse.</p>
+  <p>The tab is on the right side, beside Commentary and Studypad. It is there as soon as you have a project. It shows the list of a chapter, one verse, or the drafts of a chapter side by side.</p>
   <table>
     <tr><th>Part of the tab</th><th>What it does</th></tr>
-    <tr><td>Button with the project's name</td><td>Opens the Project menu: other projects, copies, the number of reviewers, your name, and the Bibles to compare.</td></tr>
+    <tr><td>Button with the project's name</td><td>Opens the Project menu: other projects, copies, the agreed words, the number of reviewers, your name, and the Bibles to compare.</td></tr>
     <tr><td>Choice at the top right</td><td>Chooses which verses you go through, such as <b>Waiting for me</b>.</td></tr>
     <tr><td>Book, chapter and verse</td><td>Go to a place. A book or chapter opens as a list.</td></tr>
     <tr><td>Arrows</td><td>Go to the verse before or after that fits the choice at the top right, also in another chapter.</td></tr>
     <tr><td><b>List</b></td><td>Goes back from a verse to its chapter.</td></tr>
+    <tr><td><b>Compare</b></td><td>Shows the drafts of <a href="#compare-models">different AI models</a> for the chapter side by side.</td></tr>
     <tr><td>Greek words</td><td>Each has a short dictionary meaning below it. Hover over a word to see its form, or click it to open the dictionary entry below the tab.</td></tr>
+    <tr><td>Green words, and <b>+</b></td><td>The wording you <a href="#agreed-words">agreed on</a> for a Greek word. A <b>?</b> after it means that it is only a suggestion. If there is none yet, <b>+</b> adds one.</td></tr>
     <tr><td>Bibles</td><td>The same verse in the <a href="#compare">Bibles you compare with</a>.</td></tr>
     <tr><td><b>Wordings</b></td><td>Every draft and every reviewer's wording, the newest first, with the words that differ marked. <b>Use</b> puts one in the box below.</td></tr>
     <tr><td><b>Notes</b></td><td>What people wrote about the verse.</td></tr>
@@ -140,7 +145,7 @@
         <li>Does it say what the Greek says, with nothing added and nothing left out?</li>
         <li>Is it natural? Would people really say it this way?</li>
         <li>Will ordinary readers understand every word?</li>
-        <li>Are important words and names the same as in the verses before?</li>
+        <li>Does it use the agreed words, shown in green under the Greek? Are names the same as in the verses before?</li>
       </ul>
     </li>
     <li>Correct the wording in the box. For Guaraní, the buttons above the box type the letters that many keyboards don't have. Hold <code>Shift</code> for the capital.</li>
@@ -199,6 +204,25 @@
   </ul>
   <p>If a Bible isn't in the menu, install it first with <code>Tools &gt; Module Manager...</code></p>
 
+  <h2 id="agreed-words">Agreeing on Important Words</h2>
+  <p>Some words come back again and again, and readers should recognize them each time. In the list of agreed words, you write down which wording to use for a Greek word. The AI gets the entries that it needs with every request, and reviewers see them under the Greek.</p>
+  <p>Before the first draft, talk about the words that matter most, such as those for God, Lord, spirit, faith, grace, sin, repent, baptize, gospel and kingdom. Ten or twenty are enough to begin with. Add others when you notice that a word is translated in different ways.</p>
+  <h3>Adding a word</h3>
+  <ol>
+    <li>Choose <code>Tools &gt; Agreed Words...</code> Or click <b>+</b> under a Greek word in the Review tab, which opens the list at that word.</li>
+    <li>Find the word. You can type an English meaning, Greek with or without accents, or a Strong's number such as <code>G3341</code>. Then click it.</li>
+    <li>Type the <b>Wording</b>. If the word changes its form in a sentence, write only the part that stays the same. For Guaraní, that is the root without prefixes, such as <code>mongarai</code> for <i>omongarai</i> and <i>ñemongarai</i>.</li>
+    <li>Use the <b>Note</b> to say when the wording fits and what to use elsewhere, for example "for the Holy Spirit; for wind, use another word". The AI reads the note too.</li>
+    <li>Leave <b>Agreed</b> checked if the matter is decided. Uncheck it for a suggestion. Everybody sees a suggestion, but it isn't sent to the AI.</li>
+    <li>Click <b>Save</b>.</li>
+  </ol>
+  <p>One English word often stands for several Greek ones. "Baptize" and "baptism", for example, are two entries. A short search such as "bapti" finds both.</p>
+  <h3>Seeing how a word is translated now</h3>
+  <p><b>Show Verses</b> lists the verses with this Greek word that have a translation, the approved ones first. The agreed wording is marked where a verse has it. If nothing is marked, the verse may use another word, or a form that looks different. Click a verse to open it in the Review tab.</p>
+  <h3>Changing your mind</h3>
+  <p>You can change an entry at any time, or remove it with <b>Take Out of the List</b>. This doesn't change any verse. It counts for the drafts that are made afterwards, so use <b>Show Verses</b> to find the verses that you want to correct.</p>
+  <p>If two people changed the same word on different computers, the list shows both wordings. Click the one that should stay and save it.</p>
+
   <h2 id="reviewers">Working with Several Reviewers</h2>
   <p><b>Number of Reviewers...</b> in the Project menu sets how many people must approve each verse. It is the same for everybody. A verse is approved when enough people have approved the same wording, exactly to the letter.</p>
   <p>When a verse needs a second person, that person sees that somebody has decided already, but not what. This way they form their own opinion. After their decision, they see everything.</p>
@@ -220,20 +244,33 @@
     <tr><td><b>approved</b></td><td>Enough people approved the same wording</td><td>Nothing</td></tr>
   </table>
 
+  <h2 id="compare-models">Comparing AI Models</h2>
+  <p>Models can differ a lot in how well they write a language such as Guaraní, and the price doesn't tell you. Let two of them draft the same chapter before you do a whole book:</p>
+  <ol>
+    <li>Draft the chapter with the first model.</li>
+    <li>In the <b>Draft with AI</b> window, click <b>AI Settings...</b> and choose the other model.</li>
+    <li>In the list beside the chapters, choose <b>Also verses that aren't approved yet</b>, and click <b>Start Drafting</b>. The drafts of the first model stay.</li>
+    <li>In the Review tab, go to the chapter and click <b>Compare</b>.</li>
+  </ol>
+  <p>Do this before you approve verses of the chapter, because approved verses aren't drafted again.</p>
+  <p>Each model has a column. Under its name you see how many verses it drafted and how many of them have something to look at. Where two wordings are much alike, the words that differ are marked. <b>Click a wording</b> to open its verse with that wording in the box, ready to correct and approve. So you can take one verse from one model and the next from the other.</p>
+  <p><b>Choose what to show</b> adds and removes columns: other models, earlier drafts of the same model, the approved wording, and the Bibles you compare with. Two or three columns are the easiest to read. For more, make the right side of the window wider.</p>
+  <p>Don't choose a model by the notes under its drafts alone. A model that says where it is unsure can be better than one that never does. Let somebody who speaks the language well read both columns.</p>
+
   <h2 id="better-drafts">Getting Better Drafts</h2>
   <ul>
     <li><b>Approve before you go on.</b> With each request, the AI gets up to 80 approved verses that have words in common with the passage. A chapter that was corrected well helps the next one.</li>
-    <li><b>Change the style notes</b> when you keep making the same correction. For example, write which word to use for "kingdom", or which loanwords to avoid. The notes are in the <b>Draft with AI</b> window. They count for new drafts only and don't change anything that is there already.</li>
+    <li><b>Add to the agreed words</b> when you keep correcting the same word. See <a href="#agreed-words">Agreeing on Important Words</a>.</li>
+    <li><b>Change the style notes</b> when you keep making the same correction to many words, for example if the drafts use too many Spanish loanwords or sound too formal. The notes are in the <b>Draft with AI</b> window. They count for new drafts only and don't change anything that is there already.</li>
     <li><b>Say what is wrong</b> when you ask for a new draft. "The second half is missing" helps the AI more than "bad".</li>
     <li><b>Draft again</b> with <b>Also verses that aren't approved yet</b>, in the list beside the chapters. This makes new drafts for every verse of those chapters that isn't approved, and costs as much as the first time. The older wordings and all decisions stay.</li>
-    <li><b>Try another model</b> on the same chapter. Each draft shows which model wrote it, so you can compare them under <b>Wordings</b>.</li>
+    <li><b>Try another model</b> on the same chapter. See <a href="#compare-models">Comparing AI Models</a>.</li>
   </ul>
-  <p>Verdad has no list of agreed words for the project yet. Until it does, the style notes are the place for them.</p>
 
   <h2 id="computers">Several Computers and Sending Copies</h2>
   <h3>With a synced folder</h3>
   <p>A project is a folder inside <code>translations</code> in your user data folder. You can see where that is in <code>Tools &gt; Settings...</code> If a sync program copies the user data folder to your other computers, the project goes along, and Verdad finds it there.</p>
-  <p>The project may be open on several computers at the same time. Each one writes only to its own file, so the sync program never has to choose between two versions. New work appears a few seconds after it has been synced. If two people decided about the same verse meanwhile, both decisions are kept. If they differ, the verse has to be settled.</p>
+  <p>The project may be open on several computers at the same time. Each one writes only to its own file, so the sync program never has to choose between two versions. New work appears a few seconds after it has been synced. If two people decided about the same verse meanwhile, both decisions are kept. If they differ, the verse has to be settled. The agreed words are synced too.</p>
   <p>Wording that you haven't approved yet isn't synced. It stays on the computer where you wrote it.</p>
 
   <h3>With a zip file</h3>
@@ -243,7 +280,7 @@
     <li>The other person checks <code>Tools &gt; Show Translation Tools</code>, chooses <b>Open a Copy or Another Folder...</b> in the Project menu, and picks the zip file. They don't have to unpack it.</li>
     <li>When they have finished, they send you a copy in the same way. Verdad shows whose work is in it before it is added.</li>
   </ol>
-  <p>Nothing is lost or overwritten when a copy is added, and it does no harm to add the same one twice. A copy has the text, the notes and the names of the reviewers. It doesn't have your Bibles or your key.</p>
+  <p>Nothing is lost or overwritten when a copy is added, and it does no harm to add the same one twice. A copy has the text, the notes, the agreed words and the names of the reviewers. It doesn't have your Bibles or your key.</p>
 
   <h2 id="finishing">Finishing a Chapter</h2>
   <p>The list of a chapter begins with a count, such as "38 of 41 verses approved, 2 waiting for you". To find what is left, choose one of these at the top right and use the arrows:</p>
@@ -277,7 +314,7 @@
   <p>Don't use the Module Manager to remove it, because Verdad makes it again. The module is in the usual folder for SWORD modules, so other Bible programs that use this folder can read it too.</p>
 
   <h2 id="hide-tools">Hiding the Translation Tools</h2>
-  <p>Uncheck <code>Tools &gt; Show Translation Tools</code> when you aren't translating. The Review tab and <b>Draft with AI...</b> go away, and Verdad remembers this the next time it starts. Nothing is lost: the project, wording that you haven't finished, and the Bible module stay. While the tools are hidden, work from other computers isn't added to the module. Verdad catches up when you show them again.</p>
+  <p>Uncheck <code>Tools &gt; Show Translation Tools</code> when you aren't translating. The Review tab, <b>Draft with AI...</b> and <b>Agreed Words...</b> go away, and Verdad remembers this the next time it starts. Nothing is lost: the project, wording that you haven't finished, and the Bible module stay. While the tools are hidden, work from other computers isn't added to the module. Verdad catches up when you show them again.</p>
 
   <h2 id="trouble">When Something Isn't Right</h2>
   <table>
@@ -288,6 +325,8 @@
     <tr><td>"No verse of this chapter is in the list"</td><td>Nothing in this chapter fits the choice at the top right. Follow the link to the next verse that does, or choose <b>Show all verses</b>.</td></tr>
     <tr><td>I approved a verse, but it says "needs a second review"</td><td>It needs another person, because of the number of reviewers, or because the draft had a serious problem. If you work alone, change <b>Number of Reviewers...</b> or make a final decision.</td></tr>
     <tr><td>I approved a verse, but it says "to settle"</td><td>Somebody chose another wording, or asked a question and hasn't agreed yet. See <a href="#reviewers">Settling a verse</a>.</td></tr>
+    <tr><td>A draft doesn't use the agreed wording</td><td>The draft may be older than the entry, or the entry isn't marked as agreed. <b>Show What Will Be Sent...</b> shows what the AI gets. It can also happen that a model doesn't obey, so look at the green words while you review.</td></tr>
+    <tr><td><b>Compare</b> shows only one model</td><td>Only one has drafted this chapter. See <a href="#compare-models">Comparing AI Models</a>.</td></tr>
     <tr><td>My other computer doesn't show my work</td><td>Look whether the sync program has finished, and whether both computers have the same project open. "Some of the work from another computer is still on its way" goes away by itself when the rest has arrived.</td></tr>
     <tr><td>I count as two people</td><td>Your name is spelled differently on your computers. Correct it with <b>Your Name...</b> in the Project menu. What you did before keeps the old name.</td></tr>
     <tr><td>Drafting stopped before the end</td><td>The reason is shown beside the progress bar. Most often it is the spending limit, the connection, or the credit at the service. Start again, and it goes on with the verses that have no draft.</td></tr>

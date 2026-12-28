@@ -3,6 +3,7 @@
 
 #include "project/GreekSource.h"
 #include "project/ProjectFolder.h"
+#include "project/Reviewer.h"
 #include "sword/ApprovedBible.h"
 
 #include <cstdint>
@@ -36,7 +37,7 @@ public:
 };
 
 /// The translation project that is open, shared by the Review tab and the
-/// window for drafting. It watches the project's folder for work that arrives
+/// windows for drafting and for agreed words. It watches the project's folder for work that arrives
 /// from other computers.
 class TranslationWorkspace {
 public:
@@ -152,6 +153,9 @@ private:
 
 std::string trimmedText(const char* value);
 std::string htmlText(const std::string& text);
+
+/// A text whose marked parts stand out, for a page.
+std::string markedHtml(const std::vector<TextPart>& parts);
 
 /// Set a label that may have an "@", which FLTK takes for a symbol.
 void setPlainLabel(Fl_Widget* widget, const std::string& text);

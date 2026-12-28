@@ -199,4 +199,20 @@ std::string normalizeNfc(const std::string& text) {
     return out;
 }
 
+std::string foldLetters(const std::string& text) {
+    std::vector<char32_t> input;
+    if (!decodeUtf8(text, input)) return text;
+    std::vector<char32_t> codes;
+    for (char32_t code : input) decompose(code, codes);
+    std::string out;
+    out.reserve(text.size());
+    for (char32_t code : codes) {
+        if (combiningOrder(code) != 0) continue;
+        if ((code >= 'A' && code <= 'Z') || (code >= 0x391 && code <= 0x3A9)) code += 0x20;
+        if (code == 0x3C2) code = 0x3C3;
+        appendUtf8(code, out);
+    }
+    return out;
+}
+
 } // namespace verdad

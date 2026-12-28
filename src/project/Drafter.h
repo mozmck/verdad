@@ -105,6 +105,7 @@ public:
 
 private:
     struct Run;
+    using Lemmas = std::map<std::string, std::string>;  // by Strong's number
     struct Example {
         int verse = 0;
         std::string text;
@@ -112,9 +113,9 @@ private:
     };
 
     std::string instructions() const;
-    std::string glossary(const std::set<std::string>& strongs) const;
+    std::string glossary(const Lemmas& lemmas) const;
     std::string examples(const DraftPassage& passage,
-                         const std::set<std::string>& strongs,
+                         const Lemmas& lemmas,
                          int most) const;
     std::string neighbours(const DraftPassage& passage, bool before) const;
     std::string rejections(int verse) const;
@@ -137,10 +138,6 @@ private:
     mutable bool examplesLoaded_ = false;
     mutable std::vector<Example> examples_;
 };
-
-/// The wording a verse has now: the approved one, or else the newest.
-std::string currentWording(const VerseResult& result,
-                           const std::vector<ProjectRecord>& records);
 
 } // namespace verdad
 

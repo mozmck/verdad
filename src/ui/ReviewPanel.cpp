@@ -1,14 +1,15 @@
 #include "ui/ReviewPanel.h"
 
 #include "app/VerdadApp.h"
+#include "project/AgreedWords.h"
 #include "project/DraftText.h"
-#include "project/Drafter.h"
 #include "ui/BiblePane.h"
 #include "ui/FocusUtils.h"
 #include "ui/HtmlWidget.h"
 #include "ui/MainWindow.h"
-#include "ui/TextBoundary.h"
+#include "ui/ModuleChoiceUtils.h"
 #include "ui/UiFontUtils.h"
+#include "ui/WordingInput.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -16,7 +17,6 @@
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Menu_Button.H>
-#include <FL/Fl_Multiline_Input.H>
 #include <FL/fl_ask.H>
 
 #include <algorithm>
@@ -32,22 +32,18 @@ constexpr int kRowH = 25;
 constexpr int kGap = 2;
 constexpr int kNavW = 28;
 constexpr int kListW = 48;
+constexpr int kCompareW = 74;
 constexpr int kNumberW = 58;
-constexpr int kLetterW = 30;
 constexpr int kReasonsW = 116;
 constexpr int kMoreW = 70;
 constexpr int kChecksH = 34;
 constexpr int kMinPageH = 60;
 constexpr int kFirstVerse = 40001001;
 constexpr int kLastVerse = 66999999;
+constexpr int kHeadEvery = 12;  // verses, so that the names of the columns stay in sight
 constexpr const char* kUnfinishedKey = "unfinished";
+constexpr const char* kColumnsKey = "compared_columns";
 constexpr const char* kEnglishModule = "KJV";
-
-/// Letters that are hard to type on most keyboards, small and capital.
-constexpr const char* kGuaraniLetters[][2] = {
-    {"ã", "Ã"}, {"ẽ", "Ẽ"}, {"ĩ", "Ĩ"}, {"õ", "Õ"},
-    {"ũ", "Ũ"}, {"ỹ", "Ỹ"}, {"g̃", "G̃"}, {"ñ", "Ñ"},
-};
 
 std::string joined(const std::vector<std::string>& items) {
     std::string out;
@@ -101,73 +97,6 @@ const char* remarkText(VerseRemark::Kind kind) {
 
 } // namespace
 
-/// Editor for the wording of a verse. It moves over and removes a letter
-/// together with its accents, and has no line breaks.
-class WordingInput : public Fl_Multiline_Input {
-public:
-    WordingInput(int X, int Y, int W, int H) : Fl_Multiline_Input(X, Y, W, H) {
-        wrap(1);
-        tab_nav(1);
-        when(FL_WHEN_CHANGED);
-    }
-
-    void setFinishCallback(std::function<void()> callback) { finish_ = std::move(callback); }
-
-    std::string text() const { return std::string(value(), static_cast<std::size_t>(size())); }
-
-    int handle(int event) override {
-        if (event == FL_KEYBOARD) {
-            const int key = Fl::event_key();
-            if (key == FL_Enter || key == FL_KP_Enter) {
-                if (Fl::event_state(FL_COMMAND) && finish_) finish_();
-                return 1;
-            }
-            if (!Fl::event_state(FL_CTRL | FL_ALT | FL_META) && !Fl::compose_state &&
-                handleLetterKey(key)) {
-                return 1;
-            }
-        }
-        const int handled = Fl_Multiline_Input::handle(event);
-        // The mouse and the up and down keys can end up inside a letter.
-        if (handled && size() > 0) {
-            const std::string all = text();
-            const int at = characterStart(all, insert_position());
-            const int other = characterStart(all, mark());
-            if (at != insert_position() || other != mark()) insert_position(at, other);
-        }
-        return handled;
-    }
-
-private:
-    bool handleLetterKey(int key) {
-        const std::string all = text();
-        const int at = insert_position();
-        const bool selecting = Fl::event_state(FL_SHIFT) != 0;
-        const bool selected = at != mark();
-        switch (key) {
-        case FL_Left:
-        case FL_Right: {
-            const int to = key == FL_Left ? prevCharacterBoundary(all, at)
-                                          : nextCharacterBoundary(all, at);
-            insert_position(to, selecting ? mark() : to);
-            return true;
-        }
-        case FL_BackSpace:
-            if (selected || at == 0) return false;
-            replace(backspaceStart(all, at), at, nullptr);
-            return true;
-        case FL_Delete:
-            if (selected || selecting || at == size()) return false;
-            replace(at, nextCharacterBoundary(all, at), nullptr);
-            return true;
-        default:
-            return false;
-        }
-    }
-
-    std::function<void()> finish_;
-};
-
 template <void (ReviewPanel::*Method)()>
 void ReviewPanel::on(Fl_Widget* widget) {
     widget->callback(
@@ -214,6 +143,9 @@ void ReviewPanel::build() {
     list_ = new Fl_Button(x(), y(), kListW, kRowH, "List");
     list_->tooltip("Show the verses of the chapter");
     on<&ReviewPanel::showList>(list_);
+    compare_ = new Fl_Button(x(), y(), kCompareW, kRowH, "Compare");
+    compare_->tooltip("Show the drafts of different AI models for the chapter side by side");
+    on<&ReviewPanel::showComparison>(compare_);
 
     page_ = new HtmlWidget(x(), y(), 10, 10);
     page_->setLinkCallback([this](const std::string& url) { followLink(url); });
@@ -231,16 +163,7 @@ void ReviewPanel::build() {
     });
 
     editing_ = new Fl_Group(x(), y(), 10, 10);
-    for (std::size_t i = 0; i < std::size(kGuaraniLetters); ++i) {
-        auto* letter = new Fl_Button(x(), y(), kLetterW, kRowH, kGuaraniLetters[i][0]);
-        letter->tooltip("Type this letter. Hold Shift for the capital.");
-        letter->callback([](Fl_Widget* w, void* data) {
-            auto* self = static_cast<ReviewPanel*>(data);
-            const auto found = std::find(self->letters_.begin(), self->letters_.end(), w);
-            self->typeLetter(static_cast<int>(found - self->letters_.begin()));
-        }, this);
-        letters_.push_back(letter);
-    }
+    letters_ = new LetterBar(x(), y(), 10, kRowH);
     wording_ = new WordingInput(x(), y(), 10, 10);
     on<&ReviewPanel::showChecks>(wording_);
     wording_->setFinishCallback([this] { approve(); });
@@ -256,6 +179,7 @@ void ReviewPanel::build() {
         reasons_->add(reason.label, 0, nullptr, nullptr, FL_MENU_TOGGLE);
     }
     on<&ReviewPanel::showReasons>(reasons_);
+    letters_->setInputs({wording_, noteInput_});
     approve_ = new Fl_Button(x(), y(), 10, kRowH, "Approve");
     approve_->tooltip("Approve the wording above as it is now (Ctrl+Enter)");
     on<&ReviewPanel::approve>(approve_);
@@ -300,6 +224,7 @@ void ReviewPanel::layout() {
         widget->resize(right, top, wanted, kRowH);
         right -= kGap;
     };
+    fromRight(compare_, kCompareW);
     fromRight(list_, kListW);
     fromRight(on_, kNavW);
     fromRight(back_, kNavW);
@@ -322,7 +247,7 @@ void ReviewPanel::layout() {
         reasons_->resize(left + width - reasonsW, bottom, reasonsW, kRowH);
         bottom -= kChecksH;
         checks_->resize(left, bottom, width, kChecksH);
-        const bool letters = letters_[0]->visible();
+        const bool letters = letters_->visible();
         const int room = bottom - top - kMinPageH - (letters ? kRowH + kGap : 0);
         const int line = wording_->textsize() * 14 / 10;
         const int wordingH = std::clamp(4 * line + 8, line + 8, std::max(line + 8, room / 2));
@@ -330,12 +255,7 @@ void ReviewPanel::layout() {
         wording_->resize(left, bottom, width, wordingH);
         if (letters) {
             bottom -= kRowH + kGap;
-            const int count = static_cast<int>(letters_.size());
-            const int letterW = std::min(kLetterW, width / count);
-            for (int i = 0; i < count; ++i) {
-                letters_[static_cast<std::size_t>(i)]->resize(left + i * letterW, bottom, letterW,
-                                                              kRowH);
-            }
+            letters_->resize(left, bottom, width, kRowH);
         }
         editing_->Fl_Widget::resize(left, bottom, width, below - bottom);
         editing_->init_sizes();
@@ -461,17 +381,14 @@ void ReviewPanel::fillChoices() {
                                                   folder.path().u8string()
                                             : "Make or open a translation project";
     project_->copy_tooltip(tip.c_str());
-    // The letters are for Guarani.
-    for (auto* letter : letters_) {
-        folder.isOpen() && folder.info().language == "gn" ? letter->show() : letter->hide();
-    }
+    letters_->showFor(folder.isOpen() ? folder.info().language : "");
 
     const auto& books = workspace_->books();
     bookChoice_->clear();
     chapterChoice_->clear();
     verseChoice_->clear();
     const std::vector<Fl_Widget*> needProject{filter_, bookChoice_, chapterChoice_, verseChoice_,
-                                              back_, on_, list_};
+                                              back_, on_, list_, compare_};
     for (auto* widget : needProject) isReady() ? widget->activate() : widget->deactivate();
     if (!isReady()) return;
     for (std::size_t i = 0; i < books.size(); ++i) {
@@ -518,10 +435,17 @@ void ReviewPanel::changeFilter() {
 }
 
 void ReviewPanel::showList() {
+    comparing_ = false;
     showChapter(chapter_, verse_ ? verse_ : selected_);
 }
 
-/// Show the list of a chapter, with one of its verses marked.
+void ReviewPanel::showComparison() {
+    comparing_ = true;
+    notice_.clear();
+    showChapter(chapter_, verse_ ? verse_ : selected_);
+}
+
+/// Show a chapter as a list or side by side, with one of its verses marked.
 void ReviewPanel::showChapter(int chapter, int verse) {
     if (!isReady()) return;
     keepUnfinished();
@@ -632,6 +556,14 @@ void ReviewPanel::followLink(const std::string& url) {
         goToVerse(std::atoi(target.c_str()), true);
     } else if (kind == "use") {
         useWording(target);
+    } else if (kind == "choose") {  // verse and wording
+        notice_.clear();
+        goToVerse(std::atoi(target.c_str()), true);
+        useWording(target.substr(target.find(':') + 1));
+    } else if (kind == "columns") {
+        chooseColumns();
+    } else if (kind == "word" && app_->mainWindow()) {
+        app_->mainWindow()->showAgreedWords(target);
     } else if (kind == "strongs" && app_->mainWindow()) {
         app_->mainWindow()->showDictionary(target);
     } else if (kind == "menu") {
@@ -651,8 +583,10 @@ void ReviewPanel::renderAll(bool keepPosition) {
         editing ? editing_->show() : editing_->hide();
     }
     layout();
-    const std::string html =
-        !isReady() ? messagePage(workspace_->whatIsMissing()) : verse_ ? versePage() : listPage();
+    const std::string html = !isReady()   ? messagePage(workspace_->whatIsMissing())
+                             : verse_     ? versePage()
+                             : comparing_ ? comparisonPage()
+                                          : listPage();
     const int position = page_->scrollY();
     page_->setHtml(html);
     page_->setScrollY(keepPosition ? position : 0);
@@ -716,6 +650,173 @@ std::string ReviewPanel::listPage() const {
     return html.str();
 }
 
+/// Everything that can be shown side by side for the chapter.
+std::vector<ReviewPanel::Column> ReviewPanel::columns() const {
+    const int first = chapter_ * 1000;
+    const int last = first + 999;
+    std::vector<Column> out;
+    auto add = [&](Column::Kind kind, const std::string& key, const std::string& title,
+                   bool usual) -> Column& {
+        const auto chosen = columnChoices_.find(key);
+        out.push_back({kind, key, title, {}, chosen == columnChoices_.end() ? usual
+                                                                            : chosen->second});
+        return out.back();
+    };
+    for (auto& drafts : reviewer().draftColumns(first, last)) {
+        const std::string age = std::to_string(drafts.age);
+        const std::string title = drafts.model + (drafts.age == 0   ? ""
+                                                  : drafts.age == 1 ? " (the draft before)"
+                                                                    : " (" + age + " drafts before)");
+        add(Column::Kind::Drafts, "draft:" + age + ":" + drafts.model, title, drafts.usual)
+            .drafts = std::move(drafts);
+    }
+    const auto results = workspace_->project().verseResults(first, last);
+    if (std::any_of(results.begin(), results.end(),
+                    [](const auto& item) { return !item.second.text.empty(); })) {
+        add(Column::Kind::Approved, "approved", "Approved", false);
+    }
+    for (const auto& module : workspace_->shownBibles()) {
+        add(Column::Kind::Bible, "bible:" + module, module, false);
+    }
+    return out;
+}
+
+void ReviewPanel::chooseColumns() {
+    if (!isReady() || !chapter_) return;
+    const auto all = columns();
+    Fl_Group* before = Fl_Group::current();
+    Fl_Group::current(nullptr);
+    Fl_Menu_Button menu(Fl::event_x(), Fl::event_y(), 1, 1);
+    Fl_Group::current(before);
+    ui_font::applyCurrentAppMenuFont(&menu);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const bool lastOfKind = i + 1 < all.size() && all[i + 1].kind != all[i].kind;
+        menu.add(module_choice::previewMenuLabel("", all[i].title, 80).c_str(), 0, nullptr,
+                 nullptr, FL_MENU_TOGGLE | (all[i].shown ? FL_MENU_VALUE : 0) |
+                              (lastOfKind ? FL_MENU_DIVIDER : 0));
+    }
+    const Fl_Menu_Item* picked = menu.popup();
+    if (!picked) return;
+    const Column& column = all[static_cast<std::size_t>(picked - menu.menu())];
+    columnChoices_[column.key] = !column.shown;
+    Json choices = Json::object();
+    for (const auto& [key, shown] : columnChoices_) choices.set(key, shown);
+    workspace_->project().setSetting(kColumnsKey, choices.dump());
+    renderAll(true);
+}
+
+std::string ReviewPanel::comparisonPage() const {
+    auto all = columns();
+    const auto models = std::count_if(all.begin(), all.end(), [](const Column& column) {
+        return column.kind == Column::Kind::Drafts && column.drafts.age == 0;
+    });
+    all.erase(std::remove_if(all.begin(), all.end(),
+                             [](const Column& column) { return !column.shown; }),
+              all.end());
+
+    std::ostringstream html;
+    html << "<html><body><div class=\"review\">" << notice_;
+    const std::string name = workspace_->reference(chapter_ * 1000 + 1);
+    html << "<h3 class=\"review-title\">" << htmlText(name.substr(0, name.rfind(':')))
+         << ", side by side</h3>";
+    if (models < 2) {
+        html << "<p>" << (models == 0 ? "There are no drafts of this chapter yet."
+                                      : "Only one AI model has drafted this chapter.")
+             << " To compare two models, open \"Draft with AI\" in the Tools menu, choose the "
+                "other model in the AI Settings, and draft the chapter again with \"Also verses "
+                "that aren't approved yet\".</p>";
+    } else {
+        html << "<div class=\"review-state\">Click a wording to open its verse with that wording. "
+                "Where two wordings are much alike, the words that differ are marked.</div>";
+    }
+    html << "<p>" << link("columns:", "Choose what to show") << "</p>";
+    if (all.empty()) return html.str() + "</div></body></html>";
+
+    const auto verses = workspace_->greek().verses(chapter_ * 1000, chapter_ * 1000 + 999);
+    const auto results =
+        workspace_->project().verseResults(chapter_ * 1000, chapter_ * 1000 + 999);
+    std::string head = "<tr><th class=\"comparison-number\"></th>";
+    for (const auto& column : all) {
+        head += "<th>" + htmlText(column.title);
+        if (column.kind == Column::Kind::Drafts) {
+            const auto count = static_cast<int>(column.drafts.drafts.size());
+            int problems = 0;
+            for (const auto& item : column.drafts.drafts) problems += !item.second.problems.empty();
+            head += "<div class=\"review-state\">" + countedText(count, "verse", "verses");
+            if (problems > 0) head += ", " + std::to_string(problems) + " with something to look at";
+            head += "</div>";
+        }
+        head += "</th>";
+    }
+    head += "</tr>";
+
+    html << "<table class=\"comparison\">";
+    int row = 0;
+    for (const int verse : verses) {
+        if (row++ % kHeadEvery == 0) html << head;
+        const auto found = results.find(verse);
+        const VerseResult result = found == results.end() ? VerseResult() : found->second;
+
+        // What each column says, and which ones can be compared.
+        std::vector<std::string> texts;
+        std::vector<std::size_t> translations;
+        for (const auto& column : all) {
+            std::string text;
+            if (column.kind == Column::Kind::Bible) {
+                text = workspace_->bibleText(column.title, verse);
+            } else {
+                const auto draft = column.drafts.drafts.find(verse);
+                if (column.kind == Column::Kind::Approved) text = result.text;
+                else if (draft != column.drafts.drafts.end()) text = draft->second.text;
+                if (!text.empty()) translations.push_back(texts.size());
+            }
+            texts.push_back(std::move(text));
+        }
+
+        const std::string number = std::to_string(verse % 1000);
+        // Rows have no place of their own on the page, so the cell has the name.
+        html << "<tr" << (verse == selected_ ? " class=\"review-selected\"" : "")
+             << "><td id=\"v" << number << "\" class=\"comparison-number\"><a class=\"review-open\" href=\"verse:" << verse
+             << "\"><span class=\"review-number\">" << number << "</span></a>";
+        if (result.state != VerseState::NoDraft && result.state != VerseState::ToReview) {
+            html << "<div class=\"review-state\">" << verseStateText(result.state) << "</div>";
+        }
+        html << "</td>";
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            html << "<td>";
+            const auto draft = all[i].drafts.drafts.find(verse);
+            const bool isDraft = draft != all[i].drafts.drafts.end();
+            if (texts[i].empty() || all[i].kind == Column::Kind::Bible) {
+                html << htmlText(texts[i]) << "</td>";
+                continue;
+            }
+            // Compare with the first one, and two with each other.
+            std::size_t other = translations.front();
+            if (other == i && translations.size() == 2) other = translations.back();
+            html << "<a class=\"review-open\" href=\""
+                 << (isDraft ? "choose:" + std::to_string(verse) + ":" + draft->second.id
+                             : "verse:" + std::to_string(verse))
+                 << "\">" << markedHtml(markFewChanges(texts[i], texts[other])) << "</a>";
+            if (isDraft) {
+                const VerseWording& wording = draft->second;
+                if (wording.rejected) html << " <span class=\"review-state\">not used</span>";
+                if (!wording.acceptedBy.empty()) {
+                    html << " <span class=\"review-state\">approved by "
+                         << htmlText(joined(wording.acceptedBy)) << "</span>";
+                }
+                for (const auto& problem : wording.problems) {
+                    html << "<div class=\"" << (problem.serious ? "review-problem" : "review-note")
+                         << "\">" << htmlText(problem.message) << "</div>";
+                }
+            }
+            html << "</td>";
+        }
+        html << "</tr>";
+    }
+    html << "</table></div></body></html>";
+    return html.str();
+}
+
 std::string ReviewPanel::versePage() const {
     std::ostringstream html;
     html << "<html><body><div class=\"review\">" << notice_;
@@ -729,13 +830,31 @@ std::string ReviewPanel::versePage() const {
     if (!about.empty()) html << "<div class=\"review-note\">" << htmlText(about) << "</div>";
 
     html << "<div class=\"review-greek\">";
+    const auto agreed = wordingsOf(workspace_->project());
     for (const auto& word : workspace_->greek().words(verse_)) {
         const std::string details = word.lemma + " (" + word.strong + "): " + word.gloss +
                                     (word.parsing.empty() ? "" : "\n" + word.parsing);
         html << "<span class=\"review-word\"><a class=\"review-greek-word\" href=\"strongs:"
              << htmlText(word.strong) << "\" title=\"" << htmlText(details) << "\">"
              << htmlText(word.text) << "</a><br/><span class=\"review-gloss\">"
-             << htmlText(word.gloss) << "</span></span> ";
+             << htmlText(word.gloss);
+        // The wording that was agreed on, or a way to add one.
+        const auto entries = agreed.find(word.strong);
+        if (entries == agreed.end() && word.hasContent) {
+            html << " <a class=\"review-add\" href=\"word:" << htmlText(word.strong)
+                 << "\" title=\"Agree on a wording for " << htmlText(word.lemma) << "\">+</a>";
+        }
+        html << "</span>";
+        if (entries != agreed.end()) {
+            html << "<br/><a class=\"review-agreed\" href=\"word:" << htmlText(word.strong)
+                 << "\" title=\"In the list of agreed words\">";
+            for (std::size_t i = 0; i < entries->second.size(); ++i) {
+                html << (i ? " / " : "") << htmlText(entries->second[i].wording)
+                     << (entries->second[i].agreed ? "" : "?");
+            }
+            html << "</a>";
+        }
+        html << "</span> ";
     }
     html << "</div>";
     for (const auto& module : workspace_->shownBibles()) {
@@ -767,15 +886,8 @@ std::string ReviewPanel::versePage() const {
         const VerseWording& item = review_.wordings[i];
         html << "<div class=\"review-line\">";
         const bool hasOlder = i + 1 < review_.wordings.size();
-        for (const auto& part :
-             markChanges(item.text, hasOlder ? review_.wordings[i + 1].text : item.text)) {
-            const std::size_t end = part.changed ? part.text.find_last_not_of(' ') + 1 : 0;
-            if (end > 0) {
-                html << "<span class=\"review-changed\">" << htmlText(part.text.substr(0, end))
-                     << "</span>";
-            }
-            html << htmlText(part.text.substr(end));
-        }
+        html << markedHtml(
+            markChanges(item.text, hasOlder ? review_.wordings[i + 1].text : item.text));
         html << " <span class=\"review-state\">"
              << (item.isDraft ? "draft by " : "by ") << htmlText(item.author) << ", "
              << day(item.madeAt);
@@ -835,11 +947,18 @@ void ReviewPanel::showChecks() {
 
 // --- Writing and deciding --------------------------------------------------------------
 
+/// What this computer keeps for the project that is open.
 void ReviewPanel::loadUnfinished() {
     unfinished_.clear();
+    columnChoices_.clear();
     if (!workspace_->folder().isOpen()) return;
     Json saved;
     std::string error;
+    if (Json::parse(workspace_->project().setting(kColumnsKey), saved, error)) {
+        for (std::size_t i = 0; i < saved.keys().size(); ++i) {
+            columnChoices_[saved.keys()[i]] = saved.items()[i].boolean();
+        }
+    }
     if (!Json::parse(workspace_->project().setting(kUnfinishedKey), saved, error)) return;
     for (std::size_t i = 0; i < saved.keys().size(); ++i) {
         const Json& item = saved.items()[i];
@@ -948,13 +1067,6 @@ void ReviewPanel::useWording(const std::string& id) {
     // This way it can be undone in the editor.
     wording_->replace(0, wording_->size(), baseText_.c_str());
     showChecks();
-    wording_->take_focus();
-}
-
-void ReviewPanel::typeLetter(int letter) {
-    const auto& pair = kGuaraniLetters[letter];
-    wording_->replace(wording_->insert_position(), wording_->mark(),
-                      pair[Fl::event_state(FL_SHIFT) ? 1 : 0]);
     wording_->take_focus();
 }
 

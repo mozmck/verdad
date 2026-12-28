@@ -84,13 +84,13 @@ Every record has the same outer fields:
 
 | Kind | Purpose | Main contents |
 | --- | --- | --- |
-| `run` | One drafting run | `run` (its name), service, exact `model`, full instructions, settings, every source text sent, glossary and style versions, example verses used, tokens used |
+| `run` | One drafting run | `run` (its name), service, exact `model`, full instructions, settings, every source text sent, the style notes, `agreed_words` (the lines of the list that were sent), example verses used, tokens used |
 | `draft` | Machine text for one verse | `text`, `run`, `source`, `answers` if a rejection asked for it |
 | `check` | Result of an automatic check | `about` (the text checked), `check`, `version`, `result` (`pass`, `warn` or `fail`), `important`, `message` |
 | `review` | A reviewer's decision | `action`, `about`, `text` if edited, `source`, `reasons`, `comment` |
 | `settle` | A final decision on a disagreement | `about` or `text`, `source`, `reason` |
 | `comment` | A remark that changes nothing | `about`, `text` |
-| `term` | A glossary entry | `strong`, `wording`, `status` (`proposed` or `approved`), `note` |
+| `term` | A glossary entry | `strong`, `wording`, `status` (`proposed`, `approved`, or `removed` to take it out of the list), `note` |
 | `person` | Somebody who works on the text | `person` (as used in `author`), `name`, and `waiver_date`, when they signed the public domain statement |
 | `assign` | Who should review what | `verses` (pairs of first and last), `person`, `turn` (1 or 2) |
 | `policy` | Project settings | `reviewers`, `reviewers_flagged`, `language_name` as described to the model, `style`, the notes given to the model, such as "purer Guaraní", and `bible_name`, the short name of the [Bible module](#bible-module-done) |
@@ -129,10 +129,11 @@ A reviewer corrects that draft:
 ### Changing the style or a term later
 
 The project starts with a purer Guaraní and may adjust it. Because each run records
-its style notes and glossary version, Verdad can list the verses made under the old
-ones. When an approved term changes, it lists the approved verses whose Greek has
-that word. Nothing is reopened automatically: a person flags the verses that need
-another look, and the normal rules take over.
+its style notes and the agreed words it was given, the verses made under the old ones
+can be found. When a term changes, **Show Verses** in the list of agreed words shows
+every translated verse whose Greek has that word. Nothing is reopened automatically: a
+person flags or corrects the verses that need another look, and the normal rules take
+over.
 
 Glossary entries, settings and people can be replaced by the project lead, whoever
 wrote them. If two copies were changed separately, both entries stay until the lead
@@ -388,11 +389,12 @@ are shown if there is a project. While they are hidden, the project is closed.
 ```text
 +--------------------------------------------------------+
 | [Guarani New Testament v]          [Waiting for me   v] |
-| [Mark                v] [4 v] [3 v]   [<] [>]   [List] |
+| [Mark        v] [4 v] [3 v]  [<] [>]  [List] [Compare] |
 |--------------------------------------------------------|
 | Mark 4:3 to review                                     |
 | (Greek word)  (Greek word)  (Greek word)               |
-| gloss         gloss         gloss                      |
+| gloss +       gloss         gloss +                    |
+|               agreed word                              |
 | KJV      Hearken; Behold, there went out a sower...    |
 | SpaRVG   (the reviewer's own module)                   |
 | Wordings                                               |
@@ -416,6 +418,8 @@ are shown if there is a project. While they are hidden, the project is closed.
 - **Source:** the Greek words with glosses. Hovering shows the form and the dictionary
   entry, and a click opens the entry. The Bibles to compare are read from the modules
   installed on that computer, normally the KJV and the RVG, and never leave it.
+- **Agreed words:** under each Greek word is the wording from the list, with a question
+  mark if it is only proposed, or a **+** to add one.
 - **Wordings:** every draft and every reviewer's wording, newest first, with the words
   that differ marked. **Use** puts one in the editor.
 - **Checks:** shown under the text they refer to. Those that need only the text are
@@ -429,12 +433,25 @@ are shown if there is a project. While they are hidden, the project is closed.
 - **Unfinished work:** wording that isn't approved yet is kept on that computer, also
   when Verdad is closed.
 
+**Compare** shows a chapter with one column for each model that drafted it. The words
+that differ are marked if at least half of them are the same; otherwise marks would
+only be in the way. Earlier drafts, the approved wording and the Bibles to compare can
+be added as columns, and the choice is kept on that computer. A click on a wording opens
+its verse with that wording in the editor.
+
+**Agreed Words** is a window of its own, with the list, a search through all words of
+the Greek text, and a form for one entry. An entry belongs to a Strong's number. Only
+approved entries are sent to the model, and only those whose word is in the passage.
+Entries that were changed separately on two computers are both shown until somebody
+saves one of them. **Show Verses** answers "how was this word translated elsewhere?"
+The rules are in `src/project/AgreedWords.cpp`, the window in
+`src/ui/AgreedWordsWindow.cpp`.
+
 The rules behind the tab are in `src/project/Reviewer.cpp`, apart from the interface
 (`src/ui/ReviewPanel.cpp`). The tab and the drafting window share one open project
 (`src/ui/TranslationWorkspace.cpp`).
 
-Still missing: the glossary, assigning verses to people, and "how was this word
-translated elsewhere?"
+Still missing: assigning verses to people.
 
 ## Output
 

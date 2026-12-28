@@ -1,5 +1,6 @@
 #include "project/Drafter.h"
 
+#include "project/AgreedWords.h"
 #include "project/Digest.h"
 #include "project/DraftText.h"
 #include "project/GreekSource.h"
@@ -17,7 +18,7 @@ namespace verdad {
 namespace {
 
 // Raise this when the instructions or the layout of a request change.
-constexpr const char* kPromptVersion = "1";
+constexpr const char* kPromptVersion = "2";
 
 constexpr std::size_t kMostVerses = 12;  // in one request
 constexpr std::size_t kLeastVerses = 6;  // when looking for the end of a sentence
@@ -216,6 +217,9 @@ std::string Drafter::instructions() const {
         "English word order.\n"
         "- Translate the same Greek word the same way where the meaning is the same, and "
         "keep names consistent.\n"
+        "- When agreed wording is given for a Greek word, use it, in the form that the "
+        "sentence needs. Use something else only where the word has a different meaning, or "
+        "where the note with it says so.\n"
         "- Use only words that exist. If you aren't sure that a word is right or is in use, "
         "still give your best choice, and list that word under \"unsure\".\n"
         "- Keep the text of each verse in that verse.\n"
@@ -229,15 +233,18 @@ std::string Drafter::instructions() const {
     return out;
 }
 
-std::string Drafter::glossary(const std::set<std::string>& strongs) const {
+/// The agreed wordings for these words.
+std::string Drafter::glossary(const Lemmas& lemmas) const {
     std::string out;
-    for (const auto& term : project_.liveRecords(RecordKind::Term)) {
-        const std::string strong = term.body.text("strong");
-        if (term.body.text("status") != "approved" || !strongs.count(strong)) continue;
-        out += "- " + strong + ": " + term.body.text("wording");
-        const std::string note = term.body.text("note");
-        if (!note.empty()) out += " (" + note + ")";
-        out += '\n';
+    for (const auto& [strong, entries] : wordingsOf(project_)) {
+        const auto lemma = lemmas.find(strong);
+        if (lemma == lemmas.end()) continue;
+        for (const auto& entry : entries) {
+            if (!entry.agreed) continue;
+            out += "- " + lemma->second + " (" + strong + "): " + entry.wording;
+            if (!entry.note.empty()) out += ". Note: " + entry.note;
+            out += '\n';
+        }
     }
     return out;
 }
@@ -256,7 +263,7 @@ void Drafter::loadExamples() const {
 }
 
 std::string Drafter::examples(const DraftPassage& passage,
-                              const std::set<std::string>& strongs,
+                              const Lemmas& lemmas,
                               int most) const {
     loadExamples();
     // Prefer verses that share uncommon words with the passage.
@@ -269,7 +276,7 @@ std::string Drafter::examples(const DraftPassage& passage,
         double score = 0.0;
         for (const auto& strong : example.strongs) {
             const auto count = verseCounts_.find(strong);
-            if (count != verseCounts_.end() && strongs.count(strong)) {
+            if (count != verseCounts_.end() && lemmas.count(strong)) {
                 score += std::log(8000.0 / count->second);
             }
         }
@@ -348,13 +355,13 @@ ChatRequest Drafter::request(const DraftPassage& passage, const DraftOptions& op
     out.instructions = instructions();
 
     std::string verses;
-    std::set<std::string> strongs;
+    Lemmas lemmas;
     std::vector<std::string> numbers;
     for (const int verse : passage.verses) {
         numbers.push_back(std::to_string(verse % 1000));
         verses += "\n" + reference(verse) + "\nGreek: " + greek_.verseText(verse) + "\nWords:\n";
         for (const auto& word : greek_.words(verse)) {
-            strongs.insert(word.strong);
+            lemmas[word.strong] = word.lemma;
             verses += "- " + word.text + " (" + word.lemma + ", " + word.strong + "), " +
                       word.parsing + ": " + word.gloss + "\n";
         }
@@ -366,9 +373,9 @@ ChatRequest Drafter::request(const DraftPassage& passage, const DraftOptions& op
     auto section = [&](const char* title, const std::string& text) {
         if (!text.empty()) out.text += std::string("## ") + title + "\n\n" + text + "\n";
     };
-    section("Agreed wording for terms in this passage", glossary(strongs));
+    section("Agreed wording for words in this passage", glossary(lemmas));
     section("Approved verses, as examples of the style",
-            examples(passage, strongs, options.maxExamples));
+            examples(passage, lemmas, options.maxExamples));
     section("Verses just before the passage (don't translate)", neighbours(passage, true));
     section("Verses just after the passage (don't translate)", neighbours(passage, false));
     out.text += "## Translate " + reference(passage) + "\n" + verses + "\nAnswer with " +
@@ -520,6 +527,14 @@ DraftSummary Drafter::run(const DraftOptions& options,
     if (!options.effort.empty()) body.set("effort", options.effort);
     body.set("prompt_version", kPromptVersion);
     body.set("instructions", instructions());
+    Lemmas lemmas;
+    for (const auto& passage : passages) {
+        for (const int verse : passage.verses) {
+            for (const auto& word : greek_.words(verse)) lemmas[word.strong] = word.lemma;
+        }
+    }
+    const std::string agreed = glossary(lemmas);
+    if (!agreed.empty()) body.set("agreed_words", agreed);
     body.set("checks", draftCheckVersions());
     Json sources = Json::array();
     sources.push(greek_.textId());
@@ -591,19 +606,6 @@ DraftSummary Drafter::run(const DraftOptions& options,
         }
     }
     return end(DraftSummary::End::Finished, "");
-}
-
-std::string currentWording(const VerseResult& result,
-                           const std::vector<ProjectRecord>& records) {
-    if (!result.text.empty()) return result.text;
-    for (auto record = records.rbegin(); record != records.rend(); ++record) {
-        if (record->kind == RecordKind::Draft || record->kind == RecordKind::Review ||
-            record->kind == RecordKind::Settle) {
-            const std::string text = record->body.text("text");
-            if (!text.empty()) return text;
-        }
-    }
-    return "";
 }
 
 } // namespace verdad

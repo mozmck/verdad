@@ -17,6 +17,15 @@ struct GreekWord {
     std::string strong;   // Strong's number, such as "G191"
     std::string parsing;  // such as "Article Nominative Singular Masculine"
     std::string gloss;    // short English meaning of the dictionary form
+    bool hasContent = false;  // a noun, verb, adjective, adverb or foreign word
+};
+
+/// An entry in the word list of the source text.
+struct GreekLexeme {
+    std::string strong;
+    std::string lemma;
+    std::string gloss;
+    int verses = 0;  // how many verses it occurs in
 };
 
 struct GreekBook {
@@ -58,6 +67,12 @@ public:
 
     /// How many verses each Strong's number occurs in.
     std::map<std::string, int> verseCounts() const;
+
+    /// Every word of the text, the most common first.
+    std::vector<GreekLexeme> lexemes() const;
+
+    /// The verses that have a word, in order.
+    std::vector<int> versesWith(const std::string& strong) const;
 
     static std::string makeFingerprint(const std::string& textId,
                                        const std::string& verseText);

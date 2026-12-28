@@ -113,8 +113,10 @@ AI assistance.
   service, or by Ollama on your own computer. Every request can be read before
   it is sent, and a spending limit applies.
 - A Review tab for correcting and approving the drafts beside the Greek and your
-  Bibles, with notes, second opinions, and a full history. A project is a folder
-  that can be synced between computers or sent as a zip file. Approved verses go
+  Bibles, with notes, second opinions, and a full history. Drafts of different
+  models can be compared side by side, and a list of agreed words keeps the
+  translation of important Greek words consistent. A project is a folder that can
+  be synced between computers or sent as a zip file. Approved verses go
   into a Bible module, which can be read and searched like any other. **Tools >
   Show Translation Tools** shows or hides all this, and **Help > Translation
   Guide** goes through the whole work step by step;

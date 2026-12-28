@@ -322,10 +322,16 @@ std::vector<ProjectRecord> ProjectDatabase::recordsForVerse(int verse) const {
 }
 
 std::vector<ProjectRecord> ProjectDatabase::liveRecords(RecordKind kind) const {
-    SqliteStatement query(
-        db_, selectRecords("WHERE r.kind = ? AND NOT EXISTS "
-                           "(SELECT 1 FROM replaced WHERE old_record = r.id) "
-                           "ORDER BY r.seq").c_str());
+    // Saying that there is no verse lets SQLite use the index for the few
+    // records that belong to the whole project.
+    const bool ofProject = kind == RecordKind::Run || kind == RecordKind::Term ||
+                           kind == RecordKind::Person || kind == RecordKind::Assign ||
+                           kind == RecordKind::Policy;
+    const std::string where = std::string("WHERE r.kind = ? ") +
+                              (ofProject ? "AND r.verse IS NULL " : "") +
+                              "AND NOT EXISTS (SELECT 1 FROM replaced WHERE old_record = r.id) "
+                              "ORDER BY r.seq";
+    SqliteStatement query(db_, selectRecords(where.c_str()).c_str());
     query.bind(recordKindName(kind));
     return readRecords(query);
 }

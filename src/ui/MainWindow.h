@@ -26,6 +26,7 @@ class BiblePane;
 class RightPane;
 class StyledTabs;
 class HtmlWidget;
+class AgreedWordsWindow;
 class DraftWindow;
 class TranslationWorkspace;
 
@@ -146,6 +147,10 @@ public:
 
     /// Show the Review tab, with this verse (BBCCCVVV) if there is one.
     void reviewTranslation(int verse = 0);
+
+    /// Show the words that the translation should always translate alike, and
+    /// begin with this one (a Strong's number) if there is one.
+    void showAgreedWords(const std::string& strong = "");
 
     /// Called by BiblePane when module/book/chapter context changes.
     void updateActiveStudyTabLabel();
@@ -415,6 +420,7 @@ private:
     void updateTranslationMenu();
     void restoreReviewTab();
     static void onToolsDraftWithAi(Fl_Widget* w, void* data);
+    static void onToolsAgreedWords(Fl_Widget* w, void* data);
     TranslationWorkspace& translation();
     static void onToolsImportSettings(Fl_Widget* w, void* data);
     static void onToolsExportSettings(Fl_Widget* w, void* data);
@@ -433,6 +439,7 @@ private:
 
     std::shared_ptr<TranslationWorkspace> translation_;
     std::unique_ptr<DraftWindow> draftWindow_;
+    std::unique_ptr<AgreedWordsWindow> agreedWordsWindow_;
     Fl_Double_Window* searchHelpWindow_ = nullptr;
     Fl_Hold_Browser* searchHelpTopicBrowser_ = nullptr;
     HtmlWidget* searchHelpHtml_ = nullptr;

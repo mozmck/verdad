@@ -7,11 +7,12 @@
 #include <string>
 #include <vector>
 
-/// Write a small Greek database with these verses (BBCCCVVV) of Mark. An error
-/// message, or "".
+/// Write a small Greek database with these verses (BBCCCVVV) of Mark, and with
+/// more SQL to fill it if there is any. An error message, or "".
 inline std::string writeSmallGreek(const std::filesystem::path& path,
                                    const std::vector<int>& verses,
-                                   const std::string& version = "a") {
+                                   const std::string& version = "a",
+                                   const std::string& more = "") {
     std::string sql =
         "CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);"
         "INSERT INTO metadata VALUES('text_id','TR1894'),('source_sha256','" + version +
@@ -29,6 +30,7 @@ inline std::string writeSmallGreek(const std::filesystem::path& path,
                std::to_string(id / 1000 % 1000) + "," + std::to_string(id % 1000) + ",'text " +
                version + " " + std::to_string(id) + "');";
     }
+    sql += more;
     std::error_code ignored;
     std::filesystem::remove(path, ignored);
     sqlite3* db = nullptr;

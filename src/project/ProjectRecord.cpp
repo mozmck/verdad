@@ -209,7 +209,7 @@ bool validateBody(const ProjectRecord& record, std::string& error) {
         return check.requiredText("text") && check.optionalId("about");
     case RecordKind::Term:
         if (!check.requiredText("strong") || !check.requiredText("wording") ||
-            !check.choice("status", {"proposed", "approved"}) ||
+            !check.choice("status", {"proposed", "approved", "removed"}) ||
             !check.optionalText("note")) {
             return false;
         }

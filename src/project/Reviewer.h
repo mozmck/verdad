@@ -4,6 +4,7 @@
 #include "project/ProjectRecord.h"
 #include "project/VerseState.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,17 @@ struct VerseReview {
     const VerseWording* wording(const std::string& id) const;
 };
 
+/// The drafts that one model made for some verses: the newest one of each
+/// verse, or the one before that, and so on.
+struct DraftColumn {
+    std::string model;
+    int age = 0;  // 0 for the newest drafts, 1 for the ones before them
+    std::map<int, VerseWording> drafts;  // by verse
+    /// Worth comparing first: the newest drafts of the two models that were
+    /// used last, or of the only model and the ones before them.
+    bool usual = false;
+};
+
 /// A verse in the list of work.
 struct ReviewItem {
     int verse = 0;
@@ -91,6 +103,10 @@ public:
 
     VerseReview look(int verse) const;
 
+    /// The drafts of the verses from first to last, to compare models. In the
+    /// order of the models' names.
+    std::vector<DraftColumn> draftColumns(int first, int last) const;
+
     /// Approve this wording. If it is the same as the one it is based on,
     /// this accepts that one; otherwise it is an edit. The base may be "".
     bool approve(int verse, const std::string& baseId, const std::string& text,
@@ -125,15 +141,22 @@ private:
     std::string error_;
 };
 
-/// Part of a text, and whether it differs from another text.
+/// Part of a text, and whether it should stand out.
 struct TextPart {
     std::string text;
-    bool changed = false;
+    bool marked = false;
 };
 
-/// Divide a text into parts that are the same as in another text and parts
-/// that aren't, by whole words. The parts together are the text itself.
+/// The words of a text, each with the spaces after it.
+std::vector<std::string> wordPieces(const std::string& text);
+
+/// Mark the words of a text that another text doesn't have in the same place.
+/// The parts together are the text itself.
 std::vector<TextPart> markChanges(const std::string& text, const std::string& other);
+
+/// The same, but without any marks if the texts have less than half of their
+/// words in common. Marks would only be in the way then.
+std::vector<TextPart> markFewChanges(const std::string& text, const std::string& other);
 
 } // namespace verdad
 

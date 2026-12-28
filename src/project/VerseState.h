@@ -45,6 +45,10 @@ VerseResult evaluateVerse(const std::vector<ProjectRecord>& records,
 /// The decisions (reviews and final decisions) that still count.
 std::vector<ProjectRecord> liveDecisions(const std::vector<ProjectRecord>& records);
 
+/// The wording a verse has now: the approved one, or else the newest.
+std::string currentWording(const VerseResult& result,
+                           const std::vector<ProjectRecord>& records);
+
 /// Settings from every policy record that still counts. If two disagree, the
 /// stricter one applies until somebody replaces both.
 ReviewPolicy combinedPolicy(const std::vector<ProjectRecord>& livePolicies);

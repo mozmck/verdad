@@ -7,6 +7,7 @@
 #include "ui/TagPanel.h"
 #include "ui/BiblePane.h"
 #include "ui/FilterableChoiceWidget.h"
+#include "ui/AgreedWordsWindow.h"
 #include "ui/DraftWindow.h"
 #include "ui/HtmlWidget.h"
 #include "ui/ModuleChoiceUtils.h"
@@ -2740,6 +2741,7 @@ void MainWindow::applyAppearanceSettings(Fl_Font appFont,
 
     applyToggleButtonPressedColorRecursively(this);
     if (draftWindow_) draftWindow_->applyAppearance();
+    if (agreedWordsWindow_) agreedWordsWindow_->applyAppearance();
 
     // Re-apply HTML CSS only when needed.
     if (!appearanceApplied_ || cssChanged) {
@@ -3647,6 +3649,7 @@ bool MainWindow::requestClose() {
     if (rightPane_ && !rightPane_->maybeSaveDocumentChanges()) return false;
     // The program ends when its last window closes.
     if (draftWindow_ && !draftWindow_->requestClose()) return false;
+    if (agreedWordsWindow_ && !agreedWordsWindow_->requestClose()) return false;
     if (rightPane_ && rightPane_->reviewPanel()) rightPane_->reviewPanel()->keepUnfinished();
     Fl_Double_Window::hide();
     return true;
@@ -3661,6 +3664,7 @@ void MainWindow::buildMenu() {
     menuBar_->add("&Tools/&Import Files...", 0, onToolsImportFiles, this);
     menuBar_->add("&Tools/Show &Translation Tools", 0, onToolsTranslation, this, FL_MENU_TOGGLE);
     menuBar_->add("&Tools/&Draft with AI...", 0, onToolsDraftWithAi, this);
+    menuBar_->add("&Tools/&Agreed Words...", 0, onToolsAgreedWords, this);
     menuBar_->add("&Tools/&Settings...", 0, onViewSettings, this);
     menuBar_->add("&Tools/&Import Settings...", 0, onToolsImportSettings, this);
     menuBar_->add("&Tools/&Export Settings...", 0, onToolsExportSettings, this);
@@ -3752,6 +3756,10 @@ void MainWindow::showTranslationTools(bool show) {
         // Drafting may still be going on.
         if (draftWindow_ && !draftWindow_->requestClose()) return updateTranslationMenu();
         draftWindow_.reset();
+        if (agreedWordsWindow_ && !agreedWordsWindow_->requestClose()) {
+            return updateTranslationMenu();
+        }
+        agreedWordsWindow_.reset();
         if (translation_ && !translation_->close()) return updateTranslationMenu();
         if (rightPane_) rightPane_->removeReviewTab();
     }
@@ -3766,9 +3774,11 @@ void MainWindow::updateTranslationMenu() {
     if (!menuBar_) return;
     const bool shown = rightPane_ && rightPane_->reviewPanel();
     const int tools = menuBar_->find_index(onToolsTranslation);
-    const int draft = menuBar_->find_index(onToolsDraftWithAi);
     if (tools >= 0) menuBar_->mode(tools, FL_MENU_TOGGLE | (shown ? FL_MENU_VALUE : 0));
-    if (draft >= 0) menuBar_->mode(draft, shown ? 0 : FL_MENU_INVISIBLE);
+    for (const auto callback : {onToolsDraftWithAi, onToolsAgreedWords}) {
+        const int item = menuBar_->find_index(callback);
+        if (item >= 0) menuBar_->mode(item, shown ? 0 : FL_MENU_INVISIBLE);
+    }
     menuBar_->update();
 }
 
@@ -3797,6 +3807,20 @@ void MainWindow::onToolsDraftWithAi(Fl_Widget* /*w*/, void* data) {
         self->draftWindow_ = std::make_unique<DraftWindow>(self->app_, self->translation_);
     }
     self->draftWindow_->open();
+}
+
+void MainWindow::onToolsAgreedWords(Fl_Widget* /*w*/, void* data) {
+    if (auto* self = static_cast<MainWindow*>(data)) self->showAgreedWords();
+}
+
+void MainWindow::showAgreedWords(const std::string& strong) {
+    if (!app_) return;
+    if (!agreedWordsWindow_) {
+        Fl_Group::current(nullptr);  // as for the window above
+        translation();
+        agreedWordsWindow_ = std::make_unique<AgreedWordsWindow>(app_, translation_);
+    }
+    agreedWordsWindow_->open(strong);
 }
 
 void MainWindow::onToolsImportSettings(Fl_Widget* /*w*/, void* data) {

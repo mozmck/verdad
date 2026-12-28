@@ -68,6 +68,11 @@ void testText() {
     expect(normalizeNfc("\xE1\x84\x92\xE1\x85\xA1\xE1\x86\xAB") == "\xED\x95\x9C",
            "Korean syllables are joined");
     expect(normalizeNfc("\xFF") == "\xFF", "invalid text is left alone");
+
+    expect(foldLetters("Ñe'ẽ G\xCC\x83 Mbo'ehára") == "ne'e g mbo'ehara",
+           "letters without accents: " + foldLetters("Ñe'ẽ G\xCC\x83 Mbo'ehára"));
+    expect(foldLetters("Ἀγάπης") == "αγαπησ" && foldLetters("ᾧ") == "ω", "Greek without accents");
+    expect(foldLetters("\xFF") == "\xFF", "invalid text isn't changed");
 }
 
 void testDigest() {
@@ -343,6 +348,11 @@ void testValidation() {
     };
     expect(validateRecord(term("G2316"), error), "a glossary entry is valid: " + error);
     refused(term("2316"), "a Strong's number needs its letter");
+    auto removed = term("G2316");
+    removed.body.set("status", "removed");
+    expect(validateRecord(removed, error), "a word can be taken out: " + error);
+    removed.body.set("status", "forgotten");
+    refused(removed, "an unknown status");
     auto person = [](const std::string& date) {
         return makeRecord(RecordKind::Person, 0, "lead",
                           object({{"person", "ana"}, {"name", "Ana"}, {"waiver_date", date}}));

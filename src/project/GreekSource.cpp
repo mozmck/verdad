@@ -66,6 +66,12 @@ std::string describeParsing(const std::string& code, const std::string& publishe
     return std::string(kind) + " " + rest;
 }
 
+bool isContentCode(const std::string& code) {
+    const std::string kind = code.substr(0, code.find('-'));
+    return kind == "N" || kind == "V" || kind == "A" || kind == "ADV" || kind == "HEB" ||
+           kind == "ARAM";
+}
+
 } // namespace
 
 GreekSource::~GreekSource() {
@@ -155,6 +161,7 @@ std::vector<GreekWord> GreekSource::words(int verse) const {
         word.strong = query.text(2);
         word.parsing = describeParsing(query.text(3), query.text(4));
         word.gloss = query.text(5);
+        word.hasContent = isContentCode(query.text(3));
         out.push_back(std::move(word));
     }
     return out;
@@ -165,6 +172,32 @@ std::map<std::string, int> GreekSource::verseCounts() const {
     SqliteStatement query(
         db_, "SELECT strong, count(DISTINCT verse_id) FROM words GROUP BY strong");
     while (query.row()) out[query.text(0)] = static_cast<int>(query.integer(1));
+    return out;
+}
+
+std::vector<GreekLexeme> GreekSource::lexemes() const {
+    std::vector<GreekLexeme> out;
+    SqliteStatement query(
+        db_, "SELECT l.strong, l.lemma, l.gloss, count(DISTINCT w.verse_id) AS verses "
+             "FROM lexemes l JOIN words w ON w.strong = l.strong "
+             "GROUP BY l.strong ORDER BY verses DESC, l.lemma");
+    while (query.row()) {
+        GreekLexeme lexeme;
+        lexeme.strong = query.text(0);
+        lexeme.lemma = query.text(1);
+        lexeme.gloss = query.text(2);
+        lexeme.verses = static_cast<int>(query.integer(3));
+        out.push_back(std::move(lexeme));
+    }
+    return out;
+}
+
+std::vector<int> GreekSource::versesWith(const std::string& strong) const {
+    std::vector<int> out;
+    SqliteStatement query(
+        db_, "SELECT DISTINCT verse_id FROM words WHERE strong = ? ORDER BY verse_id");
+    query.bind(strong);
+    while (query.row()) out.push_back(static_cast<int>(query.integer(0)));
     return out;
 }
 

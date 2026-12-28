@@ -345,6 +345,20 @@ std::string htmlText(const std::string& text) {
     return out;
 }
 
+std::string markedHtml(const std::vector<TextPart>& parts) {
+    std::string out;
+    for (const auto& part : parts) {
+        // The space after a marked word isn't marked.
+        const std::size_t end = part.marked ? part.text.find_last_not_of(' ') + 1 : 0;
+        if (end > 0) {
+            out += "<span class=\"review-changed\">" + htmlText(part.text.substr(0, end)) +
+                   "</span>";
+        }
+        out += htmlText(part.text.substr(end));
+    }
+    return out;
+}
+
 void setPlainLabel(Fl_Widget* widget, const std::string& text) {
     std::string escaped;
     for (const char c : text) escaped += c == '@' ? "@@" : std::string(1, c);
@@ -826,6 +840,9 @@ void TranslationWorkspace::showMenu(Fl_Widget* button) {
     }
     add("New Project...", 0, [this] { newProject(); });
     add("Open a Copy or Another Folder...", FL_MENU_DIVIDER, [this] { openOther(); });
+    add("Agreed Words...", isReady() ? 0 : FL_MENU_INACTIVE, [this] {
+        if (app_->mainWindow()) app_->mainWindow()->showAgreedWords();
+    });
     add("Save a Copy to Send...", ifOpen, [this] { sendCopy(); });
     add("Greek Text...", ifOpen, [this] { chooseGreek(); });
     add("Number of Reviewers...", ifOpen, [this] { chooseReviewers(); });

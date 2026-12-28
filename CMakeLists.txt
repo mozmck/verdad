@@ -178,6 +178,7 @@ set(SOURCES
     src/app/VerdadApp.cpp
     src/app/PlatformPaths.cpp
     src/import/ImportedModuleManager.cpp
+    src/project/AgreedWords.cpp
     src/project/AiServices.cpp
     src/project/ChatClient.cpp
     src/project/Digest.cpp
@@ -215,12 +216,14 @@ set(SOURCES
     src/translation/TranslationNormalization.cpp
     src/translation/WikDictManager.cpp
     src/ui/MainWindow.cpp
+    src/ui/AgreedWordsWindow.cpp
     src/ui/AiSettingsDialog.cpp
     src/ui/DraftWindow.cpp
     src/ui/ReviewPanel.cpp
     src/ui/TranslationWorkspace.cpp
     src/ui/BibleBookChoice.cpp
     src/ui/FilterableChoiceWidget.cpp
+    src/ui/WordingInput.cpp
     src/ui/WrappingChoice.cpp
     src/ui/WrappingInputChoice.cpp
     src/ui/StyledTabs.cpp
@@ -246,6 +249,7 @@ set(HEADERS
     src/app/PerfTrace.h
     src/app/PlatformPaths.h
     src/import/ImportedModuleManager.h
+    src/project/AgreedWords.h
     src/project/AiServices.h
     src/project/ChatClient.h
     src/project/Digest.h
@@ -286,12 +290,14 @@ set(HEADERS
     src/translation/TranslationNormalization.h
     src/translation/WikDictManager.h
     src/ui/MainWindow.h
+    src/ui/AgreedWordsWindow.h
     src/ui/AiSettingsDialog.h
     src/ui/DraftWindow.h
     src/ui/ReviewPanel.h
     src/ui/TranslationWorkspace.h
     src/ui/BibleBookChoice.h
     src/ui/FilterableChoiceWidget.h
+    src/ui/WordingInput.h
     src/ui/WrappingChoice.h
     src/ui/WrappingInputChoice.h
     src/ui/StyledTabs.h
@@ -673,6 +679,7 @@ if(BUILD_TESTING)
 
     add_executable(verdad-review-tests
         tests/ReviewTests.cpp
+        src/project/AgreedWords.cpp
         src/project/Digest.cpp
         src/project/DraftText.cpp
         src/project/GreekSource.cpp
@@ -712,6 +719,7 @@ if(BUILD_TESTING)
 
     add_executable(verdad-drafting-tests
         tests/DraftingTests.cpp
+        src/project/AgreedWords.cpp
         src/project/AiServices.cpp
         src/project/ChatClient.cpp
         src/project/Digest.cpp
@@ -721,6 +729,7 @@ if(BUILD_TESTING)
         src/project/Json.cpp
         src/project/ProjectDatabase.cpp
         src/project/ProjectRecord.cpp
+        src/project/Reviewer.cpp
         src/project/UnicodeText.cpp
         src/project/VerseState.cpp
     )

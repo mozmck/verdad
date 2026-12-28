@@ -217,4 +217,17 @@ ReviewPolicy combinedPolicy(const std::vector<ProjectRecord>& livePolicies) {
     return out;
 }
 
+std::string currentWording(const VerseResult& result,
+                           const std::vector<ProjectRecord>& records) {
+    if (!result.text.empty()) return result.text;
+    for (auto record = records.rbegin(); record != records.rend(); ++record) {
+        if (record->kind == RecordKind::Draft || record->kind == RecordKind::Review ||
+            record->kind == RecordKind::Settle) {
+            const std::string text = record->body.text("text");
+            if (!text.empty()) return text;
+        }
+    }
+    return "";
+}
+
 } // namespace verdad

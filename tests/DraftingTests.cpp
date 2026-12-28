@@ -504,6 +504,9 @@ void testDrafting(const std::filesystem::path& greek) {
                object({{"strong", "G191"}, {"wording", "ohendu"}, {"status", "approved"}}))) ==
                ProjectDatabase::AddResult::Added,
            "term: " + bench.project.lastError());
+    bench.project.add(makeRecord(
+        RecordKind::Term, 0, "lead",
+        object({{"strong", "G3588"}, {"wording", "pe"}, {"status", "proposed"}})));
     bench.renew();
     expect(planText(bench) == "Mark 4:25 ", "only the rejected verse: " + planText(bench));
     bench.requests.clear();
@@ -511,7 +514,13 @@ void testDrafting(const std::filesystem::path& greek) {
     const std::string text = bench.requests.empty() ? "" : bench.requests[0].text;
     expect(contains(text, "A reviewer rejected this draft: " + wording(25)) &&
                contains(text, "Reason: meaning; Not this word."), "the reasons are passed on");
-    expect(contains(text, "- G191: ohendu"), "agreed terms");
+    expect(contains(text, "- ἀκούω (G191): ohendu\n"), "agreed words");
+    expect(!contains(text, "ὁ (G3588): pe"), "a suggestion isn't sent");
+    bool kept = false;
+    for (const auto& run : bench.project.liveRecords(RecordKind::Run)) {
+        kept = kept || run.body.text("agreed_words") == "- ἀκούω (G191): ohendu\n";
+    }
+    expect(kept, "the run says which wordings it was given");
     expect(text.find("Translation: " + wording(3) + "\n") < text.find("Translation: " + wording(1) + "\n"),
            "the example with the same uncommon word comes first");
     bench.options.maxExamples = 1;

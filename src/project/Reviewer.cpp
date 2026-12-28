@@ -39,18 +39,6 @@ std::vector<std::string> reasonsOf(const ProjectRecord& record) {
     return out;
 }
 
-/// Words with the space after them.
-std::vector<std::string> pieces(const std::string& text) {
-    std::vector<std::string> out;
-    for (const char c : text) {
-        if (out.empty() || (c != ' ' && !out.back().empty() && out.back().back() == ' ')) {
-            out.emplace_back();
-        }
-        out.back() += c;
-    }
-    return out;
-}
-
 std::string withoutSpace(std::string word) {
     while (!word.empty() && word.back() == ' ') word.pop_back();
     return word;
@@ -228,6 +216,40 @@ VerseReview Reviewer::look(int verse) const {
     return out;
 }
 
+std::vector<DraftColumn> Reviewer::draftColumns(int first, int last) const {
+    std::map<std::pair<std::string, int>, DraftColumn> columns;
+    std::map<std::string, std::string> lastUse;  // when each model made its last draft
+    for (const int verse : greek_.verses(first, last)) {
+        std::map<std::string, int> ages;
+        VerseReview review = look(verse);
+        for (auto& wording : review.wordings) {
+            if (!wording.isDraft) continue;
+            const std::string model = wording.author;
+            const int age = ages[model]++;
+            auto& time = lastUse[model];
+            time = std::max(time, wording.madeAt);
+            auto& column = columns[{model, age}];
+            column.model = model;
+            column.age = age;
+            column.drafts.emplace(verse, std::move(wording));
+        }
+    }
+    std::vector<std::pair<std::string, std::string>> models;  // the last one used first
+    for (const auto& [model, time] : lastUse) models.emplace_back(time, model);
+    std::sort(models.rbegin(), models.rend());
+    if (models.size() > 2) models.resize(2);
+
+    std::vector<DraftColumn> out;
+    for (auto& [key, column] : columns) {
+        const bool recent = std::any_of(models.begin(), models.end(), [&](const auto& model) {
+            return model.second == column.model;
+        });
+        column.usual = recent && column.age < (models.size() == 1 ? 2 : 1);
+        out.push_back(std::move(column));
+    }
+    return out;
+}
+
 bool Reviewer::save(const ProjectRecord& record) {
     if (person_.empty()) return fail("Enter your name first.");
     return project_.add(record) == ProjectDatabase::AddResult::Added ||
@@ -326,9 +348,20 @@ bool Reviewer::comment(int verse, const std::string& baseId, const std::string& 
     return save(makeRecord(RecordKind::Comment, verse, person_, std::move(body)));
 }
 
+std::vector<std::string> wordPieces(const std::string& text) {
+    std::vector<std::string> out;
+    for (const char c : text) {
+        if (out.empty() || (c != ' ' && !out.back().empty() && out.back().back() == ' ')) {
+            out.emplace_back();
+        }
+        out.back() += c;
+    }
+    return out;
+}
+
 std::vector<TextPart> markChanges(const std::string& text, const std::string& other) {
-    const auto a = pieces(text);
-    const auto b = pieces(other);
+    const auto a = wordPieces(text);
+    const auto b = wordPieces(other);
     // Length of the longest common part of what is left of each.
     std::vector<std::vector<std::size_t>> common(a.size() + 1,
                                                  std::vector<std::size_t>(b.size() + 1));
@@ -342,8 +375,8 @@ std::vector<TextPart> markChanges(const std::string& text, const std::string& ot
         }
     }
     std::vector<TextPart> out;
-    auto put = [&](const std::string& word, bool changed) {
-        if (out.empty() || out.back().changed != changed) out.push_back({"", changed});
+    auto put = [&](const std::string& word, bool marked) {
+        if (out.empty() || out.back().marked != marked) out.push_back({"", marked});
         out.back().text += word;
     };
     for (std::size_t i = 0, j = 0; i < a.size();) {
@@ -355,6 +388,18 @@ std::vector<TextPart> markChanges(const std::string& text, const std::string& ot
         } else {
             put(a[i++], true);
         }
+    }
+    return out;
+}
+
+std::vector<TextPart> markFewChanges(const std::string& text, const std::string& other) {
+    const auto out = markChanges(text, other);
+    std::size_t same = 0;
+    for (const auto& part : out) {
+        if (!part.marked) same += wordPieces(part.text).size();
+    }
+    if (same * 2 < std::max(wordPieces(text).size(), wordPieces(other).size())) {
+        return {{text, false}};
     }
     return out;
 }

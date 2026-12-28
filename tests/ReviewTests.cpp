@@ -1,10 +1,12 @@
 #include "GreekTestText.h"
 
+#include "project/AgreedWords.h"
 #include "project/Digest.h"
 #include "project/GreekSource.h"
 #include "project/ProjectDatabase.h"
 #include "project/Reviewer.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -51,11 +53,14 @@ struct Bench {
     }
 
     std::string draft(const std::string& text, int verse = kVerse,
-                      const std::vector<std::string>& answers = {}) {
+                      const std::vector<std::string>& answers = {},
+                      const std::string& model = "careful-writer") {
         const std::string run = "r" + std::to_string(++runs);
         Json body = Json::object();
-        body.set("model", "careful-writer");
-        const auto record = makeDraft(run, verse, text, greek.fingerprint(verse), answers);
+        body.set("model", model);
+        auto record = makeDraft(run, verse, text, greek.fingerprint(verse), answers);
+        // One a day, so that it is clear which one is the newest.
+        record.madeAt = "2027-01-" + std::to_string(10 + runs) + "T12:00:00Z";
         expect(project.addAll({makeRun(run, "Ana", body), record}, "").ok,
                "add a draft: " + project.lastError());
         return record.id;
@@ -293,7 +298,7 @@ std::string marked(const std::string& text, const std::string& other) {
     std::string out;
     std::string whole;
     for (const auto& part : markChanges(text, other)) {
-        out += part.changed ? "[" + part.text + "]" : part.text;
+        out += part.marked ? "[" + part.text + "]" : part.text;
         whole += part.text;
     }
     expect(whole == text, "no text is lost");
@@ -308,6 +313,159 @@ void testChanges() {
     expect(marked("a b c d", "b c x d") == "[a ]b c d", "a word before");
     expect(marked("", "one").empty() && marked("one", "") == "[one]", "empty text");
     expect(marked("one two", "one") == "one [two]", "the space makes no difference");
+}
+
+std::string shown(const std::vector<TextPart>& parts) {
+    std::string out;
+    for (const auto& part : parts) out += part.marked ? "[" + part.text + "]" : part.text;
+    return out;
+}
+
+/// The columns as "model age: drafts", with a star for the usual ones.
+std::string columnText(const Bench& bench) {
+    std::string out;
+    for (const auto& column : bench.ana->draftColumns(kVerse, kVerse + 1)) {
+        out += column.model + " " + std::to_string(column.age) + (column.usual ? "*" : "") + ":";
+        for (const auto& [verse, wording] : column.drafts) {
+            out += " " + std::to_string(verse % 1000) + "=" + wording.text;
+        }
+        out += "; ";
+    }
+    return out;
+}
+
+void testComparing(const std::filesystem::path& greek) {
+    Bench bench(greek);
+    expect(columnText(bench).empty(), "nothing to compare");
+    bench.draft("a3", kVerse, {}, "alpha");
+    bench.draft("a4", kVerse + 1, {}, "alpha");
+    expect(columnText(bench) == "alpha 0*: 3=a3 4=a4; ", columnText(bench));
+    const auto newer = bench.draft("a3b", kVerse, {}, "alpha");
+    expect(columnText(bench) == "alpha 0*: 3=a3b 4=a4; alpha 1*: 3=a3; ",
+           "two drafts of one model: " + columnText(bench));
+    bench.draft("g3", kVerse, {}, "gamma");
+    expect(columnText(bench) == "alpha 0*: 3=a3b 4=a4; alpha 1: 3=a3; gamma 0*: 3=g3; ",
+           "two models: " + columnText(bench));
+    bench.draft("b4", kVerse + 1, {}, "beta");
+    expect(columnText(bench) ==
+               "alpha 0: 3=a3b 4=a4; alpha 1: 3=a3; beta 0*: 4=b4; gamma 0*: 3=g3; ",
+           "the last two of three models: " + columnText(bench));
+
+    // What people decide isn't a draft, but it shows with the one they chose.
+    expect(bench.ana->approve(kVerse, newer, "a3b") && bench.ben->approve(kVerse, newer, "own"),
+           "decisions");
+    const auto columns = bench.ana->draftColumns(kVerse, kVerse);
+    expect(columns.size() == 3 && columns[0].drafts.at(kVerse).acceptedBy ==
+                                      std::vector<std::string>{"Ana"},
+           "who chose a draft");
+
+    expect(shown(markFewChanges("one two three", "one two four")) == "one two [three]",
+           "a few words differ");
+    expect(shown(markFewChanges("one two three", "four five three")) == "one two three",
+           "marks that would be everywhere");
+    expect(shown(markFewChanges("one", "one two three four")) == "one", "much shorter");
+}
+
+std::string wordText(const std::vector<AgreedWord>& words) {
+    std::string out;
+    for (const auto& item : words) {
+        out += item.word.lemma + "/" + std::to_string(item.word.verses);
+        for (const auto& entry : item.entries) {
+            out += "=" + entry.wording + (entry.agreed ? "" : "?");
+        }
+        out += " ";
+    }
+    return out;
+}
+
+void testAgreedWords(const std::filesystem::path& directory) {
+    const auto file = directory / "words.sqlite3";
+    // Hear is in one verse, and the others are in both.
+    const std::string error = writeSmallGreek(
+        file, {kVerse, kVerse + 1}, "a",
+        "INSERT INTO lexemes VALUES('G191','ἀκούω','I hear, listen'),('G2962','κύριος','lord, Lord'),"
+        "('G3588','ὁ','the'),('G264','ἁμαρτάνω','I sin'),('G4771','σύ','you, singular');"
+        "INSERT INTO morphology VALUES('T-NSM','x'),('N-NSM','x'),('V-PAM-2P','x');"
+        "INSERT INTO words VALUES(1,41004003,1,'Ἀκούετε','G191','V-PAM-2P'),"
+        "(2,41004003,2,'κύριος','G2962','N-NSM'),(3,41004003,3,'ὁ','G3588','T-NSM'),"
+        "(4,41004003,4,'κύριος','G2962','N-NSM'),(5,41004004,1,'κύριος','G2962','N-NSM'),"
+        "(6,41004004,2,'ὁ','G3588','T-NSM'),(7,41004004,3,'ἁμαρτάνει','G264','V-PAM-2P'),"
+        "(8,41004003,5,'σὺ','G4771','T-NSM'),(9,41004004,4,'σὺ','G4771','T-NSM');");
+    expect(error.empty(), "write the Greek text: " + error);
+    Bench bench(file);
+    const auto greekWords = bench.greek.words(kVerse);
+    expect(greekWords.size() == 5 && greekWords[0].hasContent && greekWords[1].hasContent &&
+               !greekWords[2].hasContent,
+           "nouns and verbs have a meaning of their own");
+    expect(bench.greek.versesWith("G2962") == std::vector<int>({kVerse, kVerse + 1}),
+           "a verse is listed once");
+
+    AgreedWords words(bench.project, bench.greek);
+    expect(words.list().empty() && words.find(" ").empty(), "an empty list");
+    expect(wordText(words.find("hear")) == "ἀκούω/1 ", "by meaning");
+    expect(wordText(words.find("ακου")) == "ἀκούω/1 ", "by Greek without accents");
+    expect(wordText(words.find("ἈΚΟΎΩ")) == "ἀκούω/1 ", "by Greek capitals");
+    expect(wordText(words.find("G2962")) == "κύριος/2 " && wordText(words.find("2962")) == "κύριος/2 " &&
+               words.find("G29").empty(),
+           "by number");
+    expect(wordText(words.find("sin")) == "ἁμαρτάνω/1 σύ/2 ", "whole words come first");
+    expect(words.find("ear").empty(), "not in the middle of a word");
+
+    expect(!words.save("", "G191", "hendu", "", true) && !words.save("Ana", "G191", " ", "", true),
+           "a name and a wording are needed");
+    expect(words.save("Ana", "G191", " hendu ", "", false), words.lastError());
+    expect(words.save("Ana", "G2962", "Ñandejára", "Of a master: jára", true), words.lastError());
+    expect(wordText(words.list()) == "κύριος/2=Ñandejára ἀκούω/1=hendu? ", wordText(words.list()));
+    expect(wordText(words.find("nandejara")) == "κύριος/2=Ñandejára " &&
+               wordText(words.find("master")) == "κύριος/2=Ñandejára ",
+           "by wording and note");
+    const auto position = bench.project.lastPosition();
+    expect(words.save("Ben", "G191", "hendu", "", false) &&
+               bench.project.lastPosition() == position,
+           "nothing is saved if nothing changes");
+    expect(words.save("Ben", "G191", "hendu", "", true) && words.word("G191").entries.size() == 1 &&
+               words.word("G191").entries[0].agreed && words.word("G191").entries[0].author == "Ben",
+           "anybody can change it");
+
+    // The same word, changed on two computers.
+    for (const char* wording : {"hendu", "japysaka"}) {
+        Json body = Json::object();
+        body.set("strong", "G191");
+        body.set("wording", wording);
+        body.set("status", "approved");
+        expect(bench.project.add(makeRecord(RecordKind::Term, 0, "Lead", body)) == AddResult::Added,
+               "from another computer");
+    }
+    expect(wordText({words.word("G191")}) == "ἀκούω/1=hendu=japysaka ",
+           "both wordings, but the same one only once");
+    expect(words.save("Ana", "G191", "japysaka", "", true) &&
+               wordText({words.word("G191")}) == "ἀκούω/1=japysaka ",
+           "somebody chooses");
+
+    expect(words.remove("Ana", "G191") && words.remove("Ana", "G191") &&
+               wordText(words.list()) == "κύριος/2=Ñandejára ",
+           "taken out");
+    expect(words.save("Ana", "G191", "hendu", "", true) &&
+               bench.project.liveRecords(RecordKind::Term).size() == 2,
+           "and put back");
+
+    expect(words.uses("G2962").empty(), "nothing is translated");
+    const auto d1 = bench.draft("Pehendu, che Jára.");
+    bench.draft("Ñandejára ohendu.", kVerse + 1);
+    bench.ana->approve(kVerse, d1, "Pehendu, Ñandejára.");
+    const auto uses = words.uses("G2962");
+    expect(uses.size() == 2 && uses[0].state == VerseState::Approved &&
+               uses[0].text == "Pehendu, Ñandejára." && uses[1].state == VerseState::ToReview,
+           "where the word is translated");
+    expect(shown(markWording(uses[0].text, words.word("G2962").entries)) == "Pehendu, [Ñandejára.]",
+           "the wording in a verse");
+    expect(shown(markWording("Ohendu ha pehendúta", words.word("G191").entries)) ==
+               "[Ohendu ]ha [pehendúta]",
+           "whatever is before or after it");
+    WordingEntry two;
+    two.wording = "Espíritu Santo";
+    expect(shown(markWording("Pe Espíritu Santo ha espíritu", {two})) == "Pe [Espíritu Santo ]ha espíritu",
+           "a wording of two words");
 }
 
 } // namespace
@@ -327,6 +485,8 @@ int main() {
     testGreekCorrection(directory);
     testPolicy(greek);
     testChanges();
+    testComparing(greek);
+    testAgreedWords(directory);
 
     std::filesystem::remove_all(directory);
     if (failures) {

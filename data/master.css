@@ -1005,3 +1005,57 @@ a.review-open {
 a.review-open:hover {
     text-decoration: underline;
 }
+
+a.review-agreed {
+    font-size: 0.8em;
+    font-weight: bold;
+    text-decoration: none;
+}
+
+a.review-add {
+    font-weight: bold;
+    padding: 0 4px;
+    text-decoration: none;
+}
+
+a.review-agreed:hover,
+a.review-add:hover {
+    text-decoration: underline;
+}
+
+table.comparison,
+table.agreed-words {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+table.comparison th,
+table.comparison td,
+table.agreed-words td {
+    padding: 4px 8px;
+    text-align: left;
+    vertical-align: top;
+}
+
+/* The columns with text share the width evenly */
+table.comparison {
+    table-layout: fixed;
+}
+
+table.comparison th {
+    overflow-wrap: anywhere;
+}
+
+th.comparison-number,
+td.comparison-number {
+    width: 3em;
+}
+
+td.agreed-greek {
+    width: 22%;
+    font-size: 1.15em;
+}
+
+td.agreed-meaning {
+    width: 38%;
+}
