@@ -2299,6 +2299,22 @@ bool SearchIndexer::isModuleIndexed(const std::string& moduleName) const {
     return indexed;
 }
 
+long long SearchIndexer::indexedAt(const std::string& moduleName) const {
+    if (!db_) return 0;
+    std::lock_guard<std::mutex> lock(dbMutex_);
+    sqlite3_stmt* stmt = nullptr;
+    if (sqlite3_prepare_v2(db_,
+                           "SELECT CAST(strftime('%s', indexed_at) AS INTEGER) "
+                           "FROM indexed_modules WHERE module_name = ? LIMIT 1",
+                           -1, &stmt, nullptr) != SQLITE_OK) {
+        return 0;
+    }
+    bindText(stmt, 1, moduleName);
+    const long long out = sqlite3_step(stmt) == SQLITE_ROW ? sqlite3_column_int64(stmt, 0) : 0;
+    sqlite3_finalize(stmt);
+    return out;
+}
+
 bool SearchIndexer::canUseIndexedSearch(const SearchRequest& request) const {
     if (!backendAvailable_.load() || !db_) return false;
 

@@ -144,6 +144,8 @@ public:
         std::unordered_map<std::string, std::string> semanticReferenceModules;
     };
 
+    enum class TranslationTools { IfThereIsAProject, Show, Hide };
+
     /// The translation project last used on this computer.
     struct TranslationProjectSettings {
         std::string projectPath;
@@ -151,6 +153,9 @@ public:
         /// Bibles shown beside a verse that is reviewed.
         std::vector<std::string> bibles;
         bool biblesChosen = false;  // otherwise Verdad picks them
+        /// Put approved verses into a Bible module.
+        bool makeBible = true;
+        TranslationTools tools = TranslationTools::IfThereIsAProject;
     };
 
     VerdadApp();

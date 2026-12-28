@@ -157,6 +157,7 @@ public:
     /// Null until the tab is added.
     ReviewPanel* reviewPanel() const { return reviewPanel_; }
     void showReviewTab();
+    void removeReviewTab();
     const std::string& currentDocumentPath() const { return currentDocumentPath_; }
 
     bool isDevotionsPlansTabActive() const;

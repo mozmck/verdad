@@ -193,6 +193,7 @@ set(SOURCES
     src/project/UnicodeText.cpp
     src/project/VerseState.cpp
     src/project/ZipFile.cpp
+    src/sword/ApprovedBible.cpp
     src/sword/HttpTransport.cpp
     src/sword/ModuleInstallManager.cpp
     src/sword/ModuleSourceConfig.cpp
@@ -261,6 +262,7 @@ set(HEADERS
     src/project/UnicodeText.h
     src/project/VerseState.h
     src/project/ZipFile.h
+    src/sword/ApprovedBible.h
     src/sword/HttpTransport.h
     src/sword/ModuleInstallManager.h
     src/sword/ModuleSourceConfig.h
@@ -645,6 +647,22 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-review-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME translation-review COMMAND verdad-review-tests)
+
+    add_executable(verdad-approved-bible-tests
+        tests/ApprovedBibleTests.cpp
+        src/project/Digest.cpp
+        src/project/FileUtils.cpp
+        src/sword/ApprovedBible.cpp
+    )
+    target_include_directories(verdad-approved-bible-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${VERDAD_SWORD_INCLUDE_DIRS}
+    )
+    target_link_libraries(verdad-approved-bible-tests PRIVATE sword_static)
+    if(WIN32)
+        target_compile_definitions(verdad-approved-bible-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME approved-bible COMMAND verdad-approved-bible-tests)
 
     add_executable(verdad-drafting-tests
         tests/DraftingTests.cpp

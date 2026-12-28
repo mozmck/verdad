@@ -1310,6 +1310,13 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
         importedProject.bibles = splitCsv(lookup("translation_bibles"));
         importedProject.biblesChosen = true;
     }
+    if (prefs.count("translation_bible_module")) {
+        importedProject.makeBible = lookup("translation_bible_module") != "0";
+    }
+    if (prefs.count("translation_tools")) {
+        importedProject.tools = lookup("translation_tools") == "0" ? TranslationTools::Hide
+                                                                    : TranslationTools::Show;
+    }
 
     setTranslationProjectSettings(importedProject);
     setPreviewDictionarySettings(importedPreview);
@@ -1443,6 +1450,11 @@ void VerdadApp::savePreferences() {
         if (translationProjectSettings_.biblesChosen) {
             file << "translation_bibles="
                  << joinCsv(translationProjectSettings_.bibles) << "\n";
+        }
+        if (!translationProjectSettings_.makeBible) file << "translation_bible_module=0\n";
+        if (translationProjectSettings_.tools != TranslationTools::IfThereIsAProject) {
+            file << "translation_tools="
+                 << (translationProjectSettings_.tools == TranslationTools::Show ? 1 : 0) << "\n";
         }
         file << "module_manager_show_remote_warning="
              << (moduleManagerSettings_.showRemoteNetworkWarning ? 1 : 0) << "\n";

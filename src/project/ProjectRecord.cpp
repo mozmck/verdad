@@ -228,7 +228,7 @@ bool validateBody(const ProjectRecord& record, std::string& error) {
     case RecordKind::Policy:
         return check.optionalCount("reviewers") &&
                check.optionalCount("reviewers_flagged") && check.optionalText("style") &&
-               check.optionalText("language_name");
+               check.optionalText("language_name") && check.optionalText("bible_name");
     }
     return check.fail("unknown kind of record");
 }

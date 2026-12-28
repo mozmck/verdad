@@ -112,8 +112,10 @@ AI assistance.
   it is sent, and a spending limit applies.
 - A Review tab for correcting and approving the drafts beside the Greek and your
   Bibles, with notes, second opinions, and a full history. A project is a folder
-  that can be synced between computers or sent as a zip file. **Help >
-  Translation Guide** goes through the whole work step by step;
+  that can be synced between computers or sent as a zip file. Approved verses go
+  into a Bible module, which can be read and searched like any other. **Tools >
+  Show Translation Tools** shows or hides all this, and **Help > Translation
+  Guide** goes through the whole work step by step;
   `doc/translation-project-design.md` has the technical design.
 - Settings export and import for preferences, tags, reading plans, and
   Studypads through `verdad_settings.zip`. Dictionaries, imported documents,

@@ -361,6 +361,10 @@ std::vector<std::string> collectBookNamesForTestament(sword::SWModule* mod,
     sword::VerseKey* moduleKey = verseKeyForModule(mod);
     if (!moduleKey) return books;
 
+    // A translation that is still being made (see ApprovedBible) can be opened
+    // at every book of the New Testament, whatever it has so far.
+    if (testament == 2 && mod->getConfigEntry("VerdadProject")) onlyPresent = false;
+
     sword::VerseKey key;
     key.setVersificationSystem(moduleKey->getVersificationSystem());
     key.setTestament(static_cast<char>(testament));

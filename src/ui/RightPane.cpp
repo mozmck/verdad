@@ -3132,6 +3132,17 @@ void RightPane::showReviewTab() {
     reviewPanel_->open();
 }
 
+void RightPane::removeReviewTab() {
+    if (!tabs_ || !reviewPanel_) return;
+    const bool inFront = visibleTopTab() == TopTab::Review;
+    if (inFront) tabs_->value(commentaryGroup_);
+    tabs_->remove(reviewPanel_);
+    delete reviewPanel_;
+    reviewPanel_ = nullptr;
+    if (inFront) setDictionaryTabActive(secondaryTabIsGeneralBooks_);
+    tabs_->redraw();
+}
+
 void RightPane::setDailyDevotionModule(const std::string& moduleName,
                                        bool activateTab) {
     dailyWorkspaceState_.mode = DailyWorkspaceMode::Devotionals;

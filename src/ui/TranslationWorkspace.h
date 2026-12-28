@@ -3,11 +3,13 @@
 
 #include "project/GreekSource.h"
 #include "project/ProjectFolder.h"
+#include "sword/ApprovedBible.h"
 
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -50,8 +52,9 @@ public:
     bool hasProjects() const;
 
     /// Open the project that was used last, or the only one there is. Does
-    /// nothing if a project is open.
-    void start();
+    /// nothing if a project is open. Quietly means without telling the user
+    /// if it can't be opened.
+    void start(bool quietly = false);
 
     /// Close the project, for example to move the user data folder. False if
     /// the user wants to go on with something that needs it.
@@ -63,8 +66,9 @@ public:
     /// What the user has to do before a project can be used, or "".
     std::string whatIsMissing() const;
 
-    /// Something that is wrong with the project's files, or "".
-    const std::string& trouble() const { return trouble_; }
+    /// Something that is wrong with the project's files or its Bible module,
+    /// or "".
+    const std::string& trouble() const { return trouble_.empty() ? bibleTrouble_ : trouble_; }
 
     const ProjectFolder& folder() const { return folder_; }
     ProjectDatabase& project() { return folder_.database(); }
@@ -108,7 +112,7 @@ private:
     bool mayLeave();
     void closeNow();
 
-    bool openFolder(const std::filesystem::path& path);
+    bool openFolder(const std::filesystem::path& path, bool quietly = false);
     bool openGreek();
     std::filesystem::path freeFolder(const std::string& name) const;
 
@@ -118,8 +122,18 @@ private:
     void sendCopy();
     void chooseGreek();
     void chooseReviewers();
+    void chooseBible();
     bool changePerson();
     void toggleBible(const std::string& module);
+
+    // The Bible module with the approved verses
+    std::string bibleName() const;
+    void updateBibleSoon();
+    static void onUpdateBible(void* data);
+    static void onIndexBible(void* data);
+    void updateBible();
+    bool isInFront(const std::set<int>& verses) const;
+    bool bibleNeedsIndex(const std::string& name) const;
 
     VerdadApp* app_;
     std::vector<TranslationView*> views_;
@@ -130,6 +144,8 @@ private:
     std::int64_t position_ = 0;  // the last record the views know about
     std::string trouble_;
     std::string greekTrouble_;
+    ApprovedBible bible_;
+    std::string bibleTrouble_;
 };
 
 // --- Text for the windows that show a project ---------------------------------

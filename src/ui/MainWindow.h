@@ -137,8 +137,12 @@ public:
     /// Show a short-lived status message in the bottom status bar.
     void showTransientStatus(const std::string& text, double seconds = 2.5);
 
-    /// Add the Review tab if this user has a translation project.
+    /// Add the Review tab if this user has a translation project, unless they
+    /// don't want to see the translation tools.
     void offerReviewTab();
+
+    /// Show or hide the Review tab and the window for drafting.
+    void showTranslationTools(bool show);
 
     /// Show the Review tab, with this verse (BBCCCVVV) if there is one.
     void reviewTranslation(int verse = 0);
@@ -178,6 +182,14 @@ public:
     /// settings change. Cached Bible documents in other tabs are dropped so
     /// they re-render when shown.
     void refreshTagDecorations(bool refreshTagPanel = true);
+
+    /// Fill the lists of modules again. Tabs that show a Bible that was
+    /// removed get another one instead.
+    void bibleModulesChanged(const std::vector<std::string>& removed,
+                             const std::string& instead);
+
+    /// Some verses of a Bible were changed, on the screen or elsewhere.
+    void bibleTextChanged(const std::string& module, bool onScreen);
 
     /// Apply UI font and text rendering style settings.
     void applyAppearanceSettings(Fl_Font appFont,
@@ -399,7 +411,9 @@ private:
     static void onFileSaveDocument(Fl_Widget* w, void* data);
     static void onFileExportDocumentOdt(Fl_Widget* w, void* data);
     static void onToolsImportFiles(Fl_Widget* w, void* data);
-    static void onToolsReviewTranslation(Fl_Widget* w, void* data);
+    static void onToolsTranslation(Fl_Widget* w, void* data);
+    void updateTranslationMenu();
+    void restoreReviewTab();
     static void onToolsDraftWithAi(Fl_Widget* w, void* data);
     TranslationWorkspace& translation();
     static void onToolsImportSettings(Fl_Widget* w, void* data);

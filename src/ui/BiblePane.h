@@ -102,6 +102,12 @@ public:
     /// Refresh the current view
     void refresh();
 
+    /// Fill the lists of Bibles again after modules were added or removed.
+    void refreshModules();
+
+    /// Whether the text of this Bible is on the screen.
+    bool shows(const std::string& moduleName) const;
+
     /// Apply runtime HTML style overrides to the Bible view.
     void setHtmlStyleOverride(const std::string& css);
 

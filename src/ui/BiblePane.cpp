@@ -697,6 +697,8 @@ BiblePane::BiblePane(VerdadApp* app, int X, int Y, int W, int H)
     navBar_->begin();
     buildNavBar();
     navBar_->end();
+    // Buttons that don't fit must not be drawn on the pane beside this one.
+    navBar_->clip_children(1);
 
     int contentY = Y + kNavH + kContentPadding;
     int contentH = H - kNavH - kContentPadding;
@@ -1247,6 +1249,22 @@ void BiblePane::refresh() {
     syncOptionButtons();
     updateDisplay();
     refreshDailyReadingPlanBar();
+}
+
+void BiblePane::refreshModules() {
+    // Every list uses the same names, so all of them are filled again.
+    clearParallelHeader();
+    populateParallelChoice(moduleChoice_);
+    applyModuleChoiceValue(moduleChoice_, moduleName_);
+    if (parallelMode_) syncParallelHeader();
+    moduleChoice_->redraw();
+}
+
+bool BiblePane::shows(const std::string& moduleName) const {
+    return moduleName == moduleName_ ||
+           ((parallelMode_ || interlinearMode_) &&
+            std::find(parallelModules_.begin(), parallelModules_.end(), moduleName) !=
+                parallelModules_.end());
 }
 
 void BiblePane::setHtmlStyleOverride(const std::string& css) {

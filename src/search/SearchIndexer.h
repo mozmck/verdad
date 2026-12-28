@@ -150,6 +150,9 @@ public:
     /// True if module has a completed index entry.
     bool isModuleIndexed(const std::string& moduleName) const;
 
+    /// When the module was last indexed, in seconds since 1970, or 0.
+    long long indexedAt(const std::string& moduleName) const;
+
     /// True when the current request can be satisfied entirely by indexed data.
     bool canUseIndexedSearch(const SearchRequest& request) const;
 

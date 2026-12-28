@@ -2629,6 +2629,7 @@ void MainWindow::showTransientStatus(const std::string& text, double seconds) {
 
 void MainWindow::refresh() {
     if (leftPane_) leftPane_->refresh();
+    if (biblePane_) biblePane_->refreshModules();
     if (biblePane_) biblePane_->refresh();
     if (rightPane_) rightPane_->refresh();
     captureActiveTabState();
@@ -2644,6 +2645,52 @@ void MainWindow::applyBibleSettings() {
     if (biblePane_ && biblePane_->isInterlinear()) {
         biblePane_->refresh();
         captureActiveTabState();
+    }
+}
+
+void MainWindow::bibleModulesChanged(const std::vector<std::string>& removed,
+                                     const std::string& instead) {
+    captureActiveTabState();
+    bool activeChanged = false;
+    for (std::size_t i = 0; i < studyTabs_.size(); ++i) {
+        auto& tab = studyTabs_[i];
+        bool changed = false;
+        auto replace = [&](std::string& module) {
+            if (std::find(removed.begin(), removed.end(), module) == removed.end()) return;
+            module = instead;
+            changed = true;
+        };
+        for (auto& entry : tab.state.history) replace(entry.module);
+        changed = false;
+        replace(tab.state.module);
+        for (auto& module : tab.state.parallelModules) replace(module);
+        if (!changed) continue;
+        tab.bibleBuffer = HtmlDocBuffer{};
+        tab.hasBibleBuffer = false;
+        if (tab.tabGroup) tab.tabGroup->copy_label(studyTabLabel(tab.state).c_str());
+        activeChanged = activeChanged || static_cast<int>(i) == activeStudyTab_;
+    }
+    if (leftPane_) leftPane_->refresh();
+    if (biblePane_) biblePane_->refreshModules();
+    if (activeChanged) applyTabState(activeStudyTab_);
+}
+
+void MainWindow::bibleTextChanged(const std::string& module, bool onScreen) {
+    for (std::size_t i = 0; i < studyTabs_.size(); ++i) {
+        auto& tab = studyTabs_[i];
+        const auto& others = tab.state.parallelModules;
+        if (static_cast<int>(i) == activeStudyTab_ ||
+            (tab.state.module != module &&
+             std::find(others.begin(), others.end(), module) == others.end())) {
+            continue;
+        }
+        tab.bibleBuffer = HtmlDocBuffer{};
+        tab.hasBibleBuffer = false;
+    }
+    if (onScreen && biblePane_ && biblePane_->shows(module)) {
+        const int scroll = biblePane_->scrollY();
+        biblePane_->refresh();
+        biblePane_->setScrollY(scroll);
     }
 }
 
@@ -2866,7 +2913,7 @@ void MainWindow::restoreSessionState(const SessionState& state) {
                 rightPane_->setDocumentsTabActive(true);
                 break;
             case RightPaneTab::Review:
-                reviewTranslation();
+                restoreReviewTab();
                 break;
             case RightPaneTab::DevotionsPlans:
                 rightPane_->setDevotionsPlansTabActive(true);
@@ -2954,7 +3001,7 @@ void MainWindow::restoreSessionState(const SessionState& state) {
             rightPane_->setDocumentsTabActive(true);
             break;
         case RightPaneTab::Review:
-            reviewTranslation();
+            restoreReviewTab();
             break;
         case RightPaneTab::DevotionsPlans:
             rightPane_->setDevotionsPlansTabActive(true);
@@ -3612,7 +3659,7 @@ void MainWindow::buildMenu() {
     menuBar_->add("&File/&Quit", FL_COMMAND + 'q', onFileQuit, this);
     menuBar_->add("&Tools/&Module Manager...", 0, onFileModuleManager, this);
     menuBar_->add("&Tools/&Import Files...", 0, onToolsImportFiles, this);
-    menuBar_->add("&Tools/&Review Translation", 0, onToolsReviewTranslation, this);
+    menuBar_->add("&Tools/Show &Translation Tools", 0, onToolsTranslation, this, FL_MENU_TOGGLE);
     menuBar_->add("&Tools/&Draft with AI...", 0, onToolsDraftWithAi, this);
     menuBar_->add("&Tools/&Settings...", 0, onViewSettings, this);
     menuBar_->add("&Tools/&Import Settings...", 0, onToolsImportSettings, this);
@@ -3620,6 +3667,7 @@ void MainWindow::buildMenu() {
     menuBar_->add("&Help/&Help Topics", FL_F + 1, onHelpSearch, this);
     menuBar_->add("&Help/&Translation Guide", 0, onHelpTranslation, this);
     menuBar_->add("&Help/&About Verdad", 0, onHelpAbout, this);
+    updateTranslationMenu();
 }
 
 void MainWindow::onWindowClose(Fl_Widget* /*w*/, void* data) {
@@ -3677,8 +3725,51 @@ TranslationWorkspace& MainWindow::translation() {
 }
 
 void MainWindow::offerReviewTab() {
-    if (!rightPane_ || rightPane_->reviewPanel() || !translation().hasProjects()) return;
+    const auto wanted = app_->translationProjectSettings().tools;
+    if (!rightPane_ || rightPane_->reviewPanel() ||
+        wanted == VerdadApp::TranslationTools::Hide ||
+        (wanted != VerdadApp::TranslationTools::Show && !translation().hasProjects())) {
+        return;
+    }
+    translation();
     rightPane_->addReviewTab(translation_);
+    updateTranslationMenu();
+    // Verses that others approved go into the Bible module without waiting
+    // for somebody to look at the Review tab.
+    translation_->start(true);
+}
+
+void MainWindow::restoreReviewTab() {
+    if (app_->translationProjectSettings().tools != VerdadApp::TranslationTools::Hide) {
+        reviewTranslation();
+    }
+}
+
+void MainWindow::showTranslationTools(bool show) {
+    if (show) {
+        reviewTranslation();
+    } else {
+        // Drafting may still be going on.
+        if (draftWindow_ && !draftWindow_->requestClose()) return updateTranslationMenu();
+        draftWindow_.reset();
+        if (translation_ && !translation_->close()) return updateTranslationMenu();
+        if (rightPane_) rightPane_->removeReviewTab();
+    }
+    auto settings = app_->translationProjectSettings();
+    settings.tools = show ? VerdadApp::TranslationTools::Show : VerdadApp::TranslationTools::Hide;
+    app_->setTranslationProjectSettings(settings);
+    app_->savePreferences();
+    updateTranslationMenu();
+}
+
+void MainWindow::updateTranslationMenu() {
+    if (!menuBar_) return;
+    const bool shown = rightPane_ && rightPane_->reviewPanel();
+    const int tools = menuBar_->find_index(onToolsTranslation);
+    const int draft = menuBar_->find_index(onToolsDraftWithAi);
+    if (tools >= 0) menuBar_->mode(tools, FL_MENU_TOGGLE | (shown ? FL_MENU_VALUE : 0));
+    if (draft >= 0) menuBar_->mode(draft, shown ? 0 : FL_MENU_INVISIBLE);
+    menuBar_->update();
 }
 
 void MainWindow::reviewTranslation(int verse) {
@@ -3687,11 +3778,12 @@ void MainWindow::reviewTranslation(int verse) {
     rightPane_->addReviewTab(translation_);
     rightPane_->showReviewTab();
     if (verse && rightPane_->reviewPanel()) rightPane_->reviewPanel()->showVerse(verse);
+    updateTranslationMenu();
 }
 
-void MainWindow::onToolsReviewTranslation(Fl_Widget* /*w*/, void* data) {
+void MainWindow::onToolsTranslation(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<MainWindow*>(data);
-    if (self) self->reviewTranslation();
+    if (self && self->rightPane_) self->showTranslationTools(!self->rightPane_->reviewPanel());
 }
 
 void MainWindow::onToolsDraftWithAi(Fl_Widget* /*w*/, void* data) {

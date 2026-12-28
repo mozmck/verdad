@@ -27,6 +27,8 @@
       <li><a href="#better-drafts">Getting Better Drafts</a></li>
       <li><a href="#computers">Several Computers and Sending Copies</a></li>
       <li><a href="#finishing">Finishing a Chapter</a></li>
+      <li><a href="#bible-module">The Bible Made from Approved Verses</a></li>
+      <li><a href="#hide-tools">Hiding the Translation Tools</a></li>
       <li><a href="#trouble">When Something Isn't Right</a></li>
     </ul>
   </div>
@@ -41,6 +43,7 @@
     <tr><td>5. Review each verse</td><td>People who know the language well</td><td><a href="#review-verse">Reviewing a Verse</a></td></tr>
     <tr><td>6. Settle questions and disagreements</td><td>The reviewers together</td><td><a href="#reviewers">Working with Several Reviewers</a></td></tr>
     <tr><td>7. Read the finished chapter through</td><td>The reviewers</td><td><a href="#finishing">Finishing a Chapter</a></td></tr>
+    <tr><td>8. Read or search the approved verses as a Bible</td><td>Everybody; Verdad makes it by itself</td><td><a href="#bible-module">The Bible Made from Approved Verses</a></td></tr>
   </table>
   <p>Then go back to step 3 with the next chapter. Begin with only one chapter: the verses you approve are shown to the AI as examples, so later drafts can follow what you decided in the first ones.</p>
 
@@ -57,7 +60,7 @@
 
   <h2 id="project">Making the Project</h2>
   <ol>
-    <li>Choose <code>Tools &gt; Review Translation</code>. The <b>Review</b> tab opens on the right side.</li>
+    <li>Check <code>Tools &gt; Show Translation Tools</code>. The <b>Review</b> tab opens on the right side, and <b>Draft with AI...</b> appears in the Tools menu.</li>
     <li>Click <b>Project</b> at the top left of the tab. This button opens the <b>Project menu</b>. Once a project is open, the button has the project's name.</li>
     <li>Choose <b>New Project...</b>, fill in the form, and click <b>Create</b>.</li>
     <li>If the tab says that the project needs the Greek text, choose <b>Greek Text...</b> in the Project menu and pick <code>tr1894.sqlite3</code>.</li>
@@ -237,7 +240,7 @@
   <ol>
     <li>Choose <b>Save a Copy to Send...</b> in the Project menu. Verdad asks whether the other person has the project already. The first time, the Greek text goes along, which makes the file about 6 MB larger.</li>
     <li>Send the zip file by email or in any other way.</li>
-    <li>The other person chooses <code>Tools &gt; Review Translation</code>, then <b>Open a Copy or Another Folder...</b> in the Project menu, and picks the zip file. They don't have to unpack it.</li>
+    <li>The other person checks <code>Tools &gt; Show Translation Tools</code>, chooses <b>Open a Copy or Another Folder...</b> in the Project menu, and picks the zip file. They don't have to unpack it.</li>
     <li>When they have finished, they send you a copy in the same way. Verdad shows whose work is in it before it is added.</li>
   </ol>
   <p>Nothing is lost or overwritten when a copy is added, and it does no harm to add the same one twice. A copy has the text, the notes and the names of the reviewers. It doesn't have your Bibles or your key.</p>
@@ -254,14 +257,33 @@
   </table>
   <p>When all verses are approved, choose <b>Show all verses</b>, click <b>List</b>, and read the whole chapter aloud. Some things only show up this way, such as a name that is spelled in two ways or a sentence that doesn't join the next one. Click a verse to correct it.</p>
   <h3>Getting the text out</h3>
-  <p>Verdad can't yet make a printed Bible or a Bible module from the approved verses. Until it can, you can copy a chapter from the list: choose <b>Approved</b>, select the text with the mouse, and press <code>Ctrl+C</code>. The words after each verse, such as "approved", are copied too.</p>
+  <p>The approved verses are in <a href="#bible-module">a Bible of their own</a>, which you can read, search and copy from. Verdad can't yet make files for a printed Bible.</p>
   <h3>Keeping it safe</h3>
   <p>The project keeps every draft, wording and decision with its name and date. Syncing isn't a backup, because a folder deleted on one computer is deleted on the others too. Now and then, use <b>Save a Copy to Send...</b> and keep the zip file somewhere else. <code>Tools &gt; Export Settings...</code> doesn't include translation projects.</p>
+
+  <h2 id="bible-module">The Bible Made from Approved Verses</h2>
+  <p>With the first verse that is approved, Verdad makes a Bible module of the project. You find it in the list of Bibles, like any other. Its short name comes from the name of the project: Guaraní New Testament becomes <code>GuaraniNT</code>.</p>
+  <ul>
+    <li><b>It keeps up with the work.</b> A verse is added as soon as it is approved, also when somebody approved it on another computer. If the Bible is open, the new verse appears there.</li>
+    <li><b>It has only approved verses.</b> If a verse has to be looked at again, it is taken out until it is approved again. Verses that aren't there yet are left out, and a chapter without any is empty.</li>
+    <li><b>It works like other Bibles.</b> You can search it, and show it beside another Bible in parallel view. Newly approved verses can take half a minute to show up in a search.</li>
+    <li><b>Each computer makes its own</b> from the project, so there is nothing to sync or send.</li>
+  </ul>
+  <p><b>Bible Module...</b> in the Project menu changes two things:</p>
+  <ul>
+    <li><b>Short name:</b> up to 24 letters without accents and digits, beginning with a letter. The name is the same for everybody who works on the project.</li>
+    <li><b>Put approved verses into a Bible module on this computer:</b> uncheck this if you don't want the module here. It is removed from this computer only. The project keeps all its verses, and the module is made again when you check it.</li>
+  </ul>
+  <p>Don't use the Module Manager to remove it, because Verdad makes it again. The module is in the usual folder for SWORD modules, so other Bible programs that use this folder can read it too.</p>
+
+  <h2 id="hide-tools">Hiding the Translation Tools</h2>
+  <p>Uncheck <code>Tools &gt; Show Translation Tools</code> when you aren't translating. The Review tab and <b>Draft with AI...</b> go away, and Verdad remembers this the next time it starts. Nothing is lost: the project, wording that you haven't finished, and the Bible module stay. While the tools are hidden, work from other computers isn't added to the module. Verdad catches up when you show them again.</p>
 
   <h2 id="trouble">When Something Isn't Right</h2>
   <table>
     <tr><th>What you see</th><th>Why, and what to do</th></tr>
-    <tr><td>There is no Review tab</td><td>This computer has no project yet. Choose <code>Tools &gt; Review Translation</code>.</td></tr>
+    <tr><td>There is no Review tab</td><td>The translation tools are hidden, or this computer has no project yet. Check <code>Tools &gt; Show Translation Tools</code>.</td></tr>
+    <tr><td>A verse is missing from the project's Bible</td><td>It isn't approved, or it has to be looked at again. The Review tab shows which. If the whole Bible is missing, look at <b>Bible Module...</b> in the Project menu.</td></tr>
     <tr><td>"The project needs the Greek text"</td><td>If the project is synced, wait until the file has arrived. Otherwise choose it with <b>Greek Text...</b> in the Project menu.</td></tr>
     <tr><td>"No verse of this chapter is in the list"</td><td>Nothing in this chapter fits the choice at the top right. Follow the link to the next verse that does, or choose <b>Show all verses</b>.</td></tr>
     <tr><td>I approved a verse, but it says "needs a second review"</td><td>It needs another person, because of the number of reviewers, or because the draft had a serious problem. If you work alone, change <b>Number of Reviewers...</b> or make a final decision.</td></tr>

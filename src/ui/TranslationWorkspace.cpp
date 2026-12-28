@@ -2,14 +2,19 @@
 
 #include "app/VerdadApp.h"
 #include "project/FileUtils.h"
+#include "search/SearchIndexer.h"
 #include "sword/ScriptureReference.h"
 #include "sword/SwordManager.h"
+#include "sword/SwordPaths.h"
+#include "ui/BiblePane.h"
+#include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/UiFontUtils.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
+#include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Input.H>
@@ -31,6 +36,11 @@ namespace fs = std::filesystem;
 
 constexpr double kTickSeconds = 3.0;
 constexpr int kMostReviewers = 5;
+constexpr double kSoonSeconds = 0.05;
+constexpr double kBusySeconds = 0.5;
+constexpr double kIndexSeconds = 30.0;  // search doesn't have to know every verse at once
+constexpr int kFirstVerse = 40001001;   // Matthew 1:1
+constexpr int kLastVerse = 66999999;
 
 constexpr const char* kDefaultName = "Guaraní New Testament";
 constexpr const char* kDefaultLanguage = "modern standard Paraguayan Guaraní";
@@ -265,6 +275,51 @@ private:
     Fl_Choice* flagged_ = nullptr;
 };
 
+/// Asks whether to make a Bible module, and for its short name.
+class BibleDialog : public FormDialog {
+public:
+    /// The problem function says what is wrong with a name, or "".
+    BibleDialog(bool& wanted, std::string& name,
+                std::function<std::string(const std::string&)> problem)
+        : FormDialog(560, 250, "Bible Module")
+        , wanted_(wanted)
+        , name_(name)
+        , problem_(std::move(problem)) {
+        check_ = new Fl_Check_Button(16, 14, 528, 26,
+                                     "Put approved verses into a Bible module on this computer");
+        check_->value(wanted ? 1 : 0);
+        label(16, 54, 100, 26, "Short name");
+        input_ = new Fl_Input(120, 50, 200, 26);
+        input_->value(name.c_str());
+        label(16, 90, 528, 104,
+              "The module always has the verses that are approved, and no others. You find it "
+              "in the list of Bibles in the Bible pane. Other programs that use SWORD modules "
+              "can read it too.\n"
+              "The short name is the same for everybody who works on the project.");
+        finish("OK");
+    }
+
+protected:
+    bool accept() override {
+        const std::string name = trimmedText(input_->value());
+        const std::string trouble = check_->value() || name != name_ ? problem_(name) : "";
+        if (!trouble.empty()) {
+            fl_alert("%s", trouble.c_str());
+            return false;
+        }
+        wanted_ = check_->value() != 0;
+        name_ = name;
+        return true;
+    }
+
+private:
+    bool& wanted_;
+    std::string& name_;
+    std::function<std::string(const std::string&)> problem_;
+    Fl_Check_Button* check_ = nullptr;
+    Fl_Input* input_ = nullptr;
+};
+
 } // namespace
 
 // --- Text --------------------------------------------------------------------
@@ -346,10 +401,13 @@ std::string readBibleText(VerdadApp& app,
 // --- The project that is open --------------------------------------------------
 
 TranslationWorkspace::TranslationWorkspace(VerdadApp* app)
-    : app_(app) {}
+    : app_(app)
+    , bible_(fs::path(defaultUserSwordDataPath()), [app] { app->swordManager().initialize(); }) {}
 
 TranslationWorkspace::~TranslationWorkspace() {
     Fl::remove_timeout(onTick, this);
+    Fl::remove_timeout(onUpdateBible, this);
+    Fl::remove_timeout(onIndexBible, this);
 }
 
 void TranslationWorkspace::addView(TranslationView* view) {
@@ -392,7 +450,7 @@ bool TranslationWorkspace::hasProjects() const {
            !ProjectFolder::projectsIn(projectsFolder()).empty();
 }
 
-void TranslationWorkspace::start() {
+void TranslationWorkspace::start(bool quietly) {
     if (folder_.isOpen()) return;
     std::error_code problem;
     fs::path path = app_->translationProjectSettings().projectPath;
@@ -402,17 +460,19 @@ void TranslationWorkspace::start() {
         if (projects.size() != 1) return;
         path = projects.begin()->second;
     }
-    openFolder(path);
+    openFolder(path, quietly);
 }
 
 void TranslationWorkspace::closeNow() {
     Fl::remove_timeout(onTick, this);
+    Fl::remove_timeout(onUpdateBible, this);
     folder_.close();
     greek_.close();
     books_.clear();
     verses_.clear();
     trouble_.clear();
     greekTrouble_.clear();
+    bibleTrouble_.clear();
     position_ = 0;
 }
 
@@ -423,13 +483,13 @@ bool TranslationWorkspace::close() {
     return true;
 }
 
-bool TranslationWorkspace::openFolder(const fs::path& path) {
+bool TranslationWorkspace::openFolder(const fs::path& path, bool quietly) {
     // Look at it first, so that a damaged one doesn't take the place of the
     // one that is open.
     ProjectInfo info;
     std::string error;
     if (!ProjectFolder::readInfo(path, info, error)) {
-        fl_alert("%s\n%s", path.u8string().c_str(), error.c_str());
+        if (!quietly) fl_alert("%s\n%s", path.u8string().c_str(), error.c_str());
         return false;
     }
     if (!mayLeave()) return false;
@@ -437,7 +497,7 @@ bool TranslationWorkspace::openFolder(const fs::path& path) {
     if (!folder_.open(path, indexFolder())) {
         error = folder_.lastError();
         tellProject();
-        fl_alert("%s\n%s", path.u8string().c_str(), error.c_str());
+        if (!quietly) fl_alert("%s\n%s", path.u8string().c_str(), error.c_str());
         return false;
     }
     openGreek();
@@ -449,6 +509,7 @@ bool TranslationWorkspace::openFolder(const fs::path& path) {
     app_->setTranslationProjectSettings(settings);
     tellProject();
     Fl::add_timeout(kTickSeconds, onTick, this);
+    updateBibleSoon();
     return true;
 }
 
@@ -533,6 +594,7 @@ void TranslationWorkspace::tick() {
     if (greek_.isOpen() != hadGreek) {
         position_ = project().lastPosition();
         tellProject();
+        updateBibleSoon();
     } else if (project().lastPosition() != position_ || trouble_ != troubleBefore) {
         workDone();
     }
@@ -541,6 +603,100 @@ void TranslationWorkspace::tick() {
 void TranslationWorkspace::workDone() {
     position_ = project().lastPosition();
     tellWork();
+    updateBibleSoon();
+}
+
+// --- The Bible module with the approved verses ----------------------------------
+
+std::string TranslationWorkspace::bibleName() const {
+    const std::string chosen = folder_.database().policy().text("bible_name");
+    return ApprovedBible::isUsableName(chosen) ? chosen
+                                                : ApprovedBible::nameFor(folder_.info().name);
+}
+
+/// Update it after whoever told us about the change has finished.
+void TranslationWorkspace::updateBibleSoon() {
+    Fl::remove_timeout(onUpdateBible, this);
+    Fl::add_timeout(kSoonSeconds, onUpdateBible, this);
+}
+
+void TranslationWorkspace::onUpdateBible(void* data) {
+    if (Fl::grab() || Fl::modal()) {
+        // A menu or a dialog is open, and it may be a list of modules.
+        Fl::repeat_timeout(kBusySeconds, onUpdateBible, data);
+        return;
+    }
+    static_cast<TranslationWorkspace*>(data)->updateBible();
+}
+
+void TranslationWorkspace::updateBible() {
+    if (!isReady()) return;
+    const std::string name = bibleName();
+    const bool wanted = app_->translationProjectSettings().makeBible;
+    ApprovedBible::Changes changes;
+    bool ok = false;
+    if (wanted) {
+        std::map<int, std::string> verses;
+        for (const auto& [verse, result] : project().verseResults(kFirstVerse, kLastVerse)) {
+            if (result.state == VerseState::Approved) verses[verse] = result.text;
+        }
+        ok = bible_.update({folder_.info().id, folder_.info().name, folder_.info().language, name},
+                           verses, changes);
+    } else {
+        ok = bible_.remove(folder_.info().id, changes);
+    }
+
+    auto* window = app_->mainWindow();
+    if (changes.modules) {
+        verses_.clear();
+        std::string instead = name;
+        if (!wanted) {
+            const auto bibles = app_->swordManager().getBibleModules();
+            const auto shown = shownBibles();
+            instead = !shown.empty() ? shown.front() : bibles.empty() ? "" : bibles.front().name;
+        }
+        if (window) window->bibleModulesChanged(changes.removed, instead);
+        app_->refreshSearchIndexCatalog();
+        if (window && wanted) {
+            window->showTransientStatus("The approved verses are in the Bible " + name + " now.", 8);
+        }
+    }
+    if (!changes.verses.empty()) {
+        for (const int verse : changes.verses) verses_.erase({name, verse});
+        app_->swordManager().clearRenderCaches();
+        if (window) window->bibleTextChanged(name, isInFront(changes.verses));
+    }
+    if (wanted && bibleNeedsIndex(name) && !Fl::has_timeout(onIndexBible, this)) {
+        Fl::add_timeout(kIndexSeconds, onIndexBible, this);
+    }
+    const std::string trouble = ok ? "" : bible_.lastError();
+    if (trouble != bibleTrouble_) {
+        bibleTrouble_ = trouble;
+        tellWork();
+    }
+}
+
+/// Whether the Bible pane is at a chapter with one of these verses.
+bool TranslationWorkspace::isInFront(const std::set<int>& verses) const {
+    const auto* pane = app_->mainWindow() ? app_->mainWindow()->biblePane() : nullptr;
+    if (!pane) return false;
+    const int chapter = verseFor(pane->currentBook() + " " +
+                                 std::to_string(pane->currentChapter()) + ":1") / 1000;
+    const auto first = verses.lower_bound(chapter * 1000);
+    return chapter && first != verses.end() && *first / 1000 == chapter;
+}
+
+bool TranslationWorkspace::bibleNeedsIndex(const std::string& name) const {
+    const auto* indexer = app_->searchIndexer();
+    const long changed = ApprovedBible::changedAt(fs::path(defaultUserSwordDataPath()), name);
+    return indexer && changed && changed >= indexer->indexedAt(name);
+}
+
+void TranslationWorkspace::onIndexBible(void* data) {
+    auto* self = static_cast<TranslationWorkspace*>(data);
+    if (!self->folder_.isOpen()) return;
+    const std::string name = self->bibleName();
+    if (self->bibleNeedsIndex(name)) self->app_->searchIndexer()->queueModuleIndex(name, true);
 }
 
 // --- Verses and people ---------------------------------------------------------
@@ -673,6 +829,7 @@ void TranslationWorkspace::showMenu(Fl_Widget* button) {
     add("Save a Copy to Send...", ifOpen, [this] { sendCopy(); });
     add("Greek Text...", ifOpen, [this] { chooseGreek(); });
     add("Number of Reviewers...", ifOpen, [this] { chooseReviewers(); });
+    add("Bible Module...", ifOpen, [this] { chooseBible(); });
     add("Your Name...", FL_MENU_DIVIDER, [this] {
         if (changePerson()) tellProject();
     });
@@ -928,6 +1085,38 @@ void TranslationWorkspace::chooseReviewers() {
     changes.set("reviewers", policy.reviewers);
     changes.set("reviewers_flagged", policy.reviewersFlagged);
     if (!project().changePolicy(person(), changes)) fl_alert("%s", project().lastError().c_str());
+    workDone();
+}
+
+void TranslationWorkspace::chooseBible() {
+    const std::string before = bibleName();
+    std::string name = before;
+    bool wanted = app_->translationProjectSettings().makeBible;
+    auto problem = [this](const std::string& text) -> std::string {
+        if (!ApprovedBible::isUsableName(text)) {
+            return "The short name must begin with a letter. It can have up to 24 letters (A to Z, "
+                   "without accents) and digits.";
+        }
+        for (const auto& module : app_->swordManager().getModules()) {
+            if (module_choice::equalsIgnoreCaseAscii(module.name, text) &&
+                !bible_.belongsTo(module.name, folder_.info().id)) {
+                return "There is already a module with the short name " + module.name + ".";
+            }
+        }
+        return "";
+    };
+    if (!BibleDialog(wanted, name, problem).open()) return;
+    if (name != before) {
+        if (!askPerson()) return;
+        Json changes = Json::object();
+        changes.set("bible_name", name);
+        if (!project().changePolicy(person(), changes)) {
+            fl_alert("%s", project().lastError().c_str());
+        }
+    }
+    auto settings = app_->translationProjectSettings();
+    settings.makeBible = wanted;
+    app_->setTranslationProjectSettings(settings);
     workDone();
 }
 

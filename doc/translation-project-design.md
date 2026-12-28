@@ -93,7 +93,7 @@ Every record has the same outer fields:
 | `term` | A glossary entry | `strong`, `wording`, `status` (`proposed` or `approved`), `note` |
 | `person` | Somebody who works on the text | `person` (as used in `author`), `name`, and `waiver_date`, when they signed the public domain statement |
 | `assign` | Who should review what | `verses` (pairs of first and last), `person`, `turn` (1 or 2) |
-| `policy` | Project settings | `reviewers`, `reviewers_flagged`, `language_name` as described to the model, and `style`, the notes given to the model, such as "purer Guaraní" |
+| `policy` | Project settings | `reviewers`, `reviewers_flagged`, `language_name` as described to the model, `style`, the notes given to the model, such as "purer Guaraní", and `bible_name`, the short name of the [Bible module](#bible-module-done) |
 
 `source` is a fingerprint of the Greek verse the text was made from. If the Greek
 is corrected later, the verses it affects can be found and checked again. A review
@@ -381,8 +381,9 @@ sent, so the origin of any verse can be shown later.
 ## The Review tab
 
 Reviewing is a tab on the right side of the main window, beside Commentary, General
-Books, Daily and Studypad. It is there as soon as there is a project; **Tools >
-Review Translation** opens it at any time.
+Books, Daily and Studypad. **Tools > Show Translation Tools** shows or hides it,
+together with the menu item for the drafting window. Until somebody chooses, the tools
+are shown if there is a project. While they are hidden, the project is closed.
 
 ```text
 +--------------------------------------------------------+
@@ -437,9 +438,31 @@ translated elsewhere?"
 
 ## Output
 
-USFM for each book, from approved verses only unless a draft copy is asked for,
-and a SWORD module made from the same text. Exports are never edited or imported
-back. They carry a public domain (CC0) notice.
+### Bible module (done)
+
+The approved verses are always in an ordinary SWORD module, so that they can be read,
+searched and compared like any other Bible (`src/sword/ApprovedBible.cpp`).
+
+- **Contents:** exactly the verses that are approved now. A verse that needs another
+  look is taken out until it is approved again.
+- **Place:** the user's SWORD folder. Each computer makes the module from the project,
+  so it isn't synced and can always be made again.
+- **When:** shortly after any new work, from this computer or another one. Only the
+  verses that changed are written, and the Bible panes that show them are refreshed.
+  The update waits while a menu or a dialog is open. The search index follows at most
+  every 30 seconds.
+- **Name:** from the name of the project, or `bible_name` in the project's policy,
+  which is the same for everybody. Whether the module is made at all is a setting of
+  each computer.
+- **Ownership:** `VerdadProject` in the module's `.conf` file has the project's ID.
+  Verdad only changes or removes a module that has the ID of the open project. All
+  books of the New Testament can be opened in such a module, also those that have no
+  verse yet.
+
+### Files for printing (not started)
+
+USFM for each book, from approved verses only unless a draft copy is asked for.
+Exports are never edited or imported back. They carry a public domain (CC0) notice.
 
 Before a final export, Verdad lists anyone whose wording is in the text but who has
 no signed public domain statement recorded.
