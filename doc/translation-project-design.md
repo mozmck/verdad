@@ -84,7 +84,7 @@ Every record has the same outer fields:
 
 | Kind | Purpose | Main contents |
 | --- | --- | --- |
-| `run` | One drafting run | `run` (its name), service, exact `model`, full instructions, settings, every source text sent, the style notes, `agreed_words` (the lines of the list that were sent), example verses used, tokens used |
+| `run` | One drafting run | `run` (its name), service, exact `model`, full instructions, settings, every source text sent, the style notes, `agreed_words` (the lines of the list that were sent), example verses used, tokens used (`thinking_tokens` among them), `requests`, and `effort_lowered_to` if the model had to think less on the way |
 | `draft` | Machine text for one verse | `text`, `run`, `source`, `answers` if a rejection asked for it |
 | `check` | Result of an automatic check | `about` (the text checked), `check`, `version`, `result` (`pass`, `warn` or `fail`), `important`, `message` |
 | `review` | A reviewer's decision | `action`, `about`, `text` if edited, `source`, `reasons`, `comment` |
@@ -293,7 +293,7 @@ so it can run beside other work:
 | Style notes  [Use a fairly pure Guarani. Prefer a native...  ] |
 | Estimate     41 verses in 4 requests        Stop at $ [5.00]   |
 |                                                                |
-| [Show What Will Be Sent...]        [Start Drafting]  [Stop]    |
+| [Show What Will Be Sent...] [Show Log...]  [Start...] [Stop]   |
 | [#####       ]  Mark 4:13-24: waiting for the answer           |
 |----------------------------------------------------------------|
 | Mark 4                                                         |
@@ -315,13 +315,24 @@ sentence where possible. For each passage it:
 3. **Checks the answer:** every verse is present, none is added, and the text isn't
    cut off. A muddled answer is asked for again once. After that, or when the
    service refuses, the passage is halved until only the difficult verse is left,
-   and that verse is reported.
+   and that verse is reported. An answer that was used up by thinking is different:
+   a model thinks about as long for one verse as for twelve, so halving only
+   multiplies the cost. The passage is tried once more with the next lower level of
+   thinking, which then stays for the rest of the run. If that doesn't help either,
+   the run stops. The same goes for an answer that doesn't come within 15 minutes.
 4. **Runs the automatic checks.**
 5. **Saves the drafts**, the results of the checks and the details of the run as
    records.
 
 Finished passages are saved as they arrive. If the program is closed or the
 connection fails, drafting again skips the verses that are done.
+
+Every request is written to a log on that computer (`drafting-log.jsonl` in the
+settings folder) with its passage, model, level of thinking, time, tokens, cost and
+result, and the start of an answer that couldn't be used. **Show Log...** shows it. The
+estimate uses it too: how long a model thinks can't be known beforehand, but the last
+requests with the same model and level show it. The spending limit goes by what the
+requests of the run have really cost so far.
 
 Changing the style notes adds a `policy` record, so the history shows which notes
 applied when. The notes are also in the record of every run.

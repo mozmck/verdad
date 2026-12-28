@@ -27,7 +27,9 @@
 
 #include <algorithm>
 #include <ctime>
+#include <locale>
 #include <set>
+#include <sstream>
 
 namespace verdad {
 namespace {
@@ -368,6 +370,16 @@ void setPlainLabel(Fl_Widget* widget, const std::string& text) {
 
 std::string countedText(int number, const char* one, const char* many) {
     return std::to_string(number) + " " + (number == 1 ? one : many);
+}
+
+std::string dollars(double amount) {
+    if (amount > 0.0 && amount < 0.005) return "less than $0.01";
+    std::ostringstream out;
+    out.imbue(std::locale::classic());
+    out.setf(std::ios::fixed);
+    out.precision(2);
+    out << amount;
+    return "$" + out.str();
 }
 
 const char* verseStateText(VerseState state) {

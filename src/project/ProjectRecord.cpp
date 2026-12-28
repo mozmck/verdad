@@ -251,6 +251,8 @@ Json normalizedJson(const Json& value) {
     return value;
 }
 
+} // namespace
+
 std::string utcNow() {
     const std::time_t now = std::time(nullptr);
     std::tm parts{};
@@ -263,8 +265,6 @@ std::string utcNow() {
     std::strftime(text, sizeof(text), "%Y-%m-%dT%H:%M:%SZ", &parts);
     return text;
 }
-
-} // namespace
 
 bool ProjectRecord::operator==(const ProjectRecord& other) const {
     return id == other.id && kind == other.kind && verse == other.verse &&

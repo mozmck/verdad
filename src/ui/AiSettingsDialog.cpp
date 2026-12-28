@@ -158,7 +158,7 @@ private:
         effort_->add("Low");
         effort_->add("Medium");
         effort_->add("High");
-        note(442, 24, "More thinking may give better drafts, but it costs more.");
+        note(442, 24, "High can cost several times as much, and may leave no room for the drafts.");
         form_->end();
 
         message_ = new Fl_Box(16, 474, kWidth - 32, 60);

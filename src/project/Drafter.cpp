@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <deque>
 #include <locale>
@@ -28,6 +29,9 @@ constexpr int kMaxTokens = 32000;
 constexpr int kMaxAttempts = 6;          // when a service is busy
 constexpr double kLongestWait = 300.0;   // seconds
 constexpr int kMaxUselessAnswers = 8;    // in a row
+constexpr int kMaxCutOffAnswers = 2;     // in a row, if they cost money
+constexpr double kChargedSeconds = 30.0; // a model has begun to write by then
+constexpr std::size_t kLoggedAnswer = 2000;  // bytes
 
 std::string shortModelName(const std::string& model) {
     const auto slash = model.rfind('/');
@@ -51,8 +55,61 @@ double tokensOf(const std::string& text) {
     return static_cast<double>(plain) / 4.0 + static_cast<double>(others) / 1.5;
 }
 
+/// A guess for a model that wasn't used before. Some use all they can get when
+/// the effort is high.
 double thinkingTokens(const std::string& effort) {
-    return effort == "low" ? 1500.0 : effort == "high" ? 10000.0 : 4000.0;
+    return effort == "low" ? 3000.0 : effort == "high" ? 30000.0 : 10000.0;
+}
+
+/// The next lower effort, or "" if there is none.
+std::string lessEffort(const std::string& effort) {
+    return effort == "high" ? "medium" : effort == "low" ? "" : "low";
+}
+
+double costOf(double inputTokens, double outputTokens, const DraftOptions& options) {
+    return (inputTokens * std::max(0.0, options.inputPrice) +
+            outputTokens * std::max(0.0, options.outputPrice)) / 1e6;
+}
+
+double expectedCost(const ChatRequest& request, std::size_t verses, const DraftOptions& options) {
+    const double thinking =
+        options.usualThinking >= 0.0 ? options.usualThinking : thinkingTokens(request.effort);
+    return costOf(tokensOf(request.instructions) + tokensOf(request.text),
+                  std::min(answerTokens(verses) + thinking, static_cast<double>(kMaxTokens)),
+                  options);
+}
+
+/// Whether an answer didn't come because the model was thinking all the time.
+/// That takes as long for one verse as for many, so shorter passages don't help.
+bool thoughtTooLong(const ChatReply& reply) {
+    if (reply.outcome == ChatOutcome::TooSlow) return true;
+    // Some services call an answer empty, not cut off.
+    const bool full = reply.outputTokens * 4 >= static_cast<std::int64_t>(kMaxTokens) * 3;
+    if (reply.outcome != ChatOutcome::CutOff && !(reply.outcome == ChatOutcome::BadReply && full)) {
+        return false;
+    }
+    return reply.thinkingTokens >= 0 ? reply.thinkingTokens * 2 > reply.outputTokens : full;
+}
+
+const char* resultName(ChatOutcome outcome) {
+    switch (outcome) {
+    case ChatOutcome::Answered: return "not usable";
+    case ChatOutcome::CutOff: return "cut off";
+    case ChatOutcome::TooSlow: return "too slow";
+    case ChatOutcome::Refused: return "refused";
+    case ChatOutcome::Busy: return "busy";
+    case ChatOutcome::Offline: return "no connection";
+    case ChatOutcome::BadReply: return "not usable";
+    case ChatOutcome::Cancelled: return "stopped";
+    default: return "not accepted";
+    }
+}
+
+/// The first part of a text, without cutting a letter in two.
+std::string startOf(const std::string& text, std::size_t most) {
+    if (text.size() <= most) return text;
+    while (most > 0 && (static_cast<unsigned char>(text[most]) & 0xC0) == 0x80) --most;
+    return text.substr(0, most);
 }
 
 bool endsSentence(std::string text) {
@@ -80,6 +137,7 @@ bool endsRun(ChatOutcome outcome) {
     switch (outcome) {
     case ChatOutcome::Answered:
     case ChatOutcome::CutOff:
+    case ChatOutcome::TooSlow:
     case ChatOutcome::Refused:
     case ChatOutcome::BadReply:
         return false;
@@ -91,10 +149,12 @@ bool endsRun(ChatOutcome outcome) {
 } // namespace
 
 struct Drafter::Run {
-    const DraftOptions& options;
+    DraftOptions options;  // the effort may be lowered on the way
     const Send& send;
     const Wait& wait;
     const Report& report;
+    const Log& log;
+    DraftLogEntry entry;  // about the last request
     int total = 0;
     std::string name;
     ProjectRecord record;
@@ -102,8 +162,14 @@ struct Drafter::Run {
     bool useSchema = true;
     DraftSummary summary;
 
-    Run(const DraftOptions& o, const Send& s, const Wait& w, const Report& r)
-        : options(o), send(s), wait(w), report(r) {}
+    Run(const DraftOptions& o, const Send& s, const Wait& w, const Report& r, const Log& l)
+        : options(o), send(s), wait(w), report(r), log(l) {}
+
+    void write(const std::string& result, const std::string& message) {
+        entry.result = result;
+        entry.message = message;
+        if (log) log(entry);
+    }
 
     void tell(DraftProgress::Kind kind, const std::string& passage, const std::string& message) {
         if (!report) return;
@@ -384,44 +450,64 @@ ChatRequest Drafter::request(const DraftPassage& passage, const DraftOptions& op
     return out;
 }
 
-double Drafter::expectedCost(const ChatRequest& request,
-                             std::size_t verses,
-                             const DraftOptions& options) const {
-    const double input = tokensOf(request.instructions) + tokensOf(request.text);
-    const double output = 100.0 * static_cast<double>(verses) + thinkingTokens(request.effort);
-    return (input * std::max(0.0, options.inputPrice) +
-            output * std::max(0.0, options.outputPrice)) / 1e6;
-}
-
 DraftEstimate Drafter::estimate(const std::vector<DraftPassage>& passages,
                                 const DraftOptions& options) const {
     DraftEstimate out;
     for (const auto& passage : passages) {
         ++out.requests;
         out.verses += static_cast<int>(passage.verses.size());
-        out.cost += expectedCost(request(passage, options), passage.verses.size(), options);
+        const ChatRequest question = request(passage, options);
+        out.cost += expectedCost(question, passage.verses.size(), options);
+        out.most += costOf(tokensOf(question.instructions) + tokensOf(question.text),
+                           question.maxTokens, options);
     }
     return out;
 }
 
-ChatReply Drafter::ask(ChatRequest request, double expected, Run& run) {
+/// Send a request, again if the service has no time for it. What came of the
+/// last attempt is left for the caller to log.
+ChatReply Drafter::ask(const DraftPassage& passage,
+                       ChatRequest request,
+                       double expected,
+                       Run& run) {
     for (int attempt = 1;; ++attempt) {
         if (!run.useSchema) request.schema = Json();
+        DraftLogEntry& entry = run.entry;
+        entry = DraftLogEntry();
+        entry.time = utcNow();
+        entry.run = run.name;
+        entry.service = run.options.service;
+        entry.model = request.model;
+        entry.effort = request.effort;
+        entry.passage = reference(passage);
+        entry.verses = static_cast<int>(passage.verses.size());
+        const auto start = std::chrono::steady_clock::now();
         const ChatReply reply = run.send(request);
+        entry.seconds =
+            std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        entry.inputTokens = reply.inputTokens;
+        entry.outputTokens = reply.outputTokens;
+        entry.thinkingTokens = reply.thinkingTokens;
+        if (reply.cost >= 0.0) {
+            entry.cost = reply.cost;
+        } else if (reply.inputTokens + reply.outputTokens > 0) {
+            entry.cost = costOf(static_cast<double>(reply.inputTokens),
+                                static_cast<double>(reply.outputTokens), run.options);
+        } else if (reply.outcome == ChatOutcome::Answered ||
+                   reply.outcome == ChatOutcome::TooSlow || entry.seconds >= kChargedSeconds) {
+            // The service didn't say, or its answer got lost.
+            entry.cost = expected;
+            entry.costGuessed = expected > 0.0;
+        }
+        ++run.summary.requests;
         run.summary.inputTokens += reply.inputTokens;
         run.summary.outputTokens += reply.outputTokens;
-        if (reply.cost >= 0.0) {
-            run.summary.spent += reply.cost;
-        } else if (reply.inputTokens + reply.outputTokens > 0) {
-            run.summary.spent +=
-                (static_cast<double>(reply.inputTokens) * run.options.inputPrice +
-                 static_cast<double>(reply.outputTokens) * run.options.outputPrice) / 1e6;
-        } else if (reply.outcome == ChatOutcome::Answered) {
-            run.summary.spent += expected;  // the service didn't say
-        }
+        run.summary.thinkingTokens += std::max<std::int64_t>(0, reply.thinkingTokens);
+        run.summary.spent += entry.cost;
 
         // Not every model can be held to a form. The instructions ask for it too.
         if (reply.outcome == ChatOutcome::BadRequest && run.useSchema) {
+            run.write(resultName(reply.outcome), reply.message);
             run.useSchema = false;
             continue;
         }
@@ -429,11 +515,13 @@ ChatReply Drafter::ask(ChatRequest request, double expected, Run& run) {
             reply.outcome == ChatOutcome::Busy || reply.outcome == ChatOutcome::Offline;
         if (!later || attempt >= kMaxAttempts || reply.waitSeconds > kLongestWait) return reply;
 
+        run.write(resultName(reply.outcome), reply.message);
         const double seconds = std::max(reply.waitSeconds, std::pow(2.0, attempt));
         run.tell(DraftProgress::Kind::Waiting, "",
                  reply.message + " Trying again in " +
                      std::to_string(static_cast<int>(std::ceil(seconds))) + " seconds.");
         if (!run.wait(seconds)) {
+            entry = DraftLogEntry();  // nothing more was sent
             ChatReply stopped;
             stopped.outcome = ChatOutcome::Cancelled;
             return stopped;
@@ -485,6 +573,13 @@ void Drafter::finish(Run& run) {
     body.set("failed", static_cast<int>(run.summary.failed.size()));
     body.set("input_tokens", run.summary.inputTokens);
     body.set("output_tokens", run.summary.outputTokens);
+    if (run.summary.thinkingTokens > 0) {
+        body.set("thinking_tokens", run.summary.thinkingTokens);
+    }
+    body.set("requests", run.summary.requests);
+    if (run.options.effort != body.text("effort")) {
+        body.set("effort_lowered_to", run.options.effort);
+    }
     body.set("cost_usd", moneyText(run.summary.spent));
     const auto added = project_.add(
         makeRecord(RecordKind::Run, 0, run.record.author, body, {run.record.id}));
@@ -498,11 +593,12 @@ DraftSummary Drafter::run(const DraftOptions& options,
                           const Send& send,
                           const Wait& wait,
                           const std::atomic<int>& stop,
-                          const Report& report) {
+                          const Report& report,
+                          const Log& log) {
     const auto passages = plan(options);
     std::deque<DraftPassage> queue(passages.begin(), passages.end());
 
-    Run run(options, send, wait, report);
+    Run run(options, send, wait, report, log);
     for (const auto& passage : passages) run.total += static_cast<int>(passage.verses.size());
     DraftSummary& summary = run.summary;
     auto end = [&](DraftSummary::End how, const std::string& message) {
@@ -544,22 +640,40 @@ DraftSummary Drafter::run(const DraftOptions& options,
 
     const bool free = options.inputPrice + options.outputPrice <= 0.0;
     int uselessAnswers = 0;
+    int cutOffAnswers = 0;
+    double paid = 0.0;  // for the answers with the present effort
+    int answers = 0;
     while (!queue.empty()) {
         if (stop != Continue) return end(DraftSummary::End::Stopped, "");
         DraftPassage passage = std::move(queue.front());
         queue.pop_front();
         const std::string name = reference(passage);
-        const ChatRequest question = request(passage, options);
-        const double expected = expectedCost(question, passage.verses.size(), options);
+        const ChatRequest question = request(passage, run.options);
+        // What the last requests really cost says more than any estimate.
+        const double expected =
+            answers > 0 ? paid / answers
+                        : expectedCost(question, passage.verses.size(), run.options);
         if (!free && summary.spent + expected > options.spendingLimit) {
             return end(DraftSummary::End::SpendingLimit,
                        "The next passage would probably go over the spending limit.");
         }
 
-        run.tell(DraftProgress::Kind::Asking, name, "Waiting for the answer.");
-        const ChatReply reply = ask(question, expected, run);
-        if (reply.outcome == ChatOutcome::Cancelled) return end(DraftSummary::End::Stopped, "");
-        if (endsRun(reply.outcome)) return end(DraftSummary::End::Error, reply.message);
+        run.tell(DraftProgress::Kind::Asking, name,
+                 run.options.effort == options.effort
+                     ? "Waiting for the answer."
+                     : "Waiting for the answer. The model thought too long before, so it now "
+                       "gets less thinking (" + run.options.effort + ").");
+        const ChatReply reply = ask(passage, question, expected, run);
+        if (endsRun(reply.outcome)) {
+            if (!run.entry.passage.empty()) run.write(resultName(reply.outcome), reply.message);
+            return reply.outcome == ChatOutcome::Cancelled
+                       ? end(DraftSummary::End::Stopped, "")
+                       : end(DraftSummary::End::Error, reply.message);
+        }
+        if (reply.outputTokens > 0) {
+            paid += run.entry.cost;
+            ++answers;
+        }
 
         std::string problem = reply.message;
         if (reply.outcome == ChatOutcome::Answered) {
@@ -569,13 +683,50 @@ DraftSummary Drafter::run(const DraftOptions& options,
             std::string detail;
             if (readDraftAnswer(reply.text, numbers, project_.language(), verses, detail)) {
                 if (!save(passage, verses, run)) {
+                    run.write("not saved", project_.lastError());
                     return end(DraftSummary::End::Error, project_.lastError());
                 }
+                run.write("saved", "");
                 uselessAnswers = 0;
+                cutOffAnswers = 0;
                 run.tell(DraftProgress::Kind::Saved, name, "");
                 continue;
             }
             problem = "The answer can't be used: " + detail + ".";
+        }
+        if (reply.outcome != ChatOutcome::TooSlow && thoughtTooLong(reply)) {
+            problem = reply.thinkingTokens >= 0
+                          ? "The answer was cut off, because most of it was thinking."
+                          : "The answer was cut off, probably because the model was thinking.";
+        }
+        run.entry.answer = startOf(reply.text, kLoggedAnswer);
+        run.write(resultName(reply.outcome), problem);
+
+        // A slow computer of one's own gets shorter passages, like any trouble
+        // that isn't about thinking.
+        const bool tooLong =
+            thoughtTooLong(reply) && !(free && reply.outcome == ChatOutcome::TooSlow);
+        if (tooLong || reply.outcome == ChatOutcome::CutOff) {
+            const std::string less = lessEffort(run.options.effort);
+            if (tooLong && !less.empty() && run.options.effort == options.effort) {
+                run.options.effort = less;
+                run.options.usualThinking = -1.0;
+                paid = 0.0;
+                answers = 0;
+                summary.advice = "Thinking was lowered to " + less +
+                                 ", because the answer had no room left. Choose that in the AI "
+                                 "Settings next time.";
+                queue.push_front(std::move(passage));
+                continue;
+            }
+            if (tooLong || (!free && ++cutOffAnswers >= kMaxCutOffAnswers)) {
+                summary.advice.clear();
+                return end(DraftSummary::End::Error,
+                           name + ": " + problem +
+                               (less.empty() ? " Try another model."
+                                             : " Choose less thinking in the AI Settings, or "
+                                               "another model."));
+            }
         }
 
         if (++uselessAnswers >= kMaxUselessAnswers) {

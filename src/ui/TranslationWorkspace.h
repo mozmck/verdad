@@ -163,6 +163,9 @@ void setPlainLabel(Fl_Widget* widget, const std::string& text);
 /// "1 verse" or "2 verses".
 std::string countedText(int number, const char* one, const char* many);
 
+/// An amount of money, such as "$0.45".
+std::string dollars(double amount);
+
 const char* verseStateText(VerseState state);
 
 /// The text of a verse in one line, from a Bible module. This can be called

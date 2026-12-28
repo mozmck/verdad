@@ -86,6 +86,7 @@
     <li>Choose a <b>Service</b>. Gemini and OpenRouter work over the internet and charge for what you use. Ollama runs a model on your own computer: it is free and sends nothing out, but such models are usually much weaker, above all in smaller languages.</li>
     <li>Click <b>Get a Key...</b> to open the page where the service gives out keys. A key is a long password that tells the service whose account to charge. Paste it in <b>API key</b>.</li>
     <li>Click <b>Get Models</b> and pick one from the list. If its price stays empty, look it up at the service and enter it. Verdad needs it for the estimate and the spending limit.</li>
+    <li>Leave <b>Thinking</b> at <b>Up to the model</b>. More thinking doesn't always give better drafts, and you pay for it like for the answer. With <b>High</b>, some models think so long that no room is left for the drafts.</li>
     <li>Click <b>Test</b>. When it says that the model answered, click <b>Save</b>.</li>
   </ol>
   <p>The key is saved only on this computer. It is never put in the project or in an exported settings file. Don't send it to anybody. Set a spending limit at the service too, if it offers one.</p>
@@ -95,11 +96,17 @@
     <li>Choose <code>Tools &gt; Draft with AI...</code> and pick a book and a chapter.</li>
     <li>Leave the list beside the chapters at <b>Only verses that need a draft</b>.</li>
     <li>Read the <b>Style notes</b> once more. Short, definite instructions work best, such as which kind of words to prefer.</li>
-    <li>Look at the <b>Estimate</b>, and enter the most you want to spend this time at <b>Stop at</b>. The cost is only an estimate until the service has answered.</li>
+    <li>Look at the <b>Estimate</b>, and enter the most you want to spend this time at <b>Stop at</b>. The cost is only a guess for a model that you haven't used yet. After that, Verdad goes by what the model needed before. "At worst" is the cost if every answer gets as long as is allowed. For the first try of a model, draft one chapter and choose a low limit, such as $1.</li>
     <li>Click <b>Show What Will Be Sent...</b> if you want to read the requests first. This is free.</li>
     <li>Click <b>Start Drafting</b>.</li>
   </ol>
   <p>Verdad sends up to 12 verses at a time and saves each passage as soon as it comes back. You can go on using Verdad meanwhile, and even review the verses that are ready. <b>Stop</b> finishes the passage that is being drafted. If the connection fails or you close Verdad, start again later: verses that have a draft are skipped.</p>
+
+  <h3>If the model thinks too long</h3>
+  <p>Many models think before they answer, and the thinking counts as a part of the answer. If a model uses up the whole answer this way, you pay for it without getting a draft. Verdad then tries the passage once more with less thinking, and goes on like that if it works. If it doesn't, Verdad stops and tells you why. In either case, choose less thinking or another model in the AI Settings before you go on.</p>
+
+  <h3>The log</h3>
+  <p><b>Show Log...</b> lists every request that was sent from this computer, the last run first: which verses, how long it took, how much the model thought and wrote, what it cost, and what came of it. "Tokens" are pieces of words, by which the services charge. "About" before a cost means that no answer came, but that the service may charge for it all the same. The log is only on this computer. It isn't part of the project, and it has no keys in it.</p>
 
   <h3>What the AI gets</h3>
   <p>It gets the Greek words with their forms and short meanings, the King James Version, your style notes, the <a href="#agreed-words">agreed words</a> that occur in the passage, approved verses with similar words, the verses just before and after the passage, and what reviewers wrote when they asked for a new draft. It doesn't get the other Bibles that you compare with.</p>
@@ -329,7 +336,8 @@
     <tr><td><b>Compare</b> shows only one model</td><td>Only one has drafted this chapter. See <a href="#compare-models">Comparing AI Models</a>.</td></tr>
     <tr><td>My other computer doesn't show my work</td><td>Look whether the sync program has finished, and whether both computers have the same project open. "Some of the work from another computer is still on its way" goes away by itself when the rest has arrived.</td></tr>
     <tr><td>I count as two people</td><td>Your name is spelled differently on your computers. Correct it with <b>Your Name...</b> in the Project menu. What you did before keeps the old name.</td></tr>
-    <tr><td>Drafting stopped before the end</td><td>The reason is shown beside the progress bar. Most often it is the spending limit, the connection, or the credit at the service. Start again, and it goes on with the verses that have no draft.</td></tr>
+    <tr><td>Drafting stopped before the end</td><td>The reason is shown beside the progress bar. Most often it is the spending limit, the connection, the credit at the service, or a model that thinks too long. <b>Show Log...</b> has the details. Start again, and it goes on with the verses that have no draft.</td></tr>
+    <tr><td>Drafting is slow or costs much more than expected</td><td>Look at <b>Thinking</b> in the log. If the numbers there are much larger than those under <b>Answer</b>, choose less thinking in the AI Settings, or another model.</td></tr>
     <tr><td>One verse didn't get a draft</td><td>The model refused it or gave no usable answer. The reason is under the verse in the <b>Draft with AI</b> window. Try again, try another model, or write the verse yourself.</td></tr>
     <tr><td><b>Start Drafting</b> can't be clicked</td><td>Something is missing, such as the key or the price of the model, and the window says what. If the estimate says "Nothing to draft in these chapters", every verse has a draft already.</td></tr>
   </table>

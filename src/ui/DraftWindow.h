@@ -23,6 +23,7 @@ class Fl_Progress;
 
 namespace verdad {
 
+class DraftLogWindow;
 class HtmlWidget;
 class VerdadApp;
 
@@ -54,6 +55,7 @@ private:
     void workChanged() override;
 
     std::filesystem::path aiSettingsFile() const;
+    std::filesystem::path logFile() const;
     void showProjectMenu();
     void editAiSettings();
     void review();
@@ -78,6 +80,7 @@ private:
     /// Keep the style notes in the project if they were changed.
     bool saveStyle();
     void preview();
+    void showLog();
     void start();
     void stop();
     /// Ask to stop if drafts are being made. False to go on with that.
@@ -93,6 +96,7 @@ private:
     AiSettings ai_;
     std::map<int, std::string> failures_;   // from the last run
     std::unique_ptr<Worker> worker_;
+    std::unique_ptr<DraftLogWindow> logWindow_;
 
     Fl_Group* form_ = nullptr;
     Fl_Button* projectButton_ = nullptr;
@@ -105,6 +109,7 @@ private:
     Fl_Box* estimate_ = nullptr;
     Fl_Input* limit_ = nullptr;
     Fl_Button* preview_ = nullptr;
+    Fl_Button* log_ = nullptr;
     Fl_Button* start_ = nullptr;
     Fl_Button* stop_ = nullptr;
     Fl_Progress* progress_ = nullptr;

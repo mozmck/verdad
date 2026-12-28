@@ -23,6 +23,7 @@ struct ChatRequest {
 enum class ChatOutcome {
     Answered,
     CutOff,      // the answer reached the token limit
+    TooSlow,     // no answer in time, though the service got the request
     Refused,     // the service or model wouldn't answer this text
     BadRequest,  // the service didn't accept the request
     BadKey,
@@ -39,9 +40,10 @@ struct ChatReply {
     std::string text;
     std::string message;    // what went wrong, in words for the user
     std::int64_t inputTokens = 0;
-    std::int64_t outputTokens = 0;  // thinking included
-    double cost = -1.0;             // in dollars, when the service reports it
-    double waitSeconds = 0.0;       // how long the service asked us to wait
+    std::int64_t outputTokens = 0;     // thinking included
+    std::int64_t thinkingTokens = -1;  // negative = the service didn't say
+    double cost = -1.0;                // in dollars, when the service reports it
+    double waitSeconds = 0.0;          // how long the service asked us to wait
 };
 
 struct AiModel {

@@ -51,6 +51,9 @@ Json recordToJson(const ProjectRecord& record);
 /// Read and check a record.
 bool recordFromJson(const Json& json, ProjectRecord& out, std::string& error);
 
+/// The time now, as records keep it: UTC, such as "2027-01-11T15:02:09Z".
+std::string utcNow();
+
 /// A new record made now. Text in the body is normalized (NFC).
 ProjectRecord makeRecord(RecordKind kind,
                          int verse,

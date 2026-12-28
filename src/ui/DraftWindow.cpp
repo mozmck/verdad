@@ -2,9 +2,11 @@
 
 #include "app/VerdadApp.h"
 #include "project/ChatClient.h"
+#include "project/DraftLog.h"
 #include "sword/SwordManager.h"
 #include "ui/AiSettingsDialog.h"
 #include "ui/BiblePane.h"
+#include "ui/DraftLogWindow.h"
 #include "ui/HtmlWidget.h"
 #include "ui/MainWindow.h"
 #include "ui/UiFontUtils.h"
@@ -40,16 +42,6 @@ namespace fs = std::filesystem;
 
 constexpr double kPollSeconds = 0.2;
 constexpr const char* kEnglishModule = "KJV";
-
-std::string dollars(double amount) {
-    std::ostringstream out;
-    out.imbue(std::locale::classic());
-    out.setf(std::ios::fixed);
-    out.precision(2);
-    out << amount;
-    if (amount > 0.0 && amount < 0.005) return "less than $0.01";
-    return "$" + out.str();
-}
 
 /// Shows the requests of a plan one by one.
 class PreviewDialog {
@@ -140,6 +132,8 @@ struct DraftWindow::Worker {
     std::atomic<bool> done{false};
     std::mutex mutex;
     std::vector<DraftProgress> news;  // guarded by the mutex
+    std::atomic<int> logged{0};       // requests that are in the log
+    int shownInLog = 0;               // only for the window
     DraftSummary summary;             // read it only when done
 };
 
@@ -220,7 +214,8 @@ void DraftWindow::build() {
     label(right - 226, 218, 140, "Stop at  $")->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE);
     limit_ = new Fl_Input(right - 80, 218, 80, 26);
     limit_->value("5.00");
-    limit_->tooltip("Drafting stops before a passage that would probably go over this.");
+    limit_->tooltip("Drafting stops before a passage that would probably go over this. If the "
+                    "model thinks longer than expected, that passage can still cost more.");
 
     preview_ = new Fl_Button(118, 254, 200, 30, "Show What Will Be Sent...");
     on<&DraftWindow::preview>(preview_);
@@ -228,14 +223,18 @@ void DraftWindow::build() {
     on<&DraftWindow::start>(start_);
     form_->end();
 
+    log_ = new Fl_Button(326, 254, 120, 30, "Show Log...");
+    log_->tooltip("Every request to the AI on this computer: how long it took, how much the "
+                  "model thought, what it cost, and what came of it");
+    on<&DraftWindow::showLog>(log_);
     stop_ = new Fl_Button(right - 112, 254, 112, 30, "Stop");
     on<&DraftWindow::stop>(stop_);
     progress_ = new Fl_Progress(14, 294, 200, 22);
     progress_->minimum(0);
-    status_ = new Fl_Box(224, 290, right - 224, 40);
-    status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    status_ = new Fl_Box(224, 296, right - 224, 52);
+    status_->align(FL_ALIGN_TOP | FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
 
-    drafts_ = new HtmlWidget(14, 336, right - 14, h() - 350);
+    drafts_ = new HtmlWidget(14, 352, right - 14, h() - 366);
     // A click on a verse opens it in the Review tab.
     drafts_->setLinkCallback([this](const std::string& url) {
         if (url.compare(0, 6, "verse:") != 0 || !app_->mainWindow()) return;
@@ -258,11 +257,16 @@ void DraftWindow::applyAppearance() {
     const auto& palette = app_->themePalette();
     progress_->color(palette.panelBackground, palette.selectionBackground);
     drafts_->setStyleOverrideCss(app_->textStyleOverrideCss());
+    if (logWindow_) logWindow_->applyAppearance();
     redraw();
 }
 
 fs::path DraftWindow::aiSettingsFile() const {
     return fs::path(app_->getConfigDir()) / "ai-services.conf";
+}
+
+fs::path DraftWindow::logFile() const {
+    return fs::path(app_->getConfigDir()) / "drafting-log.jsonl";
 }
 
 void DraftWindow::open() {
@@ -303,6 +307,7 @@ bool DraftWindow::stopDrafting() {
 
 bool DraftWindow::requestClose() {
     if (!stopDrafting()) return false;
+    if (logWindow_) logWindow_->hide();
     hide();
     return true;
 }
@@ -420,6 +425,8 @@ DraftOptions DraftWindow::options() const {
     out.inputPrice = service.inputPrice;
     out.outputPrice = service.outputPrice;
     readLimit(out.spendingLimit);
+    out.usualThinking =
+        usualThinking(DraftLog(logFile()).entries(), out.service, out.model, out.effort);
     return out;
 }
 
@@ -484,6 +491,9 @@ void DraftWindow::showPlan() {
                    countedText(estimate.requests, "request", "requests");
             if (wanted.inputPrice >= 0.0 && wanted.outputPrice >= 0.0 && !wanted.model.empty()) {
                 text += estimate.cost > 0.0 ? ", roughly " + dollars(estimate.cost) : ", free";
+                if (estimate.most > estimate.cost * 1.3) {
+                    text += ", at worst " + dollars(estimate.most);
+                }
             }
         }
     }
@@ -570,6 +580,11 @@ void DraftWindow::preview() {
         .open();
 }
 
+void DraftWindow::showLog() {
+    if (!logWindow_) logWindow_ = std::make_unique<DraftLogWindow>(app_, logFile());
+    logWindow_->open();
+}
+
 void DraftWindow::start() {
     if (!drafter_ || worker_ || !whatIsMissing().empty() || !workspace_->askPerson()) return;
     double limit = 0.0;
@@ -590,7 +605,7 @@ void DraftWindow::start() {
                             [&worker] { return worker.stop == Drafter::Now; });
     worker.thread = std::thread([&worker, wanted, client, app = app_,
                                  books = workspace_->books(), place = workspace_->folder().path(),
-                                 index = workspace_->indexFolder()] {
+                                 index = workspace_->indexFolder(), log = DraftLog(logFile())] {
         auto work = [&]() -> DraftSummary {
             DraftSummary failed;
             failed.end = DraftSummary::End::Error;
@@ -626,6 +641,11 @@ void DraftWindow::start() {
                 [&](const DraftProgress& progress) {
                     const std::lock_guard<std::mutex> lock(worker.mutex);
                     worker.news.push_back(progress);
+                },
+                [&](const DraftLogEntry& entry) {
+                    // Drafting goes on without a log if it can't be written.
+                    std::string error;
+                    if (log.add(entry, error)) ++worker.logged;
                 });
         };
         try {
@@ -685,6 +705,10 @@ void DraftWindow::poll() {
         workspace_->workDone();
         showDrafts(true);
     }
+    if (worker_->shownInLog != worker_->logged) {
+        worker_->shownInLog = worker_->logged;
+        if (logWindow_) logWindow_->refresh();
+    }
     if (worker_->done) {
         finish();
         return;
@@ -715,7 +739,9 @@ void DraftWindow::finish() {
     text += ". " + dollars(summary.spent) + " spent.";
     if (summary.end == DraftSummary::End::Stopped) text = "Stopped. " + text;
     if (!summary.message.empty()) text += " " + summary.message;
+    if (!summary.advice.empty()) text += " " + summary.advice;
     say(text);
+    if (logWindow_) logWindow_->refresh();
 }
 
 } // namespace verdad

@@ -143,8 +143,15 @@ void testReplies() {
     expect(good.outcome == ChatOutcome::Answered && good.text == "hi", "an answer");
     expect(good.inputTokens == 10 && good.outputTokens == 30 && near(good.cost, 0.25),
            "thinking counts as output");
-    expect(readChatReply(200, R"({"choices":[{"message":{"content":"hi"}}]})").cost < 0.0,
-           "an unknown cost");
+    expect(good.thinkingTokens == 25, "thinking that only the total has");
+    const ChatReply unknown =
+        readChatReply(200, R"({"choices":[{"message":{"content":"hi"}}]})");
+    expect(unknown.cost < 0.0 && unknown.thinkingTokens < 0, "an unknown cost");
+    expect(readChatReply(200,
+        R"({"choices":[{"finish_reason":"length","message":{"content":""}}],)"
+        R"("usage":{"prompt_tokens":10,"completion_tokens":900,"total_tokens":910,)"
+        R"("completion_tokens_details":{"reasoning_tokens":880}}})").thinkingTokens == 880,
+           "thinking as OpenRouter reports it");
 
     auto finished = [&](const std::string& reason) {
         return outcome(200, R"({"choices":[{"finish_reason":")" + reason +
@@ -361,6 +368,7 @@ struct Bench {
     std::vector<ChatRequest> requests;
     std::vector<double> waits;
     std::vector<DraftProgress> news;
+    std::vector<DraftLogEntry> log;
     std::function<ChatReply(const ChatRequest&)> service = [](const ChatRequest& request) {
         return answerFor(askedFor(request));
     };
@@ -402,7 +410,8 @@ struct Bench {
                 waits.push_back(seconds);
                 return stop == Drafter::Continue;
             },
-            stop, [this](const DraftProgress& progress) { news.push_back(progress); });
+            stop, [this](const DraftProgress& progress) { news.push_back(progress); },
+            [this](const DraftLogEntry& entry) { log.push_back(entry); });
     }
 
     VerseState state(int number) {
@@ -442,6 +451,18 @@ void testPlanning(const std::filesystem::path& greek) {
     expect(planText(bench) == "Mark 4:1 ", "one verse");
     const auto estimate = bench.drafter->estimate(bench.drafter->plan(bench.options), bench.options);
     expect(estimate.verses == 1 && estimate.requests == 1 && estimate.cost > 0.0, "estimate");
+    auto cost = [&](const std::string& effort, double usual) {
+        DraftOptions options = bench.options;
+        options.effort = effort;
+        options.usualThinking = usual;
+        return bench.drafter->estimate(bench.drafter->plan(options), options).cost;
+    };
+    expect(cost("low", -1) < cost("", -1) && near(cost("", -1), cost("medium", -1)) &&
+               cost("medium", -1) < cost("high", -1) && cost("high", -1) > 0.6 &&
+               cost("high", 90000) <= estimate.most + 1e-9 && estimate.most > 0.64,
+           "high thinking can use nearly all that is allowed");
+    expect(near(cost("high", 500), cost("low", 500)) && cost("high", 500) < cost("low", -1),
+           "earlier requests count more than a guess");
 
     const auto words = bench.greek.words(41005001);
     std::string parsing;
@@ -649,6 +670,175 @@ void testTrouble(const std::filesystem::path& greek) {
     }
 }
 
+/// An answer that reached the limit, with or without thinking.
+ChatReply cutOff(std::int64_t written, std::int64_t thinking) {
+    ChatReply reply = failure(ChatOutcome::CutOff);
+    reply.inputTokens = 1000;
+    reply.outputTokens = written;
+    reply.thinkingTokens = thinking;
+    return reply;
+}
+
+std::string logText(const Bench& bench) {
+    std::string out;
+    for (const auto& entry : bench.log) {
+        out += entry.passage + " " + entry.effort + " " + entry.result + "; ";
+    }
+    return out;
+}
+
+void testCutOffAnswers(const std::filesystem::path& greek) {
+    using End = DraftSummary::End;
+    {
+        // High leaves no room, whatever the length of the passage.
+        Bench bench(greek);
+        bench.options.effort = "high";
+        bench.options.lastVerse = kChapter + 14;
+        bench.service = [](const ChatRequest& request) {
+            return request.effort == "high" ? cutOff(32000, 31990) : answerFor(askedFor(request));
+        };
+        const auto summary = bench.run();
+        expect(logText(bench) == "Mark 4:1-7 high cut off; Mark 4:1-7 medium saved; "
+                                 "Mark 4:8-14 medium saved; ",
+               "less thinking, not shorter passages: " + logText(bench));
+        expect(summary.end == End::Finished && summary.saved == 14 &&
+                   contains(summary.advice, "medium"), "say that thinking was lowered");
+        expect(near(bench.log[0].cost, 0.644) && bench.log[0].thinkingTokens == 31990 &&
+                   contains(bench.log[0].message, "thinking"), "what the log says about it");
+        const auto runs = bench.project.liveRecords(RecordKind::Run);
+        expect(runs.size() == 1 && runs[0].body.text("effort") == "high" &&
+                   runs[0].body.text("effort_lowered_to") == "medium" &&
+                   runs[0].body.find("requests")->integer() == 3 &&
+                   runs[0].body.find("thinking_tokens")->integer() == 31990,
+               "the project keeps how the drafts were made");
+    }
+    for (const std::string effort : {"", "low", "medium", "high"}) {
+        Bench bench(greek);
+        bench.options.effort = effort;
+        // Not every service says how much of the answer was thinking.
+        bench.service = [](const ChatRequest&) { return cutOff(31900, -1); };
+        const auto summary = bench.run();
+        const std::size_t tries = effort == "low" ? 1 : 2;
+        expect(summary.end == End::Error && bench.requests.size() == tries &&
+                   summary.advice.empty() && contains(summary.message, "Mark 4:1-7: ") &&
+                   contains(summary.message, "another model") &&
+                   contains(summary.message, "less thinking") == (effort == "high"),
+               "stop after the second time: " + summary.message);
+    }
+    {
+        // A model that writes the same words again and again isn't thinking.
+        Bench bench(greek);
+        bench.service = [](const ChatRequest&) { return cutOff(32000, 0); };
+        const auto summary = bench.run();
+        expect(summary.end == End::Error && bench.requests.size() == 2 &&
+                   bench.requests[1].effort.empty() && !contains(summary.message, "was thinking"),
+               "don't blame the thinking: " + summary.message);
+    }
+    {
+        // A service with a low limit of its own.
+        Bench bench(greek);
+        bench.options.lastVerse = kChapter + 7;
+        bench.service = [](const ChatRequest& request) {
+            const auto numbers = askedFor(request);
+            return numbers.size() > 4 ? cutOff(500, 0) : answerFor(numbers);
+        };
+        expect(bench.run().saved == 7 && bench.requests.size() == 3 &&
+                   bench.requests.back().effort.empty(),
+               "a long answer without thinking is divided: " + logText(bench));
+        bench.service = [](const ChatRequest&) { return cutOff(500, 0); };
+        bench.options.redraft = true;
+        bench.requests.clear();
+        expect(bench.run().end == End::Error && bench.requests.size() == 2,
+               "but not again and again, if it costs money");
+        bench.options.inputPrice = bench.options.outputPrice = 0.0;
+        bench.requests.clear();
+        bench.run();
+        expect(bench.requests.size() == 8, "a free model may go on to single verses");
+    }
+    {
+        Bench bench(greek);
+        bench.service = [](const ChatRequest&) { return failure(ChatOutcome::TooSlow); };
+        const auto summary = bench.run();
+        expect(summary.end == End::Error && bench.requests.size() == 2 && bench.waits.empty() &&
+                   summary.spent > 0.0 && bench.log[0].costGuessed,
+               "an answer that never came isn't asked for six times, and may cost something");
+    }
+}
+
+void testLog(const std::filesystem::path& greek, const std::filesystem::path& directory) {
+    {
+        Bench bench(greek);
+        int calls = 0;
+        bench.options.lastVerse = kChapter + 7;
+        bench.service = [&](const ChatRequest& request) {
+            if (++calls == 1) return failure(ChatOutcome::Busy);
+            ChatReply reply = answerFor(askedFor(request));
+            if (calls == 2) reply.text = "Sorry, " + std::string(1992, 'x') + "\xC3\xB1";
+            return reply;
+        };
+        bench.run();
+        expect(logText(bench) == "Mark 4:1-7  busy; Mark 4:1-7  not usable; Mark 4:1-7  saved; ",
+               "every request is in the log: " + logText(bench));
+        // The last letter has two bytes, and only one of them would fit.
+        expect(bench.log[1].answer.size() == 1999, "only the start of a useless answer");
+        expect(bench.log[2].verses == 7 && bench.log[2].answer.empty() &&
+                   bench.log[2].model == "maker/Model 1.5" && !bench.log[2].run.empty(),
+               "what the log says about a good answer");
+        bench.log.clear();
+        bench.options.redraft = true;
+        bench.service = [&](const ChatRequest&) {
+            bench.stop = Drafter::AfterPassage;
+            return failure(ChatOutcome::Busy);
+        };
+        bench.run();
+        expect(bench.log.size() == 1, "waiting isn't a request");
+    }
+
+    const DraftLog log(directory / "log.jsonl");
+    expect(log.entries().empty(), "no log yet");
+    DraftLogEntry entry;
+    entry.time = "2027-01-11T15:02:09Z";
+    entry.run = "r";
+    entry.service = "openrouter";
+    entry.model = "m";
+    entry.effort = "high";
+    entry.passage = "Mark 1:1-12";
+    entry.verses = 12;
+    entry.seconds = 512.5;
+    entry.inputTokens = 7000;
+    entry.outputTokens = 32000;
+    entry.cost = 0.668;
+    entry.costGuessed = true;
+    entry.result = "cut off";
+    entry.message = "Oñepyrũ\n\"x\"";
+    entry.answer = "{";
+    std::string error;
+    expect(log.add(entry, error), "write the log: " + error);
+    entry.thinkingTokens = 20000;
+    entry.effort.clear();
+    entry.costGuessed = false;
+    expect(log.add(entry, error), "write more");
+    std::ofstream(directory / "log.jsonl", std::ios::app) << "{\"time\": \"half a li";
+    const auto entries = log.entries();
+    expect(entries.size() == 2 && entries[0].message == entry.message && entries[0].answer == "{" &&
+               near(entries[0].seconds, 512.5) && near(entries[0].cost, 0.668) &&
+               entries[0].costGuessed && entries[0].thinkingTokens == -1 &&
+               entries[0].verses == 12 && entries[1].thinkingTokens == 20000 &&
+               !entries[1].costGuessed && entries[1].effort.empty(),
+           "read the log again");
+    expect(near(usualThinking(entries, "openrouter", "m", "high"), 30800.0) &&
+               near(usualThinking(entries, "openrouter", "m", ""), 20000.0) &&
+               usualThinking(entries, "openrouter", "m", "low") < 0.0 &&
+               usualThinking(entries, "gemini", "m", "high") < 0.0,
+           "how much a model usually thinks");
+
+    entry.answer = std::string(100000, 'y');
+    for (int i = 0; i < 40; ++i) expect(log.add(entry, error), "fill the log: " + error);
+    const auto size = std::filesystem::file_size(directory / "log.jsonl");
+    const auto left = log.entries().size();
+    expect(size < 2300000 && left >= 10 && left < 40, "old entries are dropped");
+}
+
 void testLimits(const std::filesystem::path& greek) {
     using End = DraftSummary::End;
     {
@@ -771,6 +961,8 @@ int main() {
     testDrafting(greek);
     testChecksInRun(greek);
     testTrouble(greek);
+    testCutOffAnswers(greek);
+    testLog(greek, directory);
     testLimits(greek);
 #ifdef VERDAD_TEST_HTTP
     testConnection();

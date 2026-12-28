@@ -1909,8 +1909,9 @@ std::string VerdadApp::textStyleOverrideCss() const {
         << "a.review-agreed { color: " << cssHex(palette.success) << "; }\n"
         << "a.review-add { color: " << cssHex(palette.mutedForeground) << "; }\n"
         // Tables don't take over the size of the text around them, as in old browsers.
-        << "table.comparison,\ntable.agreed-words { font-size: " << size << "px; }\n"
-        << "table.comparison th,\ntable.comparison td,\ntable.agreed-words td { border-top: "
+        << "table.comparison,\ntable.agreed-words,\ntable.draft-log { font-size: " << size << "px; }\n"
+        << "table.comparison th,\ntable.comparison td,\ntable.agreed-words td,\n"
+           "table.draft-log th,\ntable.draft-log td { border-top: "
         << "1px solid " << cssHex(palette.border) << "; }\n"
         << "table.comparison th { color: " << cssHex(palette.accent) << "; }\n"
         << "div.review-selected,\ntr.review-selected td { background-color: "

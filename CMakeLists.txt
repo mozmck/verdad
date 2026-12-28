@@ -183,6 +183,7 @@ set(SOURCES
     src/project/ChatClient.cpp
     src/project/Digest.cpp
     src/project/Drafter.cpp
+    src/project/DraftLog.cpp
     src/project/DraftText.cpp
     src/project/FileUtils.cpp
     src/project/GreekSource.cpp
@@ -218,6 +219,7 @@ set(SOURCES
     src/ui/MainWindow.cpp
     src/ui/AgreedWordsWindow.cpp
     src/ui/AiSettingsDialog.cpp
+    src/ui/DraftLogWindow.cpp
     src/ui/DraftWindow.cpp
     src/ui/ReviewPanel.cpp
     src/ui/TranslationWorkspace.cpp
@@ -254,6 +256,7 @@ set(HEADERS
     src/project/ChatClient.h
     src/project/Digest.h
     src/project/Drafter.h
+    src/project/DraftLog.h
     src/project/DraftText.h
     src/project/FileUtils.h
     src/project/GreekSource.h
@@ -292,6 +295,7 @@ set(HEADERS
     src/ui/MainWindow.h
     src/ui/AgreedWordsWindow.h
     src/ui/AiSettingsDialog.h
+    src/ui/DraftLogWindow.h
     src/ui/DraftWindow.h
     src/ui/ReviewPanel.h
     src/ui/TranslationWorkspace.h
@@ -724,7 +728,9 @@ if(BUILD_TESTING)
         src/project/ChatClient.cpp
         src/project/Digest.cpp
         src/project/Drafter.cpp
+        src/project/DraftLog.cpp
         src/project/DraftText.cpp
+        src/project/FileUtils.cpp
         src/project/GreekSource.cpp
         src/project/Json.cpp
         src/project/ProjectDatabase.cpp

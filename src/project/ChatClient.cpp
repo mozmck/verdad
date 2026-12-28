@@ -73,6 +73,13 @@ void readUsage(const Json& answer, ChatReply& reply) {
     // Gemini counts thinking in the total but not always in the completion.
     reply.outputTokens = std::max(number("completion_tokens"),
                                   number("total_tokens") - reply.inputTokens);
+    const Json* details = usage->find("completion_tokens_details");
+    const Json* thinking = details ? details->find("reasoning_tokens") : nullptr;
+    if (thinking && thinking->isInteger()) {
+        reply.thinkingTokens = std::max<std::int64_t>(0, thinking->integer());
+    } else if (reply.outputTokens > number("completion_tokens")) {
+        reply.thinkingTokens = reply.outputTokens - number("completion_tokens");
+    }
     if (const Json* cost = usage->find("cost")) {
         if (cost->isNumber() && cost->number() >= 0.0) reply.cost = cost->number();
     }
@@ -368,7 +375,9 @@ bool ChatClient::exchange(const std::string& path,
     if (receiver.tooLong) return fail(ChatOutcome::BadReply, "The answer was far too long.");
     if (result != CURLE_OK) {
         const bool timedOut = result == CURLE_OPERATION_TIMEDOUT;
-        return fail(ChatOutcome::Offline,
+        curl_off_t ready = 0;  // when the request could be sent, or 0
+        ::curl_easy_getinfo(curl.get(), CURLINFO_PRETRANSFER_TIME_T, &ready);
+        return fail(timedOut && ready > 0 ? ChatOutcome::TooSlow : ChatOutcome::Offline,
                     timedOut ? "The service took too long to answer."
                              : std::string("The service could not be reached: ") +
                                    ::curl_easy_strerror(result) + ".");

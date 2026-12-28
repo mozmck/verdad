@@ -1024,14 +1024,17 @@ a.review-add:hover {
 }
 
 table.comparison,
-table.agreed-words {
+table.agreed-words,
+table.draft-log {
     width: 100%;
     border-collapse: collapse;
 }
 
 table.comparison th,
 table.comparison td,
-table.agreed-words td {
+table.agreed-words td,
+table.draft-log th,
+table.draft-log td {
     padding: 4px 8px;
     text-align: left;
     vertical-align: top;
