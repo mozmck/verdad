@@ -14,6 +14,7 @@
 #include "ui/LeftPane.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
+#include "ui/TagColors.h"
 #include "ui/TagPanel.h"
 #include "ui/UiFontUtils.h"
 #include "ui/StyledTabs.h"
@@ -370,8 +371,10 @@ std::string commentaryVerseNumberElementId(int verse) {
     return "cv" + std::to_string(verse);
 }
 
-std::string commentaryVerseNumberSelectedStyle() {
-    return "background-color:#e0e8f0;color:#1a5276;";
+std::string commentaryVerseNumberSelectedStyle(const VerdadApp& app) {
+    // The stylesheets set the color of the number.
+    return "background-color:" +
+           tag_colors::toHex(tag_colors::fromFlColor(app.themePalette().tagBackground)) + ";";
 }
 
 class ResizeAwareTabs : public StyledTabs {
@@ -2535,12 +2538,12 @@ void RightPane::applyCommentaryStyleOverride() {
 }
 
 void RightPane::syncCommentarySelectionClass(int oldVerse, int newVerse) {
-    if (!commentaryHtml_) return;
+    if (!commentaryHtml_ || !app_) return;
     commentaryHtml_->updateElementStyleById(
         commentaryVerseNumberElementId(oldVerse),
         "",
         commentaryVerseNumberElementId(newVerse),
-        commentaryVerseNumberSelectedStyle(),
+        commentaryVerseNumberSelectedStyle(*app_),
         false);
 }
 

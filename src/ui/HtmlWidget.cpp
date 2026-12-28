@@ -2,6 +2,7 @@
 #include "app/PerfTrace.h"
 #include "app/VerdadApp.h"
 #include "ui/BidiLayout.h"
+#include "ui/HtmlStylesheet.h"
 #include "ui/TextBoundary.h"
 
 #include <FL/Fl.H>
@@ -56,10 +57,7 @@ std::shared_ptr<litehtml::css> preparsedStylesheet(const std::string& source,
         }
     }
 
-    auto parsed = std::make_shared<litehtml::css>();
-    parsed->set_cascade_scope(cascadeScope);
-    parsed->parse_css_stylesheet(source, "", nullptr);
-    parsed->sort_selectors();
+    auto parsed = parseHtmlStylesheet(source, cascadeScope);
     if (cache.size() >= 8) {
         cache.erase(cache.begin());
     }
@@ -2937,6 +2935,11 @@ litehtml::uint_ptr HtmlWidget::create_font(const litehtml::font_description& des
         entry->info.decorationLine = descr.decoration_line;
 
         selectFltkFont(*entry);
+        // litehtml turns em lengths into pixels with this.
+        entry->metrics.font_size = descr.size;
+        // How far raised and lowered text moves, the same as in the containers of litehtml.
+        entry->metrics.super_shift = descr.size / 3;
+        entry->metrics.sub_shift = descr.size / 5;
         entry->metrics.height = static_cast<litehtml::pixel_t>(fl_height());
         entry->metrics.ascent =
             static_cast<litehtml::pixel_t>(fl_height() - fl_descent());

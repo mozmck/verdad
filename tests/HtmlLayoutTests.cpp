@@ -1,3 +1,5 @@
+#include "ui/HtmlStylesheet.h"
+
 #include <litehtml.h>
 #include <litehtml/master_css.h>
 
@@ -6,6 +8,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -21,10 +24,13 @@ public:
     litehtml::uint_ptr create_font(const litehtml::font_description& descr,
             const litehtml::document*, litehtml::font_metrics* fm) override {
         const auto size = descr.size;
+        fm->font_size = size;
         fm->height = size;
         fm->ascent = size * 0.8f;
         fm->descent = size * 0.2f;
         fm->x_height = size * 0.5f;
+        fm->super_shift = size / 4;
+        fm->sub_shift = size / 5;
         fm->draw_spaces = true;
         return 1;
     }
@@ -170,6 +176,28 @@ void breaksBetween(const std::string& html, const std::string& first,
     }
 }
 
+/// Text runs of `html` must start at these x and y positions, in order.
+void startsAt(const std::string& html, const std::vector<std::pair<float, float>>& places) {
+    LayoutContainer container;
+    container.layout(html, 400);
+    std::vector<std::pair<float, float>> found;
+    for (const auto& run : container.runs) {
+        found.emplace_back(static_cast<float>(run.pos.x), static_cast<float>(run.pos.y));
+    }
+    bool same = found.size() == places.size();
+    for (size_t i = 0; same && i < found.size(); ++i) {
+        same = std::fabs(found[i].first - places[i].first) < 0.1f &&
+               std::fabs(found[i].second - places[i].second) < 0.1f;
+    }
+    if (!same) {
+        std::cerr << "Text is in the wrong place: " << html << '\n';
+        for (const auto& place : found) {
+            std::cerr << "  " << place.first << ',' << place.second << '\n';
+        }
+        ++failures;
+    }
+}
+
 /// `words` must run from right to left on one line that ends at `width`.
 void runsRightToLeft(const std::string& html, const std::vector<std::string>& words,
                      int width) {
@@ -275,6 +303,32 @@ int main() {
             static_cast<float>(at("two").x) < 100.0f ||
             static_cast<float>(at("two").x) > 150.0f) {
             std::cerr << "Glosses are not laid out below their words\n";
+            ++failures;
+        }
+    }
+
+    // Lengths in em follow the font size of the element, 20 px here and then 10 px.
+    startsAt("<div>a</div><div style='margin: 1em 0 0 2em'>b</div>", {{0, 5}, {40, 55}});
+    startsAt("<div>a</div><div style='font-size: 10px; padding: 1em 0 0 2em'>b</div>",
+             {{0, 5}, {20, 43}});
+
+    // Raised and lowered text moves by 5 px and 4 px here, and the lines stay in place.
+    startsAt("<div>a<sup style='font-size: 20px; line-height: 0'>b</sup>"
+             "<sub style='font-size: 20px; line-height: 0'>c</sub></div><div>d</div>",
+             {{0, 5}, {10, 0}, {20, 9}, {0, 35}});
+
+    // A shared stylesheet matches class names with capitals.
+    {
+        LayoutContainer container;
+        const auto sheet = verdad::parseHtmlStylesheet(
+            std::string(litehtml::master_css) + "a.noteMarker { display: none; }",
+            litehtml::cascade_scope_user_agent);
+        auto doc = litehtml::document::createFromString(
+            "<div>a<a class='noteMarker'>b</a></div>", &container, sheet, nullptr);
+        doc->render(400);
+        doc->draw(0, 0, 0, nullptr);
+        if (container.runs.size() != 1) {
+            std::cerr << "The shared stylesheet did not match a class name with capitals\n";
             ++failures;
         }
     }

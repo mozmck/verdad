@@ -390,7 +390,8 @@ std::string verseElementId(int verse) {
 }
 
 std::string selectedVerseInlineStyleSnippet() {
-    return "--verdad-selected-verse:1;color:#1f7f1f !important;";
+    return "--verdad-selected-verse:1;color:" +
+           colorHex(currentThemePalette().success) + " !important;";
 }
 
 std::string monthDayLabel(const std::string& isoDate) {

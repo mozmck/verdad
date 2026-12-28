@@ -10,6 +10,27 @@ body {
     padding: 0;
 }
 
+/* Space around blocks in module text. The defaults of litehtml, a whole line or
+   more, are too loose for these panes. */
+p, blockquote, pre, dl {
+    margin-top: 0;
+    margin-bottom: 0.45em;
+}
+
+ul, ol {
+    margin-top: 0.2em;
+    margin-bottom: 0.2em;
+}
+
+h1, h2, h3, h4, h5, h6 {
+    margin: 0.4em 0 0.25em 0;
+}
+
+/* Raised and lowered text must not push the lines apart. */
+sup, sub, a.footnote {
+    line-height: 0;
+}
+
 /* Verse numbers */
 sup.versenum {
     font-size: 0.7em;
@@ -178,11 +199,15 @@ div.verse {
 /* Footnotes */
 a.footnote,
 a.noteMarker {
-    font-size: 0.78em;
     color: #1a5276;
-    vertical-align: super;
     text-decoration: none;
     cursor: pointer;
+}
+
+/* A noteMarker has <small><sup> inside, so it is already small and raised. */
+a.footnote {
+    font-size: 0.78em;
+    vertical-align: super;
 }
 
 a.footnote:hover,
@@ -431,7 +456,7 @@ div.commentary-heading {
 }
 
 div.commentary-heading > h3 {
-    margin: 0 0 0.75em 0;
+    margin: 0 0 0.3em 0;
 }
 
 div.commentary-verse {
@@ -767,10 +792,6 @@ span.verdad-inline-marker a.strongs,
 span.verdad-inline-marker a.morph {
     color: inherit;
     cursor: pointer;
-}
-
-span.verdad-inline-marker a.strongs + a.strongs {
-    margin-left: 0.25em;
 }
 
 span.verdad-inline-marker small {
