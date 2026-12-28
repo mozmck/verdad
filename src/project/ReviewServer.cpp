@@ -339,13 +339,12 @@ bool ReviewServer::exchange(ProjectDatabase& project, const Reference& reference
     std::int64_t received = at.received;
     if (!receive(project, peer, at.received, out, received)) return false;
     // Only administrators choose what is shown beside the drafts.
-    if (status.manages && (!sendSource(reference, status, say, out) ||
-                           !sendChapters(project, reference, status, say, out))) {
-        return false;
-    }
+    if (status.manages && !sendChapters(project, reference, status, say, out)) return false;
     const std::string sentPeer = sentTo(peer, status);
     const std::int64_t sent = again ? 0 : project.peerPosition(sentPeer).sent;
-    return send(project, peer, sentPeer, sent, received, say, out);
+    // The source text is big, so it doesn't keep the work waiting.
+    return send(project, peer, sentPeer, sent, received, say, out) &&
+           (!status.manages || sendSource(reference, status, say, out));
 }
 
 /// How far our work was sent depends on who sent it, because the server
@@ -364,8 +363,10 @@ bool ReviewServer::sendSource(const Reference& reference, const Status& status,
     if (!readWholeFile(reference.sourceFile, data, problem)) return fail(problem);
     const std::string mark = sha1Hex(data);
     if (mark == status.source) return true;
-    say("Sending the Greek text...");
     const std::string packed = gzipped(data);
+    const std::size_t megabytes = std::max<std::size_t>(1, (packed.size() + 500000) / 1000000);
+    say("Sending the Greek text, " + std::to_string(megabytes) +
+        " MB. This is only needed once,\nand can take a few minutes.");
     std::string answer;
     if (!ask("putsource&mark=" + mark, &packed, answer, true)) return false;
     out.source = true;
