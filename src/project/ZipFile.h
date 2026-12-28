@@ -28,6 +28,9 @@ bool readZip(const std::filesystem::path& path,
 /// One file packed on its own, in the gzip format that web servers use.
 std::string gzipped(const std::string& data);
 
+/// The contents of a file that gzipped() made. False if it is damaged.
+bool gunzipped(const std::string& packed, std::string& out);
+
 } // namespace verdad
 
 #endif // VERDAD_PROJECT_ZIP_FILE_H

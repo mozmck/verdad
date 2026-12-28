@@ -101,6 +101,11 @@ bool inflated(const std::string& data, std::size_t size, std::string& out) {
     return ok;
 }
 
+/// What a gzip file begins with, here with neither a name nor a time.
+std::string gzipBeginning() {
+    return std::string("\x1f\x8b\x08\0\0\0\0\0\0\xff", 10);
+}
+
 } // namespace
 
 bool writeZip(const std::filesystem::path& path,
@@ -229,8 +234,7 @@ bool readZip(const std::filesystem::path& path,
 }
 
 std::string gzipped(const std::string& data) {
-    // The fixed beginning, with neither a name nor a time.
-    std::string out("\x1f\x8b\x08\0\0\0\0\0\0\xff", 10);
+    std::string out = gzipBeginning();
     const std::string packed = deflated(data);
     if (!packed.empty() || data.empty()) {
         out += packed.empty() ? std::string("\x03\0", 2) : packed;
@@ -248,6 +252,21 @@ std::string gzipped(const std::string& data) {
     put32(out, checksum(data));
     put32(out, static_cast<std::uint32_t>(data.size()));
     return out;
+}
+
+bool gunzipped(const std::string& packed, std::string& out) {
+    const std::string beginning = gzipBeginning();
+    constexpr std::size_t kEnd = 8;  // the checksum and the size
+    out.clear();
+    if (packed.size() < beginning.size() + kEnd ||
+        packed.compare(0, beginning.size(), beginning) != 0) {
+        return false;
+    }
+    const std::size_t end = packed.size() - kEnd;
+    const std::size_t size = get32(packed, end + 4);
+    return size <= kMostData &&
+           inflated(packed.substr(beginning.size(), end - beginning.size()), size, out) &&
+           checksum(out) == get32(packed, end);
 }
 
 } // namespace verdad

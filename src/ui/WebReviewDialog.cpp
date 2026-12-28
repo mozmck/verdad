@@ -16,6 +16,7 @@
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Menu_Button.H>
+#include <FL/Fl_Progress.H>
 #include <FL/Fl_Return_Button.H>
 #include <FL/Fl_Round_Button.H>
 #include <FL/Fl_Secret_Input.H>
@@ -43,7 +44,7 @@ constexpr int kLeft = 16;
 constexpr int kFields = 120;
 
 using Stopped = std::function<bool()>;
-using Say = std::function<void(const std::string&)>;
+using Say = SyncProgress;
 
 fs::path settingsFile(const VerdadApp& app) {
     return fs::path(app.getConfigDir()) / "review-server.conf";
@@ -51,21 +52,27 @@ fs::path settingsFile(const VerdadApp& app) {
 
 /// Do something slow without freezing the program. A small window says how far
 /// it is and lets the user stop it.
-void runSlowly(const std::string& title,
+void runSlowly(const VerdadApp& app, const std::string& title,
                const std::function<void(const Stopped&, const Say&)>& work) {
     struct Shared {
         std::atomic<bool> stop{false};
         std::atomic<bool> done{false};
         std::mutex mutex;
-        std::string text;  // guarded by the mutex
+        std::string text;  // guarded by the mutex, as well as the next one
+        double part = -1;
     } shared;
 
     Fl_Group::current(nullptr);
-    Fl_Double_Window window(420, 110);
+    Fl_Double_Window window(440, 172);
     window.copy_label(title.c_str());
-    Fl_Box text(kLeft, 12, 388, 44, "Connecting...");
+    Fl_Box text(kLeft, 10, window.w() - 2 * kLeft, 80, "Connecting...");
     text.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    Fl_Button cancel(window.w() - 106, 66, 90, 28, "Cancel");
+    Fl_Progress bar(kLeft, 96, window.w() - 2 * kLeft, 18);
+    bar.minimum(0);
+    bar.maximum(1);
+    bar.color(app.themePalette().panelBackground, app.themePalette().selectionBackground);
+    bar.hide();
+    Fl_Button cancel(window.w() - kLeft - 90, 128, 90, 28, "Cancel");
     auto stop = [](Fl_Widget*, void* data) { static_cast<Shared*>(data)->stop = true; };
     cancel.callback(stop, &shared);
     window.callback(stop, &shared);
@@ -77,9 +84,10 @@ void runSlowly(const std::string& title,
     prepareHttp();
     std::thread thread([&] {
         work([&shared] { return shared.stop.load(); },
-             [&shared](const std::string& now) {
+             [&shared](const std::string& now, double part) {
                  const std::lock_guard<std::mutex> lock(shared.mutex);
                  shared.text = now;
+                 shared.part = part;
              });
         shared.done = true;
     });
@@ -87,11 +95,19 @@ void runSlowly(const std::string& title,
     while (!shared.done) {
         Fl::wait(0.05);
         std::string now;
+        double part = -1;
         {
             const std::lock_guard<std::mutex> lock(shared.mutex);
             now = shared.text;
+            part = shared.part;
         }
         if (shared.stop) now = "Stopping...";
+        if (part >= 0) {
+            bar.value(static_cast<float>(part));
+            if (!bar.visible()) bar.show();
+        } else if (bar.visible()) {
+            bar.hide();
+        }
         if (now.empty() || now == shown) continue;
         shown = now;
         setPlainLabel(&text, now);
@@ -143,7 +159,7 @@ bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
     bool ok = false;
     std::vector<std::string> installed;
     for (const auto& bible : installedBibles(app)) installed.push_back(bible.name);
-    runSlowly("Sync with the Review Page", [&, info = workspace.folder().info(),
+    runSlowly(app, "Sync with the Review Page", [&, info = workspace.folder().info(),
                                             place = workspace.folder().path(),
                                             index = workspace.indexFolder(),
                                             books = workspace.books()](const Stopped& stopped,
@@ -196,6 +212,10 @@ std::string resultText(const ReviewServer::Exchange& done) {
                ". ";
     }
     if (done.source) out += "The Greek text was sent for people who get the project there. ";
+    if (!done.sourceLeft.empty()) {
+        out += "The whole Greek text for others isn't complete on the server yet: " +
+               done.sourceLeft + ". The next sync goes on from there. ";
+    }
     if (done.refused > 0) {
         out += "The page didn't take " + countedText(done.refused, "record", "records") +
                ": only administrators can make final decisions and change the project's settings. ";
@@ -432,7 +452,7 @@ private:
         std::string error;
         ProjectInfo info = workspace_.folder().info();
         if (!project.empty()) info.id = project;
-        runSlowly("Review Page", [&](const Stopped& stopped, const Say& tell) {
+        runSlowly(app_, "Review Page", [&](const Stopped& stopped, const Say& tell) {
             ReviewServer server(settings, info, stopped);
             ok = question(server, tell);
             error = server.lastError();
@@ -581,8 +601,7 @@ private:
         }
         ProjectCopy copy;
         if (!ask(settings_, id, [&](ReviewServer& server, const Say& tell) {
-                tell("Getting the Greek text...");
-                return server.download(copy);
+                return server.download(copy, tell);
             }) || !workspace_.openProject(copy)) {
             return;
         }

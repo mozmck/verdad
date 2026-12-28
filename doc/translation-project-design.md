@@ -291,6 +291,10 @@ user and role, so what was left out is sent once somebody may send it.
 **Get a Project** makes the project on a computer that doesn't have it. For this the server
 also keeps the source text (`tr1894.sqlite3`, about 6 MB packed). Verdad sends it
 when somebody with the key or an administrator syncs, and again only if it has changed.
+It travels in pieces of 200 KB, both ways, and a piece that is lost is sent again. What the
+server has so far is kept as `<project id>.<digest>.part`, so an upload that stops goes on
+with the next sync. It comes last, so it never holds up the work itself. The page doesn't
+need this file: it has the Greek words of the chapters in which there is work.
 
 Rules for all of them:
 

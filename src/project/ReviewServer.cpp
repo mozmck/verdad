@@ -8,8 +8,10 @@
 #include "project/ZipFile.h"
 
 #include <algorithm>
+#include <chrono>
 #include <set>
 #include <sstream>
+#include <thread>
 #include <utility>
 
 namespace verdad {
@@ -24,8 +26,11 @@ constexpr std::size_t kBytesAtOnce = 1000 * 1000;
 constexpr std::size_t kMostProblems = 20;
 constexpr long kAnswerSeconds = 180;
 constexpr const char* kContentsVersion = "1";  // raise it when a chapter's contents change
-constexpr long kBigSeconds = 1800;
-constexpr std::size_t kMostBytes = 512 * 1024 * 1024;
+// Big things go in pieces, so that a slow connection or one that breaks now and
+// then doesn't have to begin again.
+constexpr std::size_t kPieceBytes = 200 * 1000;
+constexpr long kPieceSeconds = 45;
+constexpr int kMostTries = 5;
 constexpr const char* kNoPage = "There is no review page at this address.";
 constexpr const char* kNotThere = "This project isn't on the server.";
 constexpr const char* kStopped = "Stopped. The next sync goes on from here.";
@@ -34,6 +39,19 @@ std::string trimmed(const std::string& text) {
     const auto first = text.find_first_not_of(" \t\r\n");
     if (first == std::string::npos) return "";
     return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
+}
+
+/// Such as "1.2 of 6.1 MB".
+std::string megabytes(std::size_t part, std::size_t all) {
+    auto text = [](std::size_t bytes) {
+        const std::size_t tenths = (bytes + 50 * 1000) / (100 * 1000);
+        return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
+    };
+    return text(part) + " of " + text(all) + " MB";
+}
+
+double partOf(double done, double all) {
+    return all > 0 ? std::min(1.0, std::max(0.0, done / all)) : -1;
 }
 
 void addProblem(std::vector<std::string>& problems, const std::string& problem) {
@@ -118,7 +136,8 @@ bool saveReviewServerSettings(const fs::path& path, const ReviewServerSettings& 
                               std::string& error) {
     return writePrivateFile(path,
                             "# The page where translations are reviewed. Keep this file private: "
-                            "anyone with\n# the key or the session can change what is on the page.\n"
+                            "anyone with\n# the key or the session can change what is on the "
+                            "page.\n"
                             "url=" + cleanPageUrl(settings.url) + "\n"
                             "key=" + cleanKey(settings.key) + "\n"
                             "person=" + trimmed(settings.person) + "\n"
@@ -143,25 +162,30 @@ bool ReviewServer::fail(const std::string& message) {
 }
 
 bool ReviewServer::ask(const std::string& what, const std::string* contents,
-                       std::string& answer, bool isBig) {
+                       std::string& answer, const std::function<void(std::size_t)>& moved) {
     std::string problem;
     missing_ = false;
     signedOut_ = false;
+    broken_ = false;
     if (!checkServiceUrl(settings_.url, true, problem)) return fail(problem);
 
     HttpRequest request;
     request.url = settings_.url + "api.php?project=" + project_.id + "&do=" + what;
     // Some web servers don't pass the usual header for keys on to programs.
     request.headers = {std::string("Content-Type: application/") +
-                       (isBig ? "octet-stream" : "json")};
+                       (moved ? "octet-stream" : "json")};
     if (!settings_.key.empty()) request.headers.push_back("X-Verdad-Key: " + settings_.key);
     else request.headers.push_back("X-Verdad-Session: " + settings_.session);
     request.post = contents != nullptr;
     if (contents) request.content = *contents;
-    request.mostSeconds = isBig ? kBigSeconds : kAnswerSeconds;
-    if (isBig) request.mostBytes = kMostBytes;
+    request.mostSeconds = moved ? kPieceSeconds : kAnswerSeconds;
     request.cancelled = cancelled_;
+    request.progress = moved;
     HttpAnswer reply = sendHttp(request);
+    // Also when the web server gave up waiting for us, or for its own program.
+    broken_ = (reply.problem != HttpAnswer::Problem::None &&
+               reply.problem != HttpAnswer::Problem::TooLong) ||
+              reply.status == 408 || (reply.status >= 502 && reply.status <= 504);
     switch (reply.problem) {
     case HttpAnswer::Problem::None: break;
     case HttpAnswer::Problem::Cancelled: return fail(kStopped);
@@ -193,6 +217,20 @@ bool ReviewServer::ask(const std::string& what, const std::string* contents,
     return fail(reply.status == 404 ? kNoPage
                                     : "The server didn't answer properly (error " +
                                           std::to_string(reply.status) + ").");
+}
+
+bool ReviewServer::askPiece(const std::string& what, const std::string* contents,
+                            std::string& answer, const std::function<void(std::size_t)>& moved) {
+    auto isStopped = [this] { return cancelled_ && cancelled_(); };
+    for (int tries = 1;; ++tries) {
+        if (ask(what, contents, answer, moved)) return true;
+        if (!broken_ || tries == kMostTries) return false;
+        // A little longer each time.
+        for (int i = 0; i < 5 * tries && !isStopped(); ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+        if (isStopped()) return fail(kStopped);
+    }
 }
 
 bool ReviewServer::ask(const std::string& what, const std::string* contents, Json& answer) {
@@ -233,14 +271,29 @@ bool ReviewServer::projects(std::map<std::string, std::string>& out) {
     return true;
 }
 
-bool ReviewServer::download(ProjectCopy& out) {
+bool ReviewServer::download(ProjectCopy& out, const SyncProgress& say) {
     out = {};
+    say("Asking the server what it has...", -1);
     Status status;
     if (!look(status)) return false;
     if (!status.isThere) return fail(kNotThere);
     out.info = {project_.id, status.name, status.language};
-    if (!ask("source", nullptr, out.greek, true)) return false;
-    return sha1Hex(out.greek) == status.source ||
+    const auto size = static_cast<std::size_t>(std::max<std::int64_t>(0, status.sourceSize));
+    std::string packed;
+    auto tell = [&](std::size_t more) {
+        const std::size_t now = std::min(size, packed.size() + more);
+        say("Getting the Greek text: " + megabytes(now, size), partOf(now, size));
+    };
+    do {
+        tell(0);
+        std::string piece;
+        if (!askPiece("source&from=" + std::to_string(packed.size()), nullptr, piece, tell)) {
+            return false;
+        }
+        if (piece.empty()) break;
+        packed += piece;
+    } while (packed.size() < size);
+    return (gunzipped(packed, out.greek) && sha1Hex(out.greek) == status.source) ||
            fail("The Greek text didn't arrive as it was sent. Try again.");
 }
 
@@ -254,7 +307,8 @@ bool ReviewServer::askStatus(const Json& request, Status& out) {
     out.manages = !settings_.key.empty() || (manages && manages->boolean());
     out.name = answer.text("name");
     out.language = answer.text("language");
-    out.takesSource = answer.has("source");
+    out.takesSource = answer.has("sourceSize");
+    out.sourceSize = numberIn(answer, "sourceSize");
     out.source = answer.text("source");
     out.copy = answer.text("copy");
     out.last = numberIn(answer, "last");
@@ -317,10 +371,10 @@ bool ReviewServer::makeAdministrator(const std::string& name, std::string& link)
 // --- Exchanging work -------------------------------------------------------------
 
 bool ReviewServer::exchange(ProjectDatabase& project, const Reference& reference,
-                            const std::function<void(const std::string&)>& say, Exchange& out) {
+                            const SyncProgress& say, Exchange& out) {
     out = {};
     Status status;
-    say("Asking the server what it has...");
+    say("Asking the server what it has...", -1);
     if (!look(status)) return false;
     if (!status.isThere) return fail(kNotThere);
     if (!project.setSetting(kOthersManage, status.manages ? "" : "yes")) {
@@ -335,9 +389,8 @@ bool ReviewServer::exchange(ProjectDatabase& project, const Reference& reference
     const bool again = status.last < at.received;
     if (again) at = {};
 
-    say("Getting new work...");
     std::int64_t received = at.received;
-    if (!receive(project, peer, at.received, out, received)) return false;
+    if (!receive(project, peer, at.received, status.last, say, out, received)) return false;
     // Only administrators choose what is shown beside the drafts.
     if (status.manages && !sendChapters(project, reference, status, say, out)) return false;
     const std::string sentPeer = sentTo(peer, status);
@@ -356,27 +409,57 @@ std::string ReviewServer::sentTo(const std::string& peer, const Status& status) 
 
 /// Others get the project from the server, so it needs the whole source text.
 bool ReviewServer::sendSource(const Reference& reference, const Status& status,
-                              const std::function<void(const std::string&)>& say, Exchange& out) {
+                              const SyncProgress& say, Exchange& out) {
     if (!status.takesSource || reference.sourceFile.empty()) return true;
     std::string data;
     std::string problem;
     if (!readWholeFile(reference.sourceFile, data, problem)) return fail(problem);
     const std::string mark = sha1Hex(data);
     if (mark == status.source) return true;
+
     const std::string packed = gzipped(data);
-    const std::size_t megabytes = std::max<std::size_t>(1, (packed.size() + 500000) / 1000000);
-    say("Sending the Greek text, " + std::to_string(megabytes) +
-        " MB. This is only needed once,\nand can take a few minutes.");
-    std::string answer;
-    if (!ask("putsource&mark=" + mark, &packed, answer, true)) return false;
+    const std::string what = "putsource&mark=" + mark + "&packed=" + sha1Hex(packed) +
+                             "&size=" + std::to_string(packed.size()) + "&from=";
+    std::size_t there = 0;
+    // At first an empty piece, to ask how much is there from an earlier time.
+    std::string piece;
+    auto tell = [&](std::size_t moved) {
+        const std::size_t now = there + std::min(piece.size(), moved);  // without the answer
+        say("Sending the whole Greek text, for others who get the project from the page: " +
+                megabytes(now, packed.size()) +
+                ".\nThis is needed only once. If you cancel, the next sync goes on from there.",
+            partOf(now, packed.size()));
+    };
+    for (;; piece = packed.substr(there, kPieceBytes)) {
+        tell(0);
+        std::string text;
+        if (!askPiece(what + std::to_string(there), &piece, text, tell)) {
+            if (!broken_) return false;
+            // The work itself is on the server by now.
+            out.sourceLeft = megabytes(there, packed.size());
+            return true;
+        }
+        Json answer;
+        if (!Json::parse(text, answer, problem) || !answer.has("have")) return fail(kNoPage);
+        if (answer.has("done")) break;
+        const auto now = numberIn(answer, "have");
+        if (now >= static_cast<std::int64_t>(packed.size()) || now < 0 ||
+            (!piece.empty() && now <= static_cast<std::int64_t>(there))) {
+            return fail("The server could not keep the Greek text.");
+        }
+        there = static_cast<std::size_t>(now);
+    }
     out.source = true;
     return true;
 }
 
 bool ReviewServer::receive(ProjectDatabase& project, const std::string& peer,
-                           std::int64_t after, Exchange& out, std::int64_t& upTo) {
+                           std::int64_t after, std::int64_t end, const SyncProgress& say,
+                           Exchange& out, std::int64_t& upTo) {
+    const std::int64_t start = after;
     bool allUsed = true;
     for (bool more = true; more;) {
+        say("Getting new work...", partOf(after - start, end - start));
         Json answer;
         if (!ask("records&after=" + std::to_string(after), nullptr, answer)) return false;
         std::vector<ProjectRecord> records;
@@ -422,7 +505,7 @@ bool ReviewServer::receive(ProjectDatabase& project, const std::string& peer,
 /// The Greek and the Bibles are sent for the chapters in which there is work.
 bool ReviewServer::sendChapters(const ProjectDatabase& project, const Reference& reference,
                                 const Status& status,
-                                const std::function<void(const std::string&)>& say,
+                                const SyncProgress& say,
                                 Exchange& out) {
     std::vector<std::string> bibles;
     for (const auto& bible : status.bibles) {
@@ -454,8 +537,9 @@ bool ReviewServer::sendChapters(const ProjectDatabase& project, const Reference&
         if (cancelled_ && cancelled_()) return fail(kStopped);
         const auto verses = reference.source->verses(chapter * 1000, chapter * 1000 + 999);
         if (verses.empty()) continue;  // this source text doesn't have the book
-        say("Sending chapter " + std::to_string(i + 1) + " of " +
-            std::to_string(wanted.size()) + "...");
+        say("Sending the Greek and the Bibles for chapter " + std::to_string(i + 1) + " of " +
+                std::to_string(wanted.size()) + "...",
+            partOf(static_cast<double>(i), static_cast<double>(wanted.size())));
         Json request = chapterContents(chapter, verses, bibles, reference);
         request.set("mark", mark);
         const std::string text = request.dump();
@@ -468,7 +552,7 @@ bool ReviewServer::sendChapters(const ProjectDatabase& project, const Reference&
 
 bool ReviewServer::send(ProjectDatabase& project, const std::string& peer,
                         const std::string& sentPeer, std::int64_t after, std::int64_t received,
-                        const std::function<void(const std::string&)>& say, Exchange& out) {
+                        const SyncProgress& say, Exchange& out) {
     // Without the key, the server only takes this person's own work, and the
     // drafts that they had made.
     const bool all = !settings_.key.empty();
@@ -485,7 +569,8 @@ bool ReviewServer::send(ProjectDatabase& project, const std::string& peer,
     std::int64_t position = after;
     auto flush = [&]() -> bool {
         if (lines.empty()) return true;
-        say("Sending work... " + std::to_string(out.sent) + " sent so far");
+        say("Sending work... " + std::to_string(out.sent) + " sent so far",
+            partOf(static_cast<double>(position - after), static_cast<double>(end - after)));
         Json answer;
         if (!ask("add", &lines, answer)) return false;
         lines.clear();

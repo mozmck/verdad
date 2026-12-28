@@ -14,6 +14,10 @@ namespace verdad {
 
 class GreekSource;
 
+/// Is told what is going on, and how much of it is done: from 0 to 1, or less
+/// than 0 if that isn't known.
+using SyncProgress = std::function<void(const std::string& text, double part)>;
+
 /// How this computer reaches the review page (web/review) and its server.
 /// Whoever runs the server uses its key. Others sign in with the name and the
 /// password that they have on the page.
@@ -58,6 +62,7 @@ public:
         std::string language;
         bool takesSource = false;  // an older server can't keep the source text
         std::string source;        // identifies the source text on the server, or ""
+        std::int64_t sourceSize = 0;  // in bytes, as it is sent
         std::string copy;      // identifies the server's copy
         std::int64_t last = 0;  // the position of its last record
         bool biblesChosen = false;
@@ -72,6 +77,7 @@ public:
         int refused = 0;   // the server doesn't take them from this user
         int chapters = 0;  // whose Greek and Bibles were sent
         bool source = false;  // the whole source text was sent
+        std::string sourceLeft;  // how far it is, if the connection broke or was stopped
         std::vector<std::string> problems;  // records that can't be used
     };
 
@@ -101,7 +107,7 @@ public:
 
     /// Get the project without its work, for a computer that doesn't have it.
     /// An exchange brings the work.
-    bool download(ProjectCopy& out);
+    bool download(ProjectCopy& out, const SyncProgress& say);
 
     /// Ask what the server has. It isn't an error if the project isn't there.
     bool look(Status& out);
@@ -115,7 +121,7 @@ public:
     /// Somebody without the key only sends work of their own.
     bool exchange(ProjectDatabase& project,
                   const Reference& reference,
-                  const std::function<void(const std::string&)>& say,
+                  const SyncProgress& say,
                   Exchange& out);
 
     /// Make somebody an administrator of the page, who can add its other users.
@@ -130,26 +136,31 @@ private:
     /// Send a request, and get the contents of the answer. Contents of the
     /// request make it a POST request.
     bool ask(const std::string& what, const std::string* contents, std::string& answer,
-             bool isBig = false);
+             const std::function<void(std::size_t)>& moved = {});
     bool ask(const std::string& what, const std::string* contents, Json& answer);
+    /// Send or get a piece of something big. If the connection breaks, it is
+    /// tried a few times. "moved" is told how many bytes went over the line.
+    bool askPiece(const std::string& what, const std::string* contents, std::string& answer,
+                  const std::function<void(std::size_t)>& moved);
     bool askStatus(const Json& request, Status& out);
     bool receive(ProjectDatabase& project, const std::string& peer, std::int64_t after,
-                 Exchange& out, std::int64_t& upTo);
+                 std::int64_t end, const SyncProgress& say, Exchange& out, std::int64_t& upTo);
     bool sendChapters(const ProjectDatabase& project, const Reference& reference,
                       const Status& status,
-                      const std::function<void(const std::string&)>& say, Exchange& out);
+                      const SyncProgress& say, Exchange& out);
     bool sendSource(const Reference& reference, const Status& status,
-                    const std::function<void(const std::string&)>& say, Exchange& out);
+                    const SyncProgress& say, Exchange& out);
     /// Where in the database it is kept how much of our work the server has.
     std::string sentTo(const std::string& peer, const Status& status) const;
     bool send(ProjectDatabase& project, const std::string& peer, const std::string& sentPeer,
               std::int64_t after, std::int64_t received,
-              const std::function<void(const std::string&)>& say, Exchange& out);
+              const SyncProgress& say, Exchange& out);
 
     ReviewServerSettings settings_;
     ProjectInfo project_;
     std::function<bool()> cancelled_;
     bool signedOut_ = false;
+    bool broken_ = false;  // the connection, or the user stopped it
     bool missing_ = false;  // the server said that it doesn't have the project
     std::string error_;
 };

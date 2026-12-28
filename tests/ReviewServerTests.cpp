@@ -50,18 +50,20 @@ void expect(bool condition, const std::string& message) {
 /// PHP's own web server, with the page and an empty folder for its projects.
 class Server {
 public:
-    explicit Server(const fs::path& data) : data_(data) {
+    /// Another script than the page's own may get the requests first.
+    explicit Server(const fs::path& data, const std::string& script = "") : data_(data) {
         ::setenv("VERDAD_REVIEW_DATA", data.c_str(), 1);
-        port_ = 20000 + static_cast<int>(::getpid() % 20000);
+        port_ = (script.empty() ? 20000 : 40000) + static_cast<int>(::getpid() % 20000);
         const std::string address = "127.0.0.1:" + std::to_string(port_);
         settings.url = "http://" + address + "/";
         process_ = ::fork();
         if (process_ == 0) {
-            const int log = ::open((data.string() + ".log").c_str(), O_CREAT | O_WRONLY, 0600);
+            const int log = ::open((data.string() + ".log").c_str(),
+                                   O_CREAT | O_WRONLY | O_APPEND, 0600);
             ::dup2(log, 1);
             ::dup2(log, 2);
             ::execl(VERDAD_PHP, "php", "-S", address.c_str(), "-t", VERDAD_REVIEW_PAGE,
-                    static_cast<char*>(nullptr));
+                    script.empty() ? nullptr : script.c_str(), static_cast<char*>(nullptr));
             ::_exit(127);
         }
         for (int i = 0; i < 100; ++i) {
@@ -193,6 +195,8 @@ struct Computer {
     ReviewServerSettings settings;
     ProjectDatabase project;
     fs::path greekFile;  // for the server to pass on
+    std::function<bool()> cancelled;
+    SyncProgress progress = [](const std::string&, double) {};
     int runs = 0;
 
     Computer(const GreekSource& source, ProjectInfo which, ReviewServerSettings server)
@@ -203,7 +207,7 @@ struct Computer {
                "use the Greek text");
     }
 
-    ReviewServer server() const { return ReviewServer(settings, info); }
+    ReviewServer server() const { return ReviewServer(settings, info, cancelled); }
 
     ReviewServer::Exchange sync(std::vector<std::string> bibles = {"KJV"}) {
         ReviewServer::Exchange out;
@@ -215,7 +219,7 @@ struct Computer {
             return bible + " <text> of " + std::to_string(verse);
         };
         ReviewServer at = server();
-        expect(at.exchange(project, reference, [](const std::string&) {}, out),
+        expect(at.exchange(project, reference, progress, out),
                "sync: " + at.lastError());
         for (const auto& problem : out.problems) expect(false, "sync: " + problem);
         return out;
@@ -478,14 +482,15 @@ void testSigningIn(Server& server, const GreekSource& greek, const fs::path& gre
     std::map<std::string, std::string> projects;
     expect(hers.projects(projects) && projects[a.info.id] == "Shared", "the list of projects");
     ProjectCopy copy;
-    expect(!hers.download(copy) && hers.lastError().find("key") != std::string::npos,
+    const SyncProgress quiet = [](const std::string&, double) {};
+    expect(!hers.download(copy, quiet) && hers.lastError().find("key") != std::string::npos,
            "the server doesn't have the source text yet: " + hers.lastError());
     a.greekFile = greekFile;
     expect(a.sync().source && !a.sync().source, "it is sent once");
     std::string data;
     std::string error;
-    expect(readWholeFile(greekFile, data, error) && hers.download(copy) && copy.greek == data &&
-               copy.info.id == a.info.id && copy.info.name == "Shared" &&
+    expect(readWholeFile(greekFile, data, error) && hers.download(copy, quiet) &&
+               copy.greek == data && copy.info.id == a.info.id && copy.info.name == "Shared" &&
                copy.info.language == "gn" && copy.records.empty(),
            "get the project: " + hers.lastError());
 
@@ -579,11 +584,12 @@ void testSigningIn(Server& server, const GreekSource& greek, const fs::path& gre
     expect(!(another.publish(greek, {}, status) && status.isThere),
            "a new project needs the key");
     HttpRequest damaged;
-    damaged.url = server.settings.url + "api.php?do=putsource&mark=x&project=" + a.info.id;
+    damaged.url = server.settings.url + "api.php?do=putsource&mark=x&size=1&packed=" +
+                  sha1Hex("x") + "&project=" + a.info.id;
     damaged.headers = {"X-Verdad-Key: " + server.settings.key};
     damaged.post = true;
     damaged.content = "x";
-    expect(sendHttp(damaged).status == 400 && hers.download(copy) && copy.greek == data,
+    expect(sendHttp(damaged).status == 400 && hers.download(copy, quiet) && copy.greek == data,
            "a damaged file doesn't take the place of a good one");
 
     // A session ends with a new password.
@@ -596,6 +602,81 @@ void testSigningIn(Server& server, const GreekSource& greek, const fs::path& gre
            "the same password again");
     expect(!hers.look(status) && hers.lastError().find("Sign in again") != std::string::npos,
            "she has to sign in again: " + hers.lastError());
+}
+
+/// The source text is big, and connections break. The page is asked through a
+/// script here that loses every other request or answer.
+void testBreaking(Server& server, const GreekSource& greek, const fs::path& directory) {
+    std::string error;
+    const std::string script = (directory / "breaking.php").string();
+    const fs::path count = directory / "count";
+    expect(writeWholeFile(script, R"(<?php
+$do = $_GET['do'] ?? '';
+if ($do === 'source' || $do === 'putsource') {
+    $n = (int)@file_get_contents(')" + count.string() + R"(') + 1;
+    file_put_contents(')" + count.string() + R"(', $n);
+    if ($n % 4 === 1) {
+        http_response_code(503);
+        return true;
+    }
+    if ($n % 4 === 3) {
+        ob_start(function () { http_response_code(503); return ''; });
+    }
+}
+if ($do === '') return false;
+require ')" VERDAD_REVIEW_PAGE R"(/api.php';
+)", error), error);
+    Server breaking(directory / "projects", script);
+    breaking.settings.key = server.settings.key;
+
+    // Something that can't be packed any smaller, for five pieces.
+    std::mt19937 random(7);
+    std::string big(900 * 1000, '\0');
+    for (char& letter : big) letter = static_cast<char>(random());
+    const fs::path file = directory / "big";
+    expect(writeWholeFile(file, big, error), error);
+
+    Computer a(greek, {randomUuid(), "Broken", "gn"}, breaking.settings);
+    ReviewServer::Status status;
+    expect(a.server().publish(greek, {}, status), "put it there");
+    a.draft("one", 41004001);
+    a.greekFile = file;
+
+    // The user stops it on the way. The work is there already.
+    double last = 0;
+    bool forward = true;
+    a.progress = [&](const std::string& text, double part) {
+        if (text.find("whole Greek") == std::string::npos) return;
+        forward = forward && part >= 0 && part <= 1;
+        last = part;
+    };
+    a.cancelled = [&] { return last > 0.5; };
+    auto done = a.sync();
+    expect(done.sent == 2 && !done.source && !done.sourceLeft.empty() && forward,
+           "stop on the way: " + done.sourceLeft);
+    a.cancelled = {};
+    expect(a.server().look(status) && status.source.empty(), "it isn't complete");
+
+    // The next sync goes on from there.
+    double first = -1;
+    a.progress = [&](const std::string& text, double part) {
+        if (text.find("whole Greek") != std::string::npos && part > 0 && first < 0) first = part;
+    };
+    done = a.sync();
+    expect(done.source && done.sourceLeft.empty() && first > 0.3, "go on from there");
+    expect(!a.sync().source, "and then it is complete");
+    for (const auto& item : fs::directory_iterator(directory / "projects")) {
+        expect(item.path().extension() != ".part", "nothing is left over");
+    }
+
+    ProjectCopy copy;
+    ReviewServer other(breaking.settings, a.info);
+    last = -1;
+    expect(other.download(copy, [&](const std::string&, double part) {
+               forward = forward && part >= last;
+               last = part;
+           }) && copy.greek == big && forward && last > 0.9,
+           "get it in pieces: " + other.lastError());
 }
 
 /// The last test, because it locks this computer out.
@@ -879,6 +960,7 @@ int main(int argc, char** argv) {
             testRules(server, greek, people, first + i);
         }
         if (failures == 0) testSigningIn(server, greek, file, people.at("Lead"));
+        if (failures == 0) testBreaking(server, greek, directory);
         if (failures == 0) testGuessing(server.settings.url);
     }
     greek.close();

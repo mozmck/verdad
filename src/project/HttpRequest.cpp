@@ -10,17 +10,17 @@ namespace verdad {
 namespace {
 
 constexpr long kConnectSeconds = 30;
+constexpr std::size_t kMaxAnswerBytes = 32 * 1024 * 1024;
 
 struct Receiver {
     std::string body;
-    std::size_t most = 0;
     bool tooLong = false;
 };
 
 std::size_t receive(char* data, std::size_t size, std::size_t count, void* target) {
     auto* receiver = static_cast<Receiver*>(target);
     const std::size_t bytes = size * count;
-    if (receiver->body.size() + bytes > receiver->most) {
+    if (receiver->body.size() + bytes > kMaxAnswerBytes) {
         receiver->tooLong = true;
         return 0;
     }
@@ -28,9 +28,11 @@ std::size_t receive(char* data, std::size_t size, std::size_t count, void* targe
     return bytes;
 }
 
-int checkCancelled(void* data, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-    const auto* cancelled = static_cast<const std::function<bool()>*>(data);
-    return *cancelled && (*cancelled)() ? 1 : 0;
+/// Returns 1 to give up.
+int checkProgress(void* data, curl_off_t, curl_off_t received, curl_off_t, curl_off_t sent) {
+    const auto* request = static_cast<const HttpRequest*>(data);
+    if (request->progress) request->progress(static_cast<std::size_t>(received + sent));
+    return request->cancelled && request->cancelled() ? 1 : 0;
 }
 
 } // namespace
@@ -60,7 +62,6 @@ HttpAnswer sendHttp(const HttpRequest& request) {
         list, ::curl_slist_free_all);
 
     Receiver receiver;
-    receiver.most = request.mostBytes;
     ::curl_easy_setopt(curl.get(), CURLOPT_URL, request.url.c_str());
     ::curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
     ::curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 0L);
@@ -76,8 +77,8 @@ HttpAnswer sendHttp(const HttpRequest& request) {
     ::curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, receive);
     ::curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &receiver);
     ::curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
-    ::curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, checkCancelled);
-    ::curl_easy_setopt(curl.get(), CURLOPT_XFERINFODATA, &request.cancelled);
+    ::curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, checkProgress);
+    ::curl_easy_setopt(curl.get(), CURLOPT_XFERINFODATA, &request);
     if (request.post) {
         ::curl_easy_setopt(curl.get(), CURLOPT_POST, 1L);
         ::curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, request.content.c_str());

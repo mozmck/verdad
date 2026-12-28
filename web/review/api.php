@@ -22,6 +22,7 @@ const KINDS = ['run', 'draft', 'check', 'review', 'settle', 'comment', 'term', '
                'assign', 'policy'];
 const MOST_BYTES = 4000000;  // of records in one answer
 const MOST_LETTERS = 5000;  // in a wording or a note
+const PIECE = 200000;       // bytes of the source text that are sent at once
 const DAY = 24 * 3600;
 const SESSION_DAYS = 180;
 const LINK_DAYS = 30;
@@ -331,6 +332,7 @@ function status(string $project, ?array $sender): never
             'language' => info($db)['language'] ?? '',
             'manages' => !$sender || $sender['admin'],
             'source' => is_file(sourceFile($project)) ? setting($db, 'source') : '',
+            'sourceSize' => (int)@filesize(sourceFile($project)),
             'bibles' => info($db)['bibles'] ?? null,
             'chapters' => (object)$db->query('SELECT chapter, mark FROM chapters')
                 ->fetchAll(PDO::FETCH_KEY_PAIR)]);
@@ -359,6 +361,7 @@ function sourceFile(string $project): string
     return "$folder/$project.source.gz";
 }
 
+/** Send a piece of the source text, so that a slow connection can go on. */
 function sendSource(string $project): never
 {
     $file = sourceFile($project);
@@ -368,29 +371,40 @@ function sendSource(string $project): never
     }
     ini_set('zlib.output_compression', '0');
     header('Content-Type: application/octet-stream');
-    if (str_contains($_SERVER['HTTP_ACCEPT_ENCODING'] ?? '', 'gzip')) {
-        header('Content-Encoding: gzip');
-        header('Content-Length: ' . filesize($file));
-        readfile($file);
-    } else {
-        readgzfile($file);
-    }
+    echo file_get_contents($file, false, null, max(0, (int)($_GET['from'] ?? 0)), PIECE);
     exit;
 }
 
+/**
+ * Keep the next piece of the source text, and say how much is here. What is
+ * here stays if the connection breaks, also for another day.
+ */
 function putSource(PDO $db, string $project): never
 {
     global $folder;
     $mark = (string)($_GET['mark'] ?? '');
-    $new = tempnam($folder, 'new');
-    copy('php://input', $new);
-    if (hash_file('sha1', "compress.zlib://$new") !== $mark) {
-        unlink($new);
-        fail(400, 'The file didn\'t arrive as it was sent.');
+    $packed = (string)($_GET['packed'] ?? '');  // identifies the packed file
+    if (!preg_match('/^[0-9a-f]{40}$/D', $packed)) fail(400, 'The request can\'t be read.');
+    $part = "$folder/$project.$packed.part";
+    $file = fopen($part, 'c+b');
+    flock($file, LOCK_EX);
+    $have = fstat($file)['size'];
+    if ((int)($_GET['from'] ?? 0) === $have) {
+        fseek($file, $have);
+        $have += stream_copy_to_stream(fopen('php://input', 'rb'), $file);
     }
-    rename($new, sourceFile($project));
-    query($db, 'INSERT OR REPLACE INTO settings VALUES (?, ?)', ['source', $mark]);
-    answer(['ok' => true]);
+    fclose($file);
+    if ($have < (int)($_GET['size'] ?? 0)) answer(['have' => $have]);
+
+    $good = hash_file('sha1', $part) === $packed &&
+            hash_file('sha1', "compress.zlib://$part") === $mark;
+    if ($good) {
+        rename($part, sourceFile($project));
+        query($db, 'INSERT OR REPLACE INTO settings VALUES (?, ?)', ['source', $mark]);
+    }
+    foreach (glob("$folder/$project.*.part") as $old) unlink($old);
+    if (!$good) fail(400, 'The Greek or Hebrew text didn\'t arrive as it was sent.');
+    answer(['have' => $have, 'done' => true]);
 }
 
 /** The ID that Verdad gives to a name (nameUuid in Digest.cpp). */

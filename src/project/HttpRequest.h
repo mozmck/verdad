@@ -16,8 +16,9 @@ struct HttpRequest {
     bool post = false;                 // or else GET, without contents
     std::string content;
     long mostSeconds = 60;             // to wait for the whole answer
-    std::size_t mostBytes = 32 * 1024 * 1024;  // of the answer
     std::function<bool()> cancelled;   // asked regularly whether to give up
+    /// Told regularly how many bytes went over the line, there and back.
+    std::function<void(std::size_t)> progress;
 };
 
 struct HttpAnswer {
