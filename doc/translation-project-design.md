@@ -380,6 +380,11 @@ The host needs PHP 8.1 or newer with SQLite and `intl`, and a secure address (HT
 4. Click **Administrator Login**, choose a password in the browser, and add the others
    there.
 
+Many web hosts have a firewall (ModSecurity) that looks for attacks in what is sent. It
+takes ordinary notes for one unless they are marked as JSON, and binary data unless it is
+sent like a file from a form, so the page and Verdad do that. Error 418 or 403 without a
+message from the page comes from such a firewall, and the error log of the site says why.
+
 To update the page, copy the files again. Older and newer versions of Verdad and the page
 work together with the key. Signing in from Verdad needs the newer version of both.
 

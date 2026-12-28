@@ -389,9 +389,10 @@ function putSource(PDO $db, string $project): never
     $file = fopen($part, 'c+b');
     flock($file, LOCK_EX);
     $have = fstat($file)['size'];
-    if ((int)($_GET['from'] ?? 0) === $have) {
+    $piece = $_FILES['piece']['tmp_name'] ?? '';  // none if Verdad only asks
+    if ((int)($_GET['from'] ?? 0) === $have && is_uploaded_file($piece)) {
         fseek($file, $have);
-        $have += stream_copy_to_stream(fopen('php://input', 'rb'), $file);
+        $have += stream_copy_to_stream(fopen($piece, 'rb'), $file);
     }
     fclose($file);
     if ($have < (int)($_GET['size'] ?? 0)) answer(['have' => $have]);

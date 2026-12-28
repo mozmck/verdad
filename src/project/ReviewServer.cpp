@@ -171,13 +171,23 @@ bool ReviewServer::ask(const std::string& what, const std::string* contents,
 
     HttpRequest request;
     request.url = settings_.url + "api.php?project=" + project_.id + "&do=" + what;
+    request.post = contents != nullptr;
+    if (contents && moved) {
+        // As a browser sends a file. The firewalls of web hosts look for attacks
+        // in anything else, and find them in bytes like these.
+        const std::string border = "verdad-" + randomUuid();
+        request.headers = {"Content-Type: multipart/form-data; boundary=" + border};
+        request.content = "--" + border +
+                          "\r\nContent-Disposition: form-data; name=\"piece\"; "
+                          "filename=\"piece\"\r\nContent-Type: application/octet-stream\r\n\r\n" +
+                          *contents + "\r\n--" + border + "--\r\n";
+    } else if (contents) {
+        request.headers = {"Content-Type: application/json"};
+        request.content = *contents;
+    }
     // Some web servers don't pass the usual header for keys on to programs.
-    request.headers = {std::string("Content-Type: application/") +
-                       (moved ? "octet-stream" : "json")};
     if (!settings_.key.empty()) request.headers.push_back("X-Verdad-Key: " + settings_.key);
     else request.headers.push_back("X-Verdad-Session: " + settings_.session);
-    request.post = contents != nullptr;
-    if (contents) request.content = *contents;
     request.mostSeconds = moved ? kPieceSeconds : kAnswerSeconds;
     request.cancelled = cancelled_;
     request.progress = moved;
@@ -213,6 +223,10 @@ bool ReviewServer::ask(const std::string& what, const std::string* contents,
         const Json* missing = details.find("missing");
         missing_ = missing && missing->boolean();
         return fail(details.text("error"));
+    }
+    if (reply.status == 418 || reply.status == 403) {
+        return fail("The firewall of the web server refused the request (error " +
+                    std::to_string(reply.status) + "). Its error log says why.");
     }
     return fail(reply.status == 404 ? kNoPage
                                     : "The server didn't answer properly (error " +

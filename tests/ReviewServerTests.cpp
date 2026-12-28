@@ -587,8 +587,10 @@ void testSigningIn(Server& server, const GreekSource& greek, const fs::path& gre
     damaged.url = server.settings.url + "api.php?do=putsource&mark=x&size=1&packed=" +
                   sha1Hex("x") + "&project=" + a.info.id;
     damaged.headers = {"X-Verdad-Key: " + server.settings.key};
+    damaged.headers.push_back("Content-Type: multipart/form-data; boundary=b");
     damaged.post = true;
-    damaged.content = "x";
+    damaged.content = "--b\r\nContent-Disposition: form-data; name=\"piece\"; filename=\"p\"\r\n"
+                      "\r\nx\r\n--b--\r\n";
     expect(sendHttp(damaged).status == 400 && hers.download(copy, quiet) && copy.greek == data,
            "a damaged file doesn't take the place of a good one");
 

@@ -59,8 +59,10 @@ function showAccount(isShown) {
 async function ask(what, body = null) {
   let reply;
   try {
+    // Without the type, the firewall of a web host may take notes for an attack.
     reply = await fetch('api.php?do=' + what,
-                        body ? {method: 'POST', body: JSON.stringify(body)} : {});
+                        body ? {method: 'POST', body: JSON.stringify(body),
+                                headers: {'Content-Type': 'application/json'}} : {});
   } catch {
     throw new Error('There is no connection. What you wrote is kept on this device.');
   }
@@ -70,9 +72,11 @@ async function ask(what, body = null) {
     show('enter');
   }
   if (!reply.ok || !value) {
-    throw Object.assign(
-      new Error(value?.error ?? 'The server didn\'t answer properly. Try again.'),
-      {status: reply.status});
+    const problem = reply.status === 418 || reply.status === 403
+      ? 'The firewall of the web server refused this. If there are quotation marks or ' +
+        'semicolons in your note, try it without them.'
+      : 'The server didn\'t answer properly. Try again.';
+    throw Object.assign(new Error(value?.error ?? problem), {status: reply.status});
   }
   return value;
 }
