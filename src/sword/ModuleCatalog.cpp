@@ -311,7 +311,9 @@ std::string fileStamp(const fs::path& path, bool withSize) {
     std::error_code problem;
     const auto time = fs::last_write_time(path, problem);
     if (problem) return "-";
-    std::string stamp = std::to_string(time.time_since_epoch().count());
+    // On macOS the count is a type of 128 bits, which std::to_string() doesn't take.
+    std::string stamp =
+        std::to_string(static_cast<long long>(time.time_since_epoch().count()));
     if (withSize) {
         const auto size = fs::file_size(path, problem);
         stamp += ' ' + std::to_string(problem ? 0 : size);

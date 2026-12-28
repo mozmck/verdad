@@ -68,8 +68,10 @@ bool isWithin(const fs::path& path, const fs::path& folder) {
     const fs::path inner = (path / "").lexically_normal();
     const fs::path outer = (folder / "").lexically_normal();
     // Both end with an empty part, which has to be left out for the outer one.
-    return std::mismatch(outer.begin(), std::prev(outer.end()), inner.begin(), inner.end())
-               .first == std::prev(outer.end());
+    // MSVC doesn't take the iterators of a path for std::prev().
+    auto end = outer.end();
+    --end;
+    return std::mismatch(outer.begin(), end, inner.begin(), inner.end()).first == end;
 }
 
 /// Whether all names in a zip archive stay in the folder it is unpacked to.
