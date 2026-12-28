@@ -3,7 +3,8 @@
 Verdad is a desktop Bible study application built around CrossWire SWORD
 modules. It combines Bible reading, parallel and interlinear texts, search,
 commentary, dictionaries, daily readings, reading plans, imported documents,
-tags, and study notes in one workspace.
+tags, and study notes in one workspace. It also has tools for translating the New
+Testament from Greek with AI drafts and human review.
 
 Verdad is in active development. The project has been developed with extensive
 AI assistance.
@@ -20,7 +21,7 @@ AI assistance.
   Modules/Search/Tags tabs, and a shared preview pane; the center has the study
   tabs, Bible text, and the daily reading-plan bar; the right pane has
   Commentary, General Books, Daily, and Studypad tabs above a persistent
-  dictionary pane.
+  dictionary pane, and a Review tab when the translation tools are shown.
 - Chapter, book, and typed reference navigation, per-tab back/forward history,
   paragraph mode, words of Jesus in red, up to seven parallel Bible columns,
   and verse-aligned interlinear display of the main Bible plus up to three
@@ -44,6 +45,8 @@ AI assistance.
   tab width. Non-Latin scripts render in UI widgets such as the Module Manager
   through Pango font fallback on Linux and the native Core Text (macOS) and GDI
   font-linking/fallback (Windows) backends.
+- Hebrew and other right-to-left modules shown in reading order, with selection,
+  highlighting, and word lookup that follow it.
 - Keyboard navigation in the Bible pane: Up/Down move by verse, Left/Right by
   chapter, and Page Up/Page Down by book. Shortcuts include `Ctrl+T` (duplicate
   study tab), `Ctrl+P` (toggle parallel view), `Ctrl+N`/`Ctrl+S` (new/save
@@ -63,6 +66,8 @@ AI assistance.
   Bible-only searches before the index is ready).
 - Multi-word search (with optional trailing `*` prefixes), exact phrase search,
   ECMAScript regex search, and Strong's/lemma matching.
+- Greek and Hebrew can be typed without accents, breathings, vowel points, or
+  cantillation marks, and still find the text that has them.
 - Exact, spelling-assisted, synonym-assisted, and Smart search levels, with
   language-aware synonym expansion for English, Spanish, Portuguese, German,
   and French.
@@ -101,26 +106,14 @@ AI assistance.
 - Studypad HTML notes with bold, italic, centering, bulleted and numbered
   lists, text sizing, undo/redo, and horizontal rules; detected scripture
   links, insertion of linked verse text, Ctrl+click reference lookup, and
-  optional ODT export through LibreOffice. Studypads are stored as `.studypad`
+  optional ODT export through LibreOffice. Letters with combining accents and
+  right-to-left text can be edited as well. Studypads are stored as `.studypad`
   files and restored between sessions.
 - PDF, plain-text, and Markdown (`.txt`, `.md`, `.markdown`) import. Individual
   files or whole folders can be added to the library, optionally copied into
   Verdad's storage, given tags and notes, indexed for search, and browsed like
   general-book modules. Imported files can be removed from the import dialog.
   PDF import requires `pdftotext`.
-- First drafts of a New Testament translation from the Greek Textus Receptus,
-  made by an AI model at Gemini, OpenRouter, or another OpenAI-compatible
-  service, or by Ollama on your own computer. Every request can be read before
-  it is sent, and a spending limit applies.
-- A Review tab for correcting and approving the drafts beside the Greek and your
-  Bibles, with notes, second opinions, and a full history. Drafts of different
-  models can be compared side by side, and a list of agreed words keeps the
-  translation of important Greek words consistent. A project is a folder that can
-  be synced between computers or sent as a zip file. Approved verses go
-  into a Bible module, which can be read and searched like any other. **Tools >
-  Show Translation Tools** shows or hides all this, and **Help > Translation
-  Guide** goes through the whole work step by step;
-  `doc/translation-project-design.md` has the technical design.
 - Settings export and import for preferences, tags, reading plans, and
   Studypads through `verdad_settings.zip`. Dictionaries, imported documents,
   search indexes, semantic packs, translation projects, and API keys are not
@@ -129,6 +122,36 @@ AI assistance.
   synchronization tool. Verdad monitors it and reloads tags, reading plans, and
   clean Studypad files after external changes settle; unsaved studypad edits are
   preserved in a local conflict copy.
+
+### Bible translation
+
+Tools for a team that translates the New Testament from the Greek Textus
+Receptus. An AI model writes first drafts, and people who know the language
+correct and approve every verse. **Tools > Show Translation Tools** shows or hides
+them, and **Help > Translation Guide** goes through the whole work step by step.
+
+- Drafts from an AI model at Gemini, OpenRouter, or another OpenAI-compatible
+  service, or from Ollama on your own computer. Every request can be read before
+  it is sent. The King James Version goes with the Greek; other Bibles that you
+  compare with are never sent.
+- An estimate of the cost before drafting, a spending limit, and a log of every
+  request with its time, tokens, cost, and result. If a model uses up its answers
+  on thinking, Verdad tries once more with less thinking, and stops if that
+  doesn't help.
+- A Review tab for correcting and approving the drafts beside the Greek and your
+  Bibles, with automatic checks, notes, second opinions, and a full history.
+- Drafts of different models side by side, with the words that differ marked.
+- A list of agreed words, which keeps the translation of important Greek words
+  consistent. It is given to the AI and shown to the reviewers.
+- Approved verses go into a Bible module, which can be read and searched like any
+  other.
+- A project is a folder that can be synced between computers, used on several at
+  the same time, or sent as a zip file.
+
+A project needs the Greek text as a file, `tr1894.sqlite3`, which isn't included.
+[`doc/greek-source-text.md`](doc/greek-source-text.md) tells how to make it, and
+[`doc/translation-project-design.md`](doc/translation-project-design.md) has the
+technical design.
 
 ### Modules and offline language lookup
 
@@ -232,15 +255,21 @@ Important files and directories include:
 - `semantic_search/`: installed semantic model pack and generated semantic indexes
 - `imports.db` and `imports/`: imported-document catalog and copied source files
 - `dictionaries/`: user-managed WikDict and morphology databases
+- `ai-services.conf`: AI services, models, and API keys. Keep this file private
+- `drafting-log.jsonl`: every request that was made to an AI model for drafting
+- `translation-index/`: generated index of the translation projects
 - `tags.db`: tags for verses and resource entries, stored in the selected
   user-data directory
 - `reading_plans.db`: editable plans, completion state, and SWORD reading-plan
   progress, stored in the selected user-data directory
 - `studypad/`: `.studypad` HTML notes, stored in the selected user-data directory
+- `translations/`: translation projects, one folder for each, stored in the
+  selected user-data directory
 
 By default the selected user-data directory is the config directory. It can be
-changed in `Tools > Settings... > Data`; `tags.db`, `reading_plans.db`, and
-`studypad/` are the files monitored for external sync changes.
+changed in `Tools > Settings... > Data`; `tags.db`, `reading_plans.db`,
+`studypad/`, and the open translation project are monitored for external sync
+changes.
 
 SQLite databases can also create temporary `-wal`, `-shm`, or `-journal`
 sidecar files while the application is running.
@@ -260,16 +289,22 @@ ctest --test-dir build -C Release --output-on-failure
 
 When `BUILD_TESTING` is enabled (the default), `ctest` runs the C++ test
 executables and, when Python3 is found, the Python test scripts. The C++ tests
-cover SWORD text compatibility (`sword-text-compatibility`), module source
-parsing and install-manager behavior (`module-manager`), HTTP/HTTPS transport
-and transport integration (`http-transport`, `transport-integration`, built on
-non-Windows when OpenSSL is found), litehtml layout (`html-layout`), search,
-Smart search, semantic search, and topic regressions (`search-regressions`),
-scripture reference parsing (`scripture-references`), morphology and WikDict
-fallback (`morphology-provider`), and tags (`tag-manager`). The Python tests
-cover the Spanish and German Apertium morphology importers
-(`spanish-morphology-importer`, `german-morphology-importer`), the semantic
-pack builder (`semantic-pack-builder`), and the semantic worker protocol
+cover SWORD text compatibility (`sword-text-compatibility`), glosses
+(`bible-glosses`), commentary and dictionary markup (`entry-markup`), module
+source parsing and install-manager behavior (`module-manager`), HTTP/HTTPS
+transport and transport integration (`http-transport`, `transport-integration`,
+built on non-Windows when OpenSSL is found), litehtml layout (`html-layout`),
+search, Smart search, semantic search, and topic regressions
+(`search-regressions`), scripture reference parsing (`scripture-references`),
+morphology and WikDict fallback (`morphology-provider`), accents and
+right-to-left text in the editor (`text-boundary`), tags (`tag-manager`), and
+translation projects (`project-database`, `project-folder`,
+`translation-review`, `approved-bible`, `ai-drafting`). The drafting tests use a
+pretend service, so they need no key and cost nothing. The Python tests cover
+the Spanish and German Apertium morphology importers
+(`spanish-morphology-importer`, `german-morphology-importer`), the Greek source
+text importer (`greek-source-importer`), the semantic pack builder
+(`semantic-pack-builder`), and the semantic worker protocol
 (`semantic-worker-protocol`). UI and SWORD integration changes still require a
 manual application smoke test.
 
@@ -306,11 +341,11 @@ tests are skipped. With `-DBUILD_TESTING=OFF` it is not required.
 `libcurl4-openssl-dev` matches the Linux CI build. `ccache` is optional and is
 used automatically when installed.
 
-FLTK 1.4.4 is built statically from `libs/fltk` with its bundled PNG, JPEG,
-and zlib support, litehtml is built from `libs/litehtml`, and SWORD is built
+FLTK 1.4.4 is built statically from `libs/fltk` with its bundled PNG, JPEG, and
+zlib support, litehtml is built from `libs/litehtml`, and SWORD is built
 statically from `libs/sword`. `data/master.css`, `data/help.html`,
-`data/masterRepoList.conf`, and the icon files are copied into the build tree
-automatically.
+`data/translation-guide.html`, `data/masterRepoList.conf`, and the icon files
+are copied into the build tree automatically.
 
 Optional runtime tools:
 
@@ -409,8 +444,11 @@ when an existing SWORD data directory is found in `SWORD_PATH`, `~/.sword`,
   Runtime worker
 - Tags, reading plans, imports, morphology, and dictionaries: separate SQLite
   databases
-- Runtime styling and help: [`data/master.css`](data/master.css) and
-  [`data/help.html`](data/help.html)
+- Translation projects: append-only JSON Lines records, one file per computer,
+  with a generated SQLite index
+- Runtime styling and help: [`data/master.css`](data/master.css),
+  [`data/help.html`](data/help.html), and
+  [`data/translation-guide.html`](data/translation-guide.html)
 - Shipped SWORD module source list: [`data/masterRepoList.conf`](data/masterRepoList.conf)
 
 Project layout:
@@ -424,12 +462,15 @@ Project layout:
 - `src/reading/`: reading-plan generation, editing, and completion state
 - `src/import/`: PDF, text, and Markdown library import
 - `src/translation/`: WikDict lookup and optional morphology providers
-- `src/project/`: translation projects: records, review rules, and AI drafting
+- `src/project/`: translation projects: records, review rules, agreed words, and
+  AI drafting
 - `src/semantic_worker/`: Python semantic-search worker packaged into the model
   pack
-- `tools/`: development, morphology import, and semantic pack build utilities
+- `tools/`: development, morphology and Greek text import, and semantic pack build
+  utilities
 - `tests/`: C++ and Python automated tests
-- `doc/`: offline dictionary/morphology and semantic search pack documentation
+- `doc/`: documentation on offline dictionaries and morphology, semantic search
+  packs, the Greek source text, and the design of translation projects
 - `cmake/`: build helpers, SWORD build wrapper, and packaging scripts
 - `libs/fltk/`, `libs/litehtml/`, and `libs/sword/`: vendored dependencies
 
