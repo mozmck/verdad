@@ -45,6 +45,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr double kPollSeconds = 0.2;
+constexpr int kWidth = 900;  // before the user changes the size
 constexpr int kRowsTop = 294;
 constexpr int kRowH = 24;
 constexpr const char* kEnglishModule = "KJV";
@@ -204,7 +205,7 @@ void DraftWindow::on(Fl_Widget* widget) {
 }
 
 DraftWindow::DraftWindow(VerdadApp* app, std::shared_ptr<TranslationWorkspace> workspace)
-    : Fl_Double_Window(900, 730, "Draft with AI")
+    : Fl_Double_Window(kWidth, 730, "Draft with AI")
     , app_(app)
     , workspace_(std::move(workspace)) {
     build();
@@ -291,17 +292,15 @@ void DraftWindow::build() {
     on<&DraftWindow::showLog>(log_);
     stop_ = new Fl_Button(right - 112, 254, 112, 30, "Stop");
     on<&DraftWindow::stop>(stop_);
-    progress_ = new Fl_Progress(14, 294, 200, 22);
+    progress_ = new Fl_Progress(0, 0, 0, 0);  // layoutRows() places these
     progress_->minimum(0);
-    status_ = new Fl_Box(224, 296, right - 224, 52);
+    status_ = new Fl_Box(0, 0, 0, 0);
     status_->align(FL_ALIGN_TOP | FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
-    for (std::size_t i = 0; i < rows_.size(); ++i) {
-        const int y = kRowsTop + static_cast<int>(i) * kRowH;
-        Row& row = rows_[i];
-        row.name = new Fl_Box(14, y, 280, kRowH - 2);
-        row.progress = new Fl_Progress(300, y + 1, 110, kRowH - 5);
+    for (Row& row : rows_) {
+        row.name = new Fl_Box(0, 0, 0, 0);
+        row.progress = new Fl_Progress(0, 0, 0, 0);
         row.progress->minimum(0);
-        row.text = new Fl_Box(418, y, right - 418, kRowH - 2);
+        row.text = new Fl_Box(0, 0, 0, 0);
         for (Fl_Box* box : {row.name, row.text}) {
             box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
         }
@@ -331,18 +330,30 @@ void DraftWindow::build() {
 }
 
 void DraftWindow::layoutRows() {
+    // Everything is placed anew, because the window may have another size than
+    // the last time, and what was hidden then was stretched with it. The
+    // positions from left to right are those in a window that is kWidth wide.
+    auto place = [this](Fl_Widget* widget, int left, int y, int right, int height) {
+        const int x = left * w() / kWidth;
+        widget->resize(x, y, right * w() / kWidth - x, height);
+    };
     const std::size_t count = models_.size() > 1 ? models_.size() : 0;
     for (std::size_t i = 0; i < rows_.size(); ++i) {
-        for (Fl_Widget* widget : {static_cast<Fl_Widget*>(rows_[i].name),
-                                  static_cast<Fl_Widget*>(rows_[i].progress),
-                                  static_cast<Fl_Widget*>(rows_[i].text)}) {
+        const int y = kRowsTop + static_cast<int>(i) * kRowH;
+        Row& row = rows_[i];
+        place(row.name, 14, y, 294, kRowH - 2);
+        place(row.progress, 300, y + 1, 410, kRowH - 5);
+        place(row.text, 418, y, kWidth - 14, kRowH - 2);
+        for (Fl_Widget* widget : {static_cast<Fl_Widget*>(row.name),
+                                  static_cast<Fl_Widget*>(row.progress),
+                                  static_cast<Fl_Widget*>(row.text)}) {
             i < count ? widget->show() : widget->hide();
         }
     }
+    place(progress_, 14, kRowsTop, 214, 22);
     count ? progress_->hide() : progress_->show();
-    const int left = count ? 14 : 224;
-    const int top = count ? kRowsTop + static_cast<int>(count) * kRowH + 4 : 296;
-    status_->resize(left, top, w() - 14 - left, 52);
+    const int top = count ? kRowsTop + static_cast<int>(count) * kRowH + 4 : kRowsTop + 2;
+    place(status_, count ? 14 : 224, top, kWidth - 14, 52);
     drafts_->resize(14, top + 56, w() - 28, h() - 14 - (top + 56));
     init_sizes();
     redraw();
