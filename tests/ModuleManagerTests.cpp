@@ -2065,6 +2065,18 @@ void testShippedMasterRepoList() {
                 step->source == "public.modules.stepbible.org" &&
                 step->directory == "/catalog",
             "shipped STEP Bible uses HTTPS catalog");
+    if (step) {
+        // The packages are at https://public.modules.stepbible.org/packages/.
+        bool hasPackages = false;
+        for (const auto& fallback : step->fallbacks) {
+            if (fallback.type == "HTTPS" && !fallback.explicitPreference &&
+                fallback.source == "public.modules.stepbible.org" &&
+                (fallback.directory.empty() || fallback.directory == "/")) {
+                hasPackages = true;
+            }
+        }
+        require(hasPackages, "shipped STEP Bible finds packages beside the catalog");
+    }
     require(findCaption("CrossWire Experimental") != nullptr,
             "shipped list includes CrossWire Experimental");
 

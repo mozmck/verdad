@@ -157,12 +157,16 @@ technical design.
 
 - The Modules tab groups resources into Biblical Texts, Commentaries, Daily
   Devotionals, Reading Plans, Dictionaries, and General Books, and previews
-  module metadata before activation.
-- A built-in SWORD module manager for local and remote sources: add, edit,
-  remove, and refresh sources; filter and sort modules; install/update or
-  uninstall modules; and set a transfer timeout. Remote sources use HTTPS, HTTP,
-  or FTP (HTTPS is preferred, and unencrypted HTTP/FTP sources show a warning);
-  local sources work offline. Verdad ships its own master source list with
+  module metadata before activation. A filter box finds modules by name or
+  language.
+- A built-in SWORD module manager for local and remote sources: search all
+  sources at once by name, title, author, or subject; narrow by language, type,
+  or status; read about a module before installing it; and install, update,
+  repair, or uninstall several at a time. Each module is listed once, with the
+  newest version. Source lists are read and refreshed in the background, and
+  sources can be added, edited, removed, and given a transfer timeout. Remote
+  sources use HTTPS, HTTP, or FTP (HTTPS is preferred, and unencrypted HTTP/FTP
+  sources show a warning); local sources work offline. Verdad ships its own master source list with
   HTTPS-first repositories and FTP fallbacks; CrossWire and Xiphos are enabled
   by default, and the other listed repositories can be enabled in Sources.
 - Configurable Greek and Hebrew Strong's dictionaries and language-specific word
@@ -291,7 +295,8 @@ When `BUILD_TESTING` is enabled (the default), `ctest` runs the C++ test
 executables and, when Python3 is found, the Python test scripts. The C++ tests
 cover SWORD text compatibility (`sword-text-compatibility`), glosses
 (`bible-glosses`), commentary and dictionary markup (`entry-markup`), module
-source parsing and install-manager behavior (`module-manager`), HTTP/HTTPS
+source parsing and install-manager behavior (`module-manager`), module lists,
+searching, and installing (`module-list`), HTTP/HTTPS
 transport and transport integration (`http-transport`, `transport-integration`,
 built on non-Windows when OpenSSL is found), litehtml layout (`html-layout`),
 search, Smart search, semantic search, and topic regressions

@@ -4440,6 +4440,20 @@ bool SwordManager::initialize() {
     }
 }
 
+void SwordManager::visitSwordModules(
+    const std::function<void(const std::string& name,
+                             const std::function<const char*(const char* key)>& value)>&
+        visit) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!mgr_) return;
+    for (const auto& entry : mgr_->Modules) {
+        const sword::SWModule* module = entry.second;
+        if (!module) continue;
+        visit(entry.first.c_str(),
+              [module](const char* key) { return module->getConfigEntry(key); });
+    }
+}
+
 std::vector<ModuleInfo> SwordManager::getModules() const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::vector<ModuleInfo> modules;

@@ -197,12 +197,19 @@ set(SOURCES
     src/project/ZipFile.cpp
     src/sword/ApprovedBible.cpp
     src/sword/HttpTransport.cpp
+    src/sword/LanguageNames.cpp
+    src/sword/ModuleCatalog.cpp
     src/sword/ModuleInstallManager.cpp
+    src/sword/ModuleInstaller.cpp
+    src/sword/ModuleListing.cpp
     src/sword/ModuleSourceConfig.cpp
+    src/sword/ModuleSourceList.cpp
     src/sword/ScriptureLink.cpp
     src/sword/ScriptureReference.cpp
+    src/sword/SourceRefresh.cpp
     src/sword/SwordManager.cpp
     src/sword/SwordPaths.cpp
+    src/sword/TransferErrors.cpp
     src/search/SearchIndexer.cpp
     src/search/SearchSnippet.cpp
     src/search/SemanticSearch.cpp
@@ -224,14 +231,19 @@ set(SOURCES
     src/ui/ReviewPanel.cpp
     src/ui/TranslationWorkspace.cpp
     src/ui/BibleBookChoice.cpp
+    src/ui/FileDialogs.cpp
+    src/ui/FilterInput.cpp
     src/ui/FilterableChoiceWidget.cpp
     src/ui/WordingInput.cpp
+    src/ui/WindowSizeKeeper.cpp
     src/ui/WrappingChoice.cpp
     src/ui/WrappingInputChoice.cpp
     src/ui/StyledTabs.cpp
     src/ui/BidiLayout.cpp
     src/ui/TextBoundary.cpp
+    src/ui/ListTable.cpp
     src/ui/ModuleManagerDialog.cpp
+    src/ui/ModuleSourcesDialog.cpp
     src/ui/HtmlWidget.cpp
     src/ui/HtmlEditorWidget.cpp
     src/ui/MonthCalendarWidget.cpp
@@ -271,12 +283,19 @@ set(HEADERS
     src/project/ZipFile.h
     src/sword/ApprovedBible.h
     src/sword/HttpTransport.h
+    src/sword/LanguageNames.h
+    src/sword/ModuleCatalog.h
     src/sword/ModuleInstallManager.h
+    src/sword/ModuleInstaller.h
+    src/sword/ModuleListing.h
     src/sword/ModuleSourceConfig.h
+    src/sword/ModuleSourceList.h
     src/sword/ScriptureLink.h
     src/sword/ScriptureReference.h
+    src/sword/SourceRefresh.h
     src/sword/SwordManager.h
     src/sword/SwordPaths.h
+    src/sword/TransferErrors.h
     src/sword/SwordText.h
     src/search/SearchIndexer.h
     src/search/SearchSnippet.h
@@ -300,14 +319,19 @@ set(HEADERS
     src/ui/ReviewPanel.h
     src/ui/TranslationWorkspace.h
     src/ui/BibleBookChoice.h
+    src/ui/FileDialogs.h
+    src/ui/FilterInput.h
     src/ui/FilterableChoiceWidget.h
     src/ui/WordingInput.h
+    src/ui/WindowSizeKeeper.h
     src/ui/WrappingChoice.h
     src/ui/WrappingInputChoice.h
     src/ui/StyledTabs.h
     src/ui/BidiLayout.h
     src/ui/TextBoundary.h
+    src/ui/ListTable.h
     src/ui/ModuleManagerDialog.h
+    src/ui/ModuleSourcesDialog.h
     src/ui/HtmlWidget.h
     src/ui/HtmlStylesheet.h
     src/ui/HtmlEditorWidget.h
@@ -449,6 +473,35 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-module-manager-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME module-manager COMMAND verdad-module-manager-tests)
+
+    add_executable(verdad-module-list-tests
+        tests/ModuleListTests.cpp
+        src/app/PlatformPaths.cpp
+        src/search/SmartSearch.cpp
+        src/sword/HttpTransport.cpp
+        src/sword/LanguageNames.cpp
+        src/sword/ModuleCatalog.cpp
+        src/sword/ModuleInstallManager.cpp
+        src/sword/ModuleInstaller.cpp
+        src/sword/ModuleListing.cpp
+        src/sword/ModuleSourceConfig.cpp
+        src/sword/ModuleSourceList.cpp
+        src/sword/SwordPaths.cpp
+        src/sword/TransferErrors.cpp
+    )
+    target_include_directories(verdad-module-list-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${VERDAD_SWORD_INCLUDE_DIRS}
+    )
+    target_link_libraries(verdad-module-list-tests PRIVATE
+        ZLIB::ZLIB
+        CURL::libcurl
+        sword_static
+    )
+    if(WIN32)
+        target_compile_definitions(verdad-module-list-tests PRIVATE NOMINMAX)
+    endif()
+    add_test(NAME module-list COMMAND verdad-module-list-tests)
 
     if(UNIX)
         add_executable(verdad-entry-markup-tests

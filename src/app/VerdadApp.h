@@ -2,9 +2,11 @@
 #define VERDAD_APP_H
 
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 #include <FL/Enumerations.H>
 
@@ -19,6 +21,7 @@ class TagManager;
 class ReadingPlanManager;
 class ImportedModuleManager;
 class MainWindow;
+class ModuleCatalog;
 
 enum class SearchAssistanceMode {
     Exact,
@@ -316,6 +319,14 @@ public:
     /// Update Module Manager filter preferences.
     void setModuleManagerSettings(const ModuleManagerSettings& settings);
 
+    /// The size that the user last gave to a window, or 0 x 0. The windows
+    /// use it through WindowSizeKeeper.
+    std::pair<int, int> windowSize(const std::string& window) const;
+    void setWindowSize(const std::string& window, int width, int height);
+
+    /// The module lists of all sources, kept for as long as Verdad runs.
+    ModuleCatalog& moduleCatalog();
+
     /// Current search assistance defaults.
     const SearchSettings& searchSettings() const { return searchSettings_; }
     SearchAssistanceMode searchAssistanceMode() const {
@@ -372,6 +383,8 @@ private:
     OptionDisplaySettings optionDisplaySettings_;
     BibleSettings bibleSettings_;
     ModuleManagerSettings moduleManagerSettings_;
+    std::map<std::string, std::pair<int, int>> windowSizes_;
+    std::unique_ptr<ModuleCatalog> moduleCatalog_;
     SearchSettings searchSettings_;
     TranslationProjectSettings translationProjectSettings_;
     std::string userDataDir_;

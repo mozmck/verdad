@@ -10,6 +10,7 @@
 #include "ui/HtmlWidget.h"
 #include "ui/MainWindow.h"
 #include "ui/UiFontUtils.h"
+#include "ui/WindowSizeKeeper.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -250,6 +251,7 @@ void DraftWindow::build() {
     resizable(drafts_);
     size_range(820, 560);
     applyAppearance();
+    new WindowSizeKeeper(*this, *app_, "draft");
 }
 
 void DraftWindow::applyAppearance() {

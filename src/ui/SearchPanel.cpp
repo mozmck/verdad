@@ -793,17 +793,17 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
     targetChoice_->add("Library only");
     targetChoice_->add("All resources");
     targetChoice_->value(0);
-    targetChoice_->tooltip("Search target");
+    targetChoice_->tooltip("Search in: Bibles, the other resources, or all");
     targetChoice_->callback(onFilterChoiceChanged, this);
 
     moduleChoice_ = new WrappingChoice(X + padding + colW + colGap, cy, colW, choiceH);
-    moduleChoice_->tooltip("Module filter");
+    moduleChoice_->tooltip("Module: search only this one");
     moduleChoice_->callback(onFilterChoiceChanged, this);
 
     cy += choiceH + padding;
 
     resourceTypeChoice_ = new WrappingChoice(X + padding, cy, colW, choiceH);
-    resourceTypeChoice_->tooltip("Resource type filter");
+    resourceTypeChoice_->tooltip("Type of the resources to search");
     resourceTypeChoice_->callback(onFilterChoiceChanged, this);
 
     searchType_ = new WrappingChoice(X + padding + colW + colGap, cy, colW, choiceH);
@@ -811,13 +811,14 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
     searchType_->add("Exact phrase");
     searchType_->add("Regex");
     searchType_->value(0);
-    searchType_->tooltip("Multi-word: rail* finds rail, railing, railer, etc.\n"
+    searchType_->tooltip("Match: how the words are searched.\n\n"
+                         "Multi-word: rail* finds rail, railing, railer, etc.\n"
                          "Regex: use \\brail\\w* for words starting with rail.");
 
     cy += choiceH + padding;
 
     bibleScopeChoice_ = new WrappingChoice(X + padding, cy, colW, choiceH);
-    bibleScopeChoice_->tooltip("Bible scope");
+    bibleScopeChoice_->tooltip("Scope: the part of the Bible to search");
     bibleScopeChoice_->callback(onFilterChoiceChanged, this);
 
     sortChoice_ = new WrappingChoice(X + padding + colW + colGap, cy, colW, choiceH);
@@ -825,7 +826,7 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
     sortChoice_->add("Canonical");
     sortChoice_->add("By module");
     sortChoice_->value(app_ ? static_cast<int>(app_->searchSettings().resultSort) : 0);
-    sortChoice_->tooltip("Result ordering");
+    sortChoice_->tooltip("Sort: the order of the results");
     sortChoice_->callback(onSortChoiceChanged, this);
 
     cy += choiceH + padding;
@@ -856,6 +857,19 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
     resultBrowser_->when(FL_WHEN_CHANGED);
     resultBrowser_->callback(onResultSelect, this);
 
+    const auto addLabel = [this](const char* text, Fl_Choice* choice, int row, int column) {
+        auto* box = new Fl_Box(choice->x(), choice->y(), 10, choice->h(), text);
+        box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        box->hide();
+        filterLabels_.push_back({box, choice, row, column});
+    };
+    addLabel("In:", targetChoice_, 0, 0);
+    addLabel("Module:", moduleChoice_, 0, 1);
+    addLabel("Type:", resourceTypeChoice_, 1, 0);
+    addLabel("Match:", searchType_, 1, 1);
+    addLabel("Scope:", bibleScopeChoice_, 2, 0);
+    addLabel("Sort:", sortChoice_, 2, 1);
+
     end();
     resizable(resultBrowser_);
 
@@ -869,6 +883,57 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
         Fl::add_timeout(kStatusPollDelaySec, onIndexingPoll, this);
         updateIndexingIndicator();
     }
+}
+
+void SearchPanel::resize(int X, int Y, int W, int H) {
+    Fl_Group::resize(X, Y, W, H);
+    layoutChildren();
+}
+
+void SearchPanel::draw() {
+    // The font is set after the panel was made, and when the settings change.
+    if (!filterLabels_.empty() && filterLabels_[0].box->labelsize() != labelFontSize_) {
+        layoutChildren();
+    }
+    Fl_Group::draw();
+}
+
+void SearchPanel::layoutChildren() {
+    if (filterLabels_.empty() || !resultBrowser_) return;
+    constexpr int kPad = 2;
+    constexpr int kRowH = 25;
+    constexpr int kStatusH = 20;
+    /// What a dropdown needs to show the usual names.
+    constexpr int kLeastChoiceW = 110;
+
+    labelFontSize_ = filterLabels_[0].box->labelsize();
+    const int columnW = std::max(20, (w() - 3 * kPad) / 2);
+    int labelW[2] = {0, 0};
+    for (const FilterLabel& label : filterLabels_) {
+        fl_font(label.box->labelfont(), label.box->labelsize());
+        labelW[label.column] = std::max(
+            labelW[label.column], static_cast<int>(fl_width(label.box->label())) + 8);
+    }
+    // All or none: a label for some of them would look like a mistake.
+    const int least = kLeastChoiceW * std::max(10, labelFontSize_) / 14;
+    const bool showLabels = columnW - std::max(labelW[0], labelW[1]) >= least;
+
+    for (const FilterLabel& label : filterLabels_) {
+        const int X = x() + kPad + label.column * (columnW + kPad);
+        const int Y = y() + kPad + label.row * (kRowH + kPad);
+        const int before = showLabels ? labelW[label.column] : 0;
+        if (showLabels) label.box->show();
+        else label.box->hide();
+        label.box->resize(X, Y, before, kRowH);
+        label.choice->resize(X + before, Y, columnW - before, kRowH);
+    }
+
+    const int innerW = std::max(20, w() - 2 * kPad);
+    int Y = y() + kPad + 3 * (kRowH + kPad);
+    if (resultStatus_) resultStatus_->resize(x() + kPad, Y, innerW, kStatusH);
+    if (searchProgress_) searchProgress_->resize(x() + kPad, Y, innerW, kStatusH);
+    Y += kStatusH + kPad;
+    resultBrowser_->resize(x() + kPad, Y, innerW, std::max(20, y() + h() - kPad - Y));
 }
 
 SearchPanel::~SearchPanel() {

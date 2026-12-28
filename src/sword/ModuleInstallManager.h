@@ -31,6 +31,10 @@ public:
         return masterRepoListPath_;
     }
 
+    void setStatusReporter(sword::StatusReporter* reporter) {
+        statusReporter = reporter;
+    }
+
     int remoteCopy(sword::InstallSource* is,
                    const char* src,
                    const char* dest,

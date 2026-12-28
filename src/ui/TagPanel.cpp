@@ -704,8 +704,8 @@ TagPanel::TagPanel(VerdadApp* app, int X, int Y, int W, int H)
     clearFilterButton_->callback(onClearFilter, this);
     clearFilterButton_->tooltip("Clear the tag filter");
 
-    resourceFilterChoice_ = new Fl_Choice(X, Y, 10, 10, "Types:");
-    resourceFilterChoice_->add("All");
+    resourceFilterChoice_ = new Fl_Choice(X, Y, 10, 10);
+    resourceFilterChoice_->add("All types");
     resourceFilterChoice_->add("Verses");
     resourceFilterChoice_->add("Commentaries");
     resourceFilterChoice_->add("General Books");
@@ -836,10 +836,10 @@ void TagPanel::layoutChildren() {
     }
 
     const int padding = 2;
-    const int topInset = 12;
+    const int topInset = padding;
     const int filterH = 26;
     const int choiceW = 140;
-    const int clearButtonW = 52;
+    const int clearButtonW = 28;
     const int buttonH = 25;
     const int innerX = x() + padding;
     const int innerW = std::max(20, w() - 2 * padding);

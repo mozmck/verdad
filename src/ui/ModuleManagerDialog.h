@@ -1,230 +1,167 @@
 #ifndef VERDAD_MODULE_MANAGER_DIALOG_H
 #define VERDAD_MODULE_MANAGER_DIALOG_H
 
+#include "sword/ModuleListing.h"
+#include "sword/ModuleSourceList.h"
+#include "sword/SourceRefresh.h"
+
 #include <FL/Fl_Double_Window.H>
+
+#include <functional>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
-namespace sword {
-class InstallMgr;
-class InstallSource;
-class StatusReporter;
-}
-
-class Fl_Choice;
-class Fl_Hold_Browser;
 class Fl_Box;
 class Fl_Button;
-class Fl_Input;
-class Fl_Tree;
-class Fl_Tree_Item;
+class Fl_Tile;
 
 namespace verdad {
 
-class VerdadApp;
+class FilterInput;
 class FilterableChoiceWidget;
-class SourceManagerDialog;
-class SourceManagerTable;
+class ListTable;
+class VerdadApp;
+class WrappingChoice;
 
-/// Basic SWORD module manager UI (sources + install/update).
+/// Finds, installs and removes SWORD modules.
+///
+/// The module lists of all sources are read by threads when the window opens,
+/// so it can be used at once. Lists are fetched from the sources by threads as
+/// well (SourceRefresh). Only installing works in the user interface thread:
+/// SWORD has to be left alone by all others then.
 class ModuleManagerDialog : public Fl_Double_Window {
 public:
-    ModuleManagerDialog(VerdadApp* app, int W = 980, int H = 620);
+    explicit ModuleManagerDialog(VerdadApp* app);
     ~ModuleManagerDialog() override;
 
-    /// Show dialog modally.
+    /// Shows the window until it is closed.
     void openModal();
 
+    // For the window with the sources.
+
+    ModuleSourceList& sources() { return *sources_; }
+    VerdadApp* app() const { return app_; }
+    bool isShown(const std::string& source) const;
+    void setShown(const std::string& source, bool shown);
+    /// Call when sources were added, changed or removed.
+    void sourcesChanged();
+    void sourceRenamed(const std::string& from, const std::string& to);
+
+    /// The number of modules, or -1 while the list isn't read yet.
+    int moduleCount(const std::string& source) const;
+
+    bool refreshing() const { return refresh_ != nullptr; }
+    /// Fetches the lists of these sources, after asking what must be asked.
+    void refreshSources(std::vector<std::string> names);
+    /// Brings the sources themselves up to date first, because their addresses
+    /// can change, then fetches the lists of those that are shown.
+    void refreshShown();
+    /// The same for all sources.
+    void refreshEverything();
+    void stopRefresh();
+    /// How it went, or goes, for a source since the window was opened.
+    SourceRefresh::Status refreshStatus(const std::string& source) const;
+
+    /// Called when something about the sources has changed.
+    std::function<void()> onSourcesUpdate;
+
+    int handle(int event) override;
+    void resize(int X, int Y, int W, int H) override;
+
 private:
-    struct SourceFallback {
-        std::string type;
-        std::string source;
-        std::string directory;
-        std::string username;
-        std::string password;
-        std::string uid;
-    };
+    class Details;
+    class InstallReporter;
+    struct Loader;
 
-    struct SourceRow {
-        std::string caption;
-        std::string type;      // FTP/HTTP/HTTPS/DIR
-        std::string source;    // host or local dir
-        std::string directory; // remote path
-        std::string username;
-        std::string password;
-        std::string uid;
-        bool isLocal = false;
-        bool packagePreference = false;
-        std::vector<SourceFallback> fallbacks;
-        sword::InstallSource* remoteSource = nullptr; // owned by InstallMgr
-    };
+    void buildUi();
+    void layout();
+    void applyFonts();
 
-    struct ModuleRow {
-        std::string sourceCaption;
-        std::string sourceType;
-        std::string sourcePath;    // local dir for DIR sources
-        std::string moduleName;
-        std::string shortDescription;
-        std::string aboutText;
-        std::string moduleType;
-        std::string language;
-        std::string normalizedLanguage;
-        std::string displayLanguage;
-        std::string installedVersion;
-        std::string availableVersion;
-        std::string statusText;
-        std::string statusIcon;
-        bool installed = false;
-        bool updateAvailable = false;
-        bool wouldDowngrade = false;
-        bool isBible = false;
-        bool checked = false;
-        int statusSortRank = 0;
-        sword::InstallSource* remoteSource = nullptr; // null for local
-    };
+    void readInstalled();
+    void startLoading();
+    void checkLoading();
+    void rebuildListing();
+    void updateLanguages();
+    void updateList();
+    void updateKinds();
+    void updateDetails();
+    void updateButtons();
+    void updateStatus();
+    void setMessage(const std::string& text);
+    void setColumns();
+    void changeSort(int column);
+    void chooseOffer(size_t offer);
+    void saveSettings();
+    void setupFirstSources();
+    void showDefaultSources();
 
-    struct TreeFilter {
-        enum class Scope {
-            All,
-            Type,
-            TypeLanguage
-        };
+    std::string cellText(int row, int column) const;
+    const ListedModule* rowModule(int row) const;
+    const ListedModule* selectedModule() const;
+    /// The checked modules, or the selected one if none is checked.
+    std::vector<const ListedModule*> targets() const;
+    std::vector<std::string> shownRemoteSources() const;
+    std::string emptyText() const;
 
-        Scope scope = Scope::All;
-        std::string moduleType;
-        std::string language;
-    };
+    bool confirmNetwork();
+    /// False when that failed, after telling why.
+    bool updateStandardSources();
+    void startRefresh(std::vector<std::string> names);
+    void checkRefresh();
+    void finishRefresh();
+    void installTargets();
+    void uninstallTargets();
+    void modulesChanged();
+    void requestClose();
 
-    /// RAII guard against re-entrant source refresh/install operations.
-    /// Fl::check() inside SWORD's progress callback can dispatch queued clicks;
-    /// allowing a nested source refresh would clear InstallSource objects that
-    /// the outer operation still holds pointers to.
-    struct RefreshBusyGuard {
-        explicit RefreshBusyGuard(bool& busy)
-            : busy_(busy)
-            , acquired_(!busy) {
-            if (acquired_) busy_ = true;
-        }
-        ~RefreshBusyGuard() {
-            if (acquired_) busy_ = false;
-        }
-        RefreshBusyGuard(const RefreshBusyGuard&) = delete;
-        RefreshBusyGuard& operator=(const RefreshBusyGuard&) = delete;
-        explicit operator bool() const { return acquired_; }
+    static void onTimer(void* data);
 
-    private:
-        bool& busy_;
-        bool acquired_;
-    };
+    VerdadApp* app_;
+    std::unique_ptr<ModuleSourceList> sources_;
+    std::unique_ptr<Loader> loader_;
+    std::unique_ptr<SourceRefresh> refresh_;
+    std::map<std::string, SourceRefresh::Status> refreshed_;
 
-    VerdadApp* app_ = nullptr;
-    std::string installMgrPath_;
-    std::unique_ptr<sword::StatusReporter> installStatusReporter_;
-    std::unique_ptr<sword::InstallMgr> installMgr_;
+    InstalledModules installed_;
+    ModuleListing listing_;
+    FilteredModules filtered_;
+    ModuleFilter filter_;
+    ModuleSort sort_ = ModuleSort::Best;
+    bool sortDescending_ = false;
+    std::vector<ModuleSort> columnSorts_;  ///< What each column sorts by.
 
-    Fl_Box* warningBox_ = nullptr;
-    Fl_Button* sourceFilterButton_ = nullptr;
-    Fl_Tree* filterTree_ = nullptr;
-    Fl_Box* languageChoiceLabel_ = nullptr;
-    FilterableChoiceWidget* languageChoice_ = nullptr;
-    Fl_Box* sortChoiceLabel_ = nullptr;
-    Fl_Choice* sortChoice_ = nullptr;
-    Fl_Box* moduleFilterLabel_ = nullptr;
-    Fl_Input* moduleFilterInput_ = nullptr;
-    Fl_Box* descriptionFilterLabel_ = nullptr;
-    Fl_Input* descriptionFilterInput_ = nullptr;
-    Fl_Hold_Browser* moduleBrowser_ = nullptr;
-    Fl_Box* statusBox_ = nullptr;
-    Fl_Button* clearFiltersButton_ = nullptr;
+    // Kept by name, as the lists are made anew when a source is read.
+    std::set<std::string> checked_;
+    std::map<std::string, std::string> chosenSource_;
+    std::string selected_;
+    std::string message_;  ///< What was done last; shown until something changes.
+
+    std::vector<std::string> languageLabels_;
+    std::map<std::string, std::string> languageCodes_;  ///< By label.
+
+    bool installing_ = false;
+    bool stopInstalling_ = false;
+
+    Fl_Box* searchLabel_ = nullptr;
+    FilterInput* search_ = nullptr;
+    Fl_Box* languageLabel_ = nullptr;
+    FilterableChoiceWidget* language_ = nullptr;
+    Fl_Box* showLabel_ = nullptr;
+    WrappingChoice* show_ = nullptr;
+    Fl_Button* sourcesButton_ = nullptr;
+    Fl_Button* refreshButton_ = nullptr;
+    Fl_Box* notice_ = nullptr;
+    Fl_Tile* tile_ = nullptr;
+    ListTable* kinds_ = nullptr;
+    ListTable* list_ = nullptr;
+    Details* details_ = nullptr;
+    Fl_Box* status_ = nullptr;
     Fl_Button* installButton_ = nullptr;
     Fl_Button* uninstallButton_ = nullptr;
     Fl_Button* closeButton_ = nullptr;
-
-    int moduleBrowserColWidths_[10] = {36, 130, 260, 120, 130, 150, 90, 90, 55, 0};
-
-    std::vector<SourceRow> sources_;
-    std::vector<ModuleRow> modules_;
-    std::vector<int> visibleModuleRows_;
-    std::vector<std::string> languageChoiceLabels_;
-    std::unordered_map<std::string, std::string> languageChoiceCodesByLabel_;
-    std::vector<std::string> activeSourceCaptions_;
-    bool hasExplicitSourceFilter_ = false;
-    bool promptedToLoadInitialSources_ = false;
-    bool sourceRefreshBusy_ = false;
-    std::unordered_map<const Fl_Tree_Item*, TreeFilter> treeFilters_;
-    TreeFilter treeFilter_;
-
-    void resize(int X, int Y, int W, int H) override;
-    void buildUi();
-    void initializeInstallMgr();
-    void maybePromptToLoadInitialSources();
-    void refreshSources(bool refreshRemoteContent);
-    void refreshSourcesInternal(bool refreshRemoteContent,
-                                 bool onlySelectedSources = false);
-    void refreshModules();
-    bool isSourceRefreshBusy() const { return sourceRefreshBusy_; }
-    void repopulateLanguageChoice();
-    void repopulateFilterTree();
-    void repopulateModuleBrowser();
-    void updateModuleBrowserColumns();
-    void updateStatusBox();
-    void updateInstallButton();
-    void updateUninstallButton();
-    void updateSourceFilterButton();
-    int selectedVisibleRow() const;
-    std::vector<int> checkedModuleRows() const;
-    std::vector<int> selectedOrCheckedModuleRows() const;
-    std::string selectedLanguageCode() const;
-    bool sourceCaptionSelected(const std::string& caption) const;
-    std::string moduleTooltipText(int moduleIndex) const;
-    void toggleVisibleModuleChecked(int browserLine);
-    bool confirmInstallPlan(const std::vector<int>& moduleIndices) const;
-    void openSourceManager();
-    void persistModuleManagerSettings();
-    int effectiveInstallTimeoutMillis() const;
-    void syncInstallMgrTimeout();
-    void setInstallTimeoutMillis(int timeoutMillis, bool rememberChoice);
-    void promptForInstallTimeout();
-    void normalizeActiveSourceCaptions();
-    void applySourceFilterSelection();
-    bool rewriteSourceConfiguration();
-    std::string sourceUrl(const SourceRow& row) const;
-    bool applySourceUrl(SourceRow& row,
-                        const std::string& text,
-                        std::string* errorMessage) const;
-    bool updateSourceCaption(size_t index,
-                             const std::string& text,
-                             std::string* errorMessage);
-    bool updateSourceUrl(size_t index,
-                         const std::string& text,
-                         std::string* errorMessage);
-    void setSourceSelected(const std::string& caption, bool selected);
-    void replaceSelectedSourceCaption(const std::string& oldCaption,
-                                      const std::string& newCaption);
-    std::string addRemoteSourceRow();
-    std::string addLocalSourceRow();
-    bool removeSourceRow(size_t index);
-    bool refreshSourceRow(size_t index);
-    bool refreshAllSources(bool skipNetworkConfirmation = false,
-                            bool onlySelectedSources = false);
-
-    void clearFilters();
-    void installOrUpdateSelectedModules();
-    void uninstallSelectedModules();
-    bool confirmRemoteNetworkUse();
-
-    static void onChooseSources(Fl_Widget* w, void* data);
-    static void onTreeSelectionChanged(Fl_Widget* w, void* data);
-    static void onFilterChanged(Fl_Widget* w, void* data);
-    static void onClearFilters(Fl_Widget* w, void* data);
-    static void onModuleSelectionChanged(Fl_Widget* w, void* data);
-    static void onInstallUpdate(Fl_Widget* w, void* data);
-    static void onUninstall(Fl_Widget* w, void* data);
-
-    friend class SourceManagerDialog;
-    friend class SourceManagerTable;
 };
 
 } // namespace verdad

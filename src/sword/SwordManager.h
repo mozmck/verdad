@@ -143,6 +143,13 @@ public:
     /// Get list of all available modules
     std::vector<ModuleInfo> getModules() const;
 
+    /// Calls `visit` for every installed SWORD module, but not for documents
+    /// that Verdad imported. `value` gives an entry of its .conf file, or null.
+    void visitSwordModules(
+        const std::function<void(const std::string& name,
+                                 const std::function<const char*(const char* key)>& value)>&
+            visit) const;
+
     /// Get modules filtered by type
     std::vector<ModuleInfo> getModulesByType(const std::string& type) const;
 

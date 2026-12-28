@@ -7,6 +7,7 @@
 #include "sword/SwordManager.h"
 #include "sword/SwordPaths.h"
 #include "ui/BiblePane.h"
+#include "ui/FileDialogs.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/UiFontUtils.h"
@@ -21,7 +22,6 @@
 #include <FL/Fl_Input_Choice.H>
 #include <FL/Fl_Menu_Button.H>
 #include <FL/Fl_Multiline_Input.H>
-#include <FL/Fl_Native_File_Chooser.H>
 #include <FL/Fl_Return_Button.H>
 #include <FL/fl_ask.H>
 
@@ -938,12 +938,11 @@ void TranslationWorkspace::newProject() {
 }
 
 void TranslationWorkspace::openOther() {
-    Fl_Native_File_Chooser chooser;
-    chooser.title("Open a Zip File, or the project.json of a Project's Folder");
-    chooser.type(Fl_Native_File_Chooser::BROWSE_FILE);
-    chooser.filter("Translation Projects\t{*.zip,project.json,*.jsonl}");
-    if (chooser.show() != 0 || !chooser.filename()) return;
-    const fs::path path = fs::u8path(chooser.filename());
+    const std::string chosen = file_dialogs::openFile(
+        "Open a Zip File, or the project.json of a Project's Folder",
+        "Translation Projects\t{*.zip,project.json,*.jsonl}");
+    if (chosen.empty()) return;
+    const fs::path path = fs::u8path(chosen);
     const bool isFolder = path.filename() == ProjectFolder::kInfoFile;
 
     ProjectCopy copy;
@@ -1046,16 +1045,11 @@ void TranslationWorkspace::addWork(const ProjectCopy& copy) {
 }
 
 void TranslationWorkspace::sendCopy() {
-    Fl_Native_File_Chooser chooser;
-    chooser.title("Save a Copy to Send");
-    chooser.type(Fl_Native_File_Chooser::BROWSE_SAVE_FILE);
-    chooser.options(Fl_Native_File_Chooser::SAVEAS_CONFIRM | Fl_Native_File_Chooser::NEW_FOLDER);
-    chooser.filter("Zip Files\t*.zip");
-    const std::string preset = fileNameFor(folder_.info().name) + " " + today() + ".zip";
-    chooser.preset_file(preset.c_str());
-    if (chooser.show() != 0 || !chooser.filename()) return;
-    fs::path path = fs::u8path(chooser.filename());
-    if (path.extension() != ".zip") path += ".zip";
+    const std::string chosen = file_dialogs::saveFile(
+        "Save a Copy to Send", "Zip Files\t*.zip",
+        fileNameFor(folder_.info().name) + " " + today() + ".zip", ".zip");
+    if (chosen.empty()) return;
+    const fs::path path = fs::u8path(chosen);
 
     const int answer = fl_choice(
         "Does the person who gets this have the project already?\n\nSomebody who gets it for "
@@ -1074,13 +1068,10 @@ void TranslationWorkspace::sendCopy() {
 }
 
 void TranslationWorkspace::chooseGreek() {
-    Fl_Native_File_Chooser chooser;
-    chooser.title("Choose the Greek Text (tr1894.sqlite3)");
-    chooser.type(Fl_Native_File_Chooser::BROWSE_FILE);
-    chooser.filter("Greek Text\t*.sqlite3");
-    if (chooser.show() != 0 || !chooser.filename()) return;
+    const fs::path chosen = fs::u8path(file_dialogs::openFile(
+        "Choose the Greek Text (tr1894.sqlite3)", "Greek Text\t*.sqlite3"));
+    if (chosen.empty()) return;
 
-    const fs::path chosen = fs::u8path(chooser.filename());
     GreekSource check;
     std::string error;
     if (!check.open(chosen, error)) {

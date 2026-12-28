@@ -4,6 +4,7 @@
 #include "ui/HtmlWidget.h"
 #include "ui/TranslationWorkspace.h"
 #include "ui/UiFontUtils.h"
+#include "ui/WindowSizeKeeper.h"
 
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Return_Button.H>
@@ -133,6 +134,7 @@ DraftLogWindow::DraftLogWindow(VerdadApp* app, std::filesystem::path file)
                                         std::istreambuf_iterator<char>()));
     }
     applyAppearance();
+    new WindowSizeKeeper(*this, *app_, "draft_log");
 }
 
 void DraftLogWindow::open() {

@@ -28,6 +28,8 @@ public:
     SearchPanel(VerdadApp* app, int X, int Y, int W, int H);
     ~SearchPanel() override;
 
+    void resize(int X, int Y, int W, int H) override;
+
     /// Refresh module/filter choices after library changes.
     void refresh();
 
@@ -115,6 +117,19 @@ private:
     };
 
     // Module to search in
+    /// The name of a dropdown, shown before it when the pane is wide enough.
+    struct FilterLabel {
+        Fl_Box* box = nullptr;
+        Fl_Choice* choice = nullptr;
+        int row = 0;
+        int column = 0;
+    };
+    std::vector<FilterLabel> filterLabels_;
+    int labelFontSize_ = 0;  ///< The one that the layout was made for.
+
+    void layoutChildren();
+    void draw() override;
+
     Fl_Choice* targetChoice_;
     Fl_Choice* moduleChoice_;
     Fl_Choice* resourceTypeChoice_;

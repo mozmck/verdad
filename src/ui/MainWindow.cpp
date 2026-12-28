@@ -6,6 +6,7 @@
 #include "ui/TagColors.h"
 #include "ui/TagPanel.h"
 #include "ui/BiblePane.h"
+#include "ui/FileDialogs.h"
 #include "ui/FilterableChoiceWidget.h"
 #include "ui/AgreedWordsWindow.h"
 #include "ui/DraftWindow.h"
@@ -17,8 +18,10 @@
 #include "ui/StyledTabs.h"
 #include "ui/TranslationWorkspace.h"
 #include "ui/UiFontUtils.h"
+#include "ui/WindowSizeKeeper.h"
 #include "ui/WrappingChoice.h"
 #include "reading/DateUtils.h"
+#include "sword/LanguageNames.h"
 #include "sword/SwordManager.h"
 #include "search/SearchIndexer.h"
 #include "search/SemanticSearch.h"
@@ -28,7 +31,6 @@
 #include <sqlite3.h>
 
 #include <FL/Fl.H>
-#include <FL/Fl_Native_File_Chooser.H>
 #include <FL/fl_ask.H>
 #include <FL/Fl_Menu_Item.H>
 #include <FL/fl_draw.H>
@@ -376,6 +378,18 @@ bool isSupportedImportFile(const fs::path& path) {
     return ext == ".pdf" || ext == ".txt" || ext == ".md" || ext == ".markdown";
 }
 
+/// Lets a group grow at one place when its window gets larger. What crosses
+/// that place grows with it, and what is right of it or below it moves.
+void growAt(Fl_Group* group, int X, int Y, int W, int H) {
+    Fl_Group* const current = Fl_Group::current();
+    Fl_Group::current(nullptr);
+    auto* place = new Fl_Box(X, Y, W, H);
+    Fl_Group::current(current);
+    place->hide();
+    group->add(place);
+    group->resizable(place);
+}
+
 class ImportFilesDialog {
 public:
     explicit ImportFilesDialog(MainWindow* owner)
@@ -399,26 +413,36 @@ public:
         const int colW = 440;
         const int browserH = 240;
 
+        // Both lists get half of the room.
+        const int listsH = 22 + browserH + 8 + 28;
+        auto* lists = new Fl_Group(x, y, 2 * colW + gap, listsH);
+        auto* existingGroup = new Fl_Group(x, y, colW, listsH);
         auto* existingLabel = new Fl_Box(x, y, colW, 22, "Imported files");
         existingLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        auto* pendingLabel = new Fl_Box(x + colW + gap, y, colW, 22, "Pending import");
-        pendingLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        y += 22;
-
-        existingBrowser_ = new Fl_Multi_Browser(x, y, colW, browserH);
-        pendingBrowser_ = new Fl_Hold_Browser(x + colW + gap, y, colW, browserH);
-        y += browserH + 8;
-
-        auto* removeImportButton = new Fl_Button(x, y, 130, 28, "Remove import");
+        existingBrowser_ = new Fl_Multi_Browser(x, y + 22, colW, browserH);
+        const int listButtonsY = y + 22 + browserH + 8;
+        auto* removeImportButton = new Fl_Button(x, listButtonsY, 130, 28, "Remove import");
         removeImportButton->callback(onRemoveImport, this);
+        existingGroup->end();
+        growAt(existingGroup, x + 340, y + 40, 20, 20);
 
-        auto* addFilesButton = new Fl_Button(x + colW + gap, y, 96, 28, "Add files...");
+        const int pendingX = x + colW + gap;
+        auto* pendingGroup = new Fl_Group(pendingX, y, colW, listsH);
+        auto* pendingLabel = new Fl_Box(pendingX, y, colW, 22, "Pending import");
+        pendingLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        pendingBrowser_ = new Fl_Hold_Browser(pendingX, y + 22, colW, browserH);
+        auto* addFilesButton = new Fl_Button(pendingX, listButtonsY, 96, 28, "Add files...");
         addFilesButton->callback(onAddFiles, this);
-        auto* addFolderButton = new Fl_Button(x + colW + gap + 104, y, 102, 28, "Add folder...");
+        auto* addFolderButton =
+            new Fl_Button(pendingX + 104, listButtonsY, 102, 28, "Add folder...");
         addFolderButton->callback(onAddFolder, this);
-        auto* clearPendingButton = new Fl_Button(x + colW + gap + 214, y, 112, 28, "Clear pending");
+        auto* clearPendingButton =
+            new Fl_Button(pendingX + 214, listButtonsY, 112, 28, "Clear pending");
         clearPendingButton->callback(onClearPending, this);
-        y += 42;
+        pendingGroup->end();
+        growAt(pendingGroup, pendingX + 340, y + 40, 20, 20);
+        lists->end();
+        y += listsH + 14;
 
         copyCheck_ = new Fl_Check_Button(x, y, 892, 24,
                                          "Copy imported files to the user data directory");
@@ -427,24 +451,30 @@ public:
 
         auto* tagsLabel = new Fl_Box(x, y, 60, 24, "Tags");
         tagsLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        tagsInput_ = new Fl_Input(x + 64, y, 842, 24);
+        tagsInput_ = new Fl_Input(x + 64, y, 828, 24);
         y += 32;
 
         auto* notesLabel = new Fl_Box(x, y, 60, 24, "Notes");
         notesLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        notesInput_ = new Fl_Multiline_Input(x + 64, y, 842, 72);
+        notesInput_ = new Fl_Multiline_Input(x + 64, y, 828, 72);
         y += 82;
 
         statusBox_ = new Fl_Box(x, y, 892, 48, "");
         statusBox_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
 
-        auto* closeButton = new Fl_Button(920 - 210, 560 - 42, 90, 28, "Close");
+        auto* buttons = new Fl_Group(x, 560 - 42, 892, 28);
+        auto* closeButton = new Fl_Button(920 - 204, 560 - 42, 90, 28, "Close");
         closeButton->callback(onClose, this);
-        auto* importButton = new Fl_Return_Button(920 - 110, 560 - 42, 90, 28, "Import");
+        auto* importButton = new Fl_Return_Button(920 - 104, 560 - 42, 90, 28, "Import");
         importButton->callback(onImport, this);
+        buttons->end();
+        growAt(buttons, x, 560 - 42, 20, 28);
 
         window_->end();
+        window_->resizable(lists);
+        window_->size_range(920, 560);
         ui_font::applyCurrentAppUiFont(window_);
+        new WindowSizeKeeper(*window_, *app_, "import");
 
         refreshExisting();
         refreshPending();
@@ -500,43 +530,19 @@ private:
     }
 
     void addFiles() {
-        Fl_Native_File_Chooser chooser;
-        chooser.title("Import Files");
-        chooser.type(Fl_Native_File_Chooser::BROWSE_MULTI_FILE);
-        chooser.filter("Supported Files\t*.{pdf,PDF,txt,TXT,md,MD,markdown,MARKDOWN}");
+        const std::vector<std::string> paths = file_dialogs::openFiles(
+            "Import Files",
+            "Supported Files\t*.{pdf,PDF,txt,TXT,md,MD,markdown,MARKDOWN}");
+        if (paths.empty()) return;
 
-        int result = chooser.show();
-        if (result != 0) {
-            if (result < 0) setStatus("Unable to open the file chooser.");
-            return;
-        }
-
-        int count = chooser.count();
-        if (count <= 0) {
-            const char* filename = chooser.filename();
-            if (filename) addPath(filename);
-        } else {
-            for (int i = 0; i < count; ++i) {
-                const char* filename = chooser.filename(i);
-                if (filename) addPath(filename);
-            }
-        }
+        for (const std::string& path : paths) addPath(path);
         refreshPending();
         setStatus("Added files to the pending import list.");
     }
 
     void addFolder() {
-        Fl_Native_File_Chooser chooser;
-        chooser.title("Choose Folder to Import");
-        chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
-
-        int result = chooser.show();
-        if (result != 0) {
-            if (result < 0) setStatus("Unable to open the folder chooser.");
-            return;
-        }
-
-        std::string directory = chooser.filename() ? chooser.filename() : "";
+        const std::string directory =
+            file_dialogs::chooseFolder("Choose Folder to Import");
         if (directory.empty()) return;
 
         std::error_code ec;
@@ -1148,29 +1154,8 @@ bool openExternalUrl(const std::string& url) {
 }
 
 std::string languageDisplayName(const std::string& languageCode) {
-    std::string code = normalizeLanguageCode(languageCode);
-    if (code == "en") return "English";
-    if (code == "es") return "Spanish";
-    if (code == "fr") return "French";
-    if (code == "de") return "German";
-    if (code == "pt") return "Portuguese";
-    if (code == "it") return "Italian";
-    if (code == "ru") return "Russian";
-    if (code == "nl") return "Dutch";
-    if (code == "el" || code == "grc") return "Greek";
-    if (code == "he") return "Hebrew";
-    if (code == "la") return "Latin";
-    if (code == "ar") return "Arabic";
-    if (code == "zh") return "Chinese";
-
-    if (code.empty()) return "Default";
-
-    std::string label = code;
-    std::transform(label.begin(), label.end(), label.begin(),
-                   [](unsigned char c) {
-                       return static_cast<char>(std::toupper(c));
-                   });
-    return label;
+    const std::string name = languageName(languageCode);
+    return name.empty() ? "Default" : name;
 }
 
 std::string offlineTranslationPairsLabel(const WikDictScanReport& report) {
@@ -3827,18 +3812,8 @@ void MainWindow::onToolsImportSettings(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<MainWindow*>(data);
     if (!self) return;
 
-    Fl_Native_File_Chooser chooser;
-    chooser.title("Import Settings");
-    chooser.type(Fl_Native_File_Chooser::BROWSE_FILE);
-    chooser.filter("ZIP Files\t*.{zip,ZIP}\nAll Files\t*");
-
-    int result = chooser.show();
-    if (result != 0) {
-        if (result < 0) fl_alert("Unable to open the file chooser.");
-        return;
-    }
-
-    std::string path = chooser.filename() ? chooser.filename() : "";
+    const std::string path = file_dialogs::openFile(
+        "Import Settings", "ZIP Files\t*.{zip,ZIP}\nAll Files\t*");
     if (path.empty()) return;
 
     int confirm = fl_choice("Import settings from \"%s\"?\n\n"
@@ -3864,29 +3839,11 @@ void MainWindow::onToolsExportSettings(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<MainWindow*>(data);
     if (!self) return;
 
-    Fl_Native_File_Chooser chooser;
-    chooser.title("Export Settings Directory");
-    chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
-
-    int result = chooser.show();
-    if (result != 0) {
-        if (result < 0) fl_alert("Unable to open the file chooser.");
-        return;
-    }
-
-    std::string directory = chooser.filename() ? chooser.filename() : "";
-    if (directory.empty()) return;
-
-    fs::path archivePath = fs::path(directory) / "verdad_settings.zip";
-    std::error_code ec;
-    if (fs::exists(archivePath, ec) && !ec) {
-        int overwrite = fl_choice("Overwrite existing file \"%s\"?",
-                                  "Cancel",
-                                  "Overwrite",
-                                  nullptr,
-                                  archivePath.filename().string().c_str());
-        if (overwrite != 1) return;
-    }
+    const std::string chosen = file_dialogs::saveFile(
+        "Export Settings", "ZIP Files\t*.{zip,ZIP}\nAll Files\t*",
+        "verdad_settings.zip", ".zip");
+    if (chosen.empty()) return;
+    const fs::path archivePath(chosen);
 
     std::string errorMessage;
     if (!self->exportSettingsArchive(archivePath.string(), errorMessage)) {
@@ -4051,6 +4008,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     hoverDelaySpinner->step(100);
     hoverDelaySpinner->value(current.hoverDelayMs);
 
+    growAt(appearanceTab, fieldX + 310, groupY + groupH - 6, 150, 4);
     appearanceTab->end();
 
     Fl_Group* bibleTab =
@@ -4137,6 +4095,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         "Tag defaults apply to every tag whose color is set to Default.");
     tagColorHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
+    growAt(bibleTab, fieldX + 310, groupY + groupH - 6, 150, 4);
     bibleTab->end();
 
     Fl_Group* dictionariesTab =
@@ -4173,10 +4132,12 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     languageRows.reserve(languageCodes.size());
 
     for (const auto& code : languageCodes) {
-        std::string labelText = languageDisplayName(code) + " dictionary:";
+        std::string labelText = languageDisplayName(code) + ":";
         auto* label = new Fl_Box(labelX, rowY, labelW, 24);
-        label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
         label->copy_label(labelText.c_str());
+        label->copy_tooltip(("Dictionary for words in " +
+                             languageDisplayName(code)).c_str());
 
         auto* choice = new WrappingChoice(fieldX, rowY, fieldW, 24);
         std::vector<std::string> modules = self->app_->wordDictionaryModules(code);
@@ -4259,15 +4220,9 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             auto* state = static_cast<OfflineTranslationUiState*>(data);
             if (!state || !state->directoryInput) return;
 
-            Fl_Native_File_Chooser chooser;
-            chooser.title("Choose Offline Dictionary Folder");
-            chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
-            const char* currentValue = state->directoryInput->value();
-            if (currentValue && currentValue[0]) {
-                chooser.directory(currentValue);
-            }
-            if (chooser.show() != 0 || !chooser.filename()) return;
-            state->directoryInput->value(chooser.filename());
+            const std::string folder = file_dialogs::chooseFolder(
+                "Choose Offline Dictionary Folder", state->directoryInput->value());
+            if (!folder.empty()) state->directoryInput->value(folder.c_str());
         },
         &offlineTranslationUiState);
 
@@ -4287,6 +4242,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         },
         &offlineTranslationUiState);
 
+    growAt(dictionariesTab, fieldX + 200, groupY + groupH - 6, 100, 4);
     dictionariesTab->end();
 
     Fl_Group* searchTab =
@@ -4471,14 +4427,12 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                 fl_message("Cancel the current semantic index build before replacing the model pack.");
                 return;
             }
-            Fl_Native_File_Chooser chooser;
-            chooser.title("Install Semantic Search Pack");
-            chooser.type(Fl_Native_File_Chooser::BROWSE_FILE);
-            chooser.filter("Semantic pack\t*.zip");
-            if (chooser.show() != 0 || !chooser.filename()) return;
+            const std::string packPath = file_dialogs::openFile(
+                "Install Semantic Search Pack", "Semantic pack\t*.zip");
+            if (packPath.empty()) return;
 
             std::string tempDir = makeUniqueTempDir("verdad-semantic-pack-");
-            if (tempDir.empty() || !runUnzipArchive(chooser.filename(), tempDir)) {
+            if (tempDir.empty() || !runUnzipArchive(packPath, tempDir)) {
                 if (!tempDir.empty()) {
                     std::error_code cleanupError;
                     fs::remove_all(tempDir, cleanupError);
@@ -4776,6 +4730,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     };
     refreshSemanticUi();
 
+    growAt(searchTab, fieldX + 400, semanticReferenceBrowser->y() + 20, 60, 20);
     searchTab->end();
 
     Fl_Group* editorTab =
@@ -4802,6 +4757,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     editorLineHeightSpinner->step(0.05);
     editorLineHeightSpinner->value(current.editorLineHeight);
 
+    growAt(editorTab, fieldX + 310, groupY + groupH - 6, 150, 4);
     editorTab->end();
 
     Fl_Group* dataTab =
@@ -4818,14 +4774,21 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     Fl_Button* userDataBrowseButton =
         new Fl_Button(fieldX + fieldW - browseButtonW, rowY, browseButtonW, 24, "Browse");
 
+    growAt(dataTab, fieldX + 200, groupY + groupH - 6, 100, 4);
     dataTab->end();
 
     tabs->end();
     tabs->value(appearanceTab);
+    tabs->resizable(appearanceTab);
 
-    Fl_Button* cancelBtn = new Fl_Button(dialogW - 170, buttonsY, 80, 28, "Cancel");
+    auto* buttons = new Fl_Group(tabsX, buttonsY, dialogW - (tabsX * 2), 28);
+    Fl_Button* cancelBtn = new Fl_Button(dialogW - tabsX - 188, buttonsY, 90, 28, "Cancel");
     Fl_Return_Button* applyBtn =
-        new Fl_Return_Button(dialogW - 80, buttonsY, 60, 28, "Apply");
+        new Fl_Return_Button(dialogW - tabsX - 90, buttonsY, 90, 28, "OK");
+    buttons->end();
+    growAt(buttons, tabsX, buttonsY, 20, 28);
+    dlg->resizable(tabs);
+    dlg->size_range(dialogW, dialogH);
 
     struct DialogState {
         bool accepted = false;
@@ -4858,19 +4821,14 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             auto* st = static_cast<BrowseState*>(data);
             if (!st || !st->input) return;
 
-            Fl_Native_File_Chooser chooser;
-            chooser.title("Choose User Data Folder");
-            chooser.type(Fl_Native_File_Chooser::BROWSE_DIRECTORY);
-            const char* currentValue = st->input->value();
-            if (currentValue && currentValue[0]) {
-                chooser.directory(currentValue);
-            }
-            if (chooser.show() != 0 || !chooser.filename()) return;
-            st->input->value(chooser.filename());
+            const std::string folder = file_dialogs::chooseFolder(
+                "Choose User Data Folder", st->input->value());
+            if (!folder.empty()) st->input->value(folder.c_str());
         },
         browseState);
 
     dlg->end();
+    new WindowSizeKeeper(*dlg, *self->app_, "settings");
     ui_font::applyCurrentAppUiFont(dlg);
     dlg->show();
     while (dlg->shown()) {
@@ -5165,6 +5123,8 @@ void MainWindow::showHelpWindow(const std::string& file, const std::string& topi
             nullptr);
         searchHelpWindow_->resizable(searchHelpHtml_);
         searchHelpWindow_->end();
+        searchHelpWindow_->size_range(600, 300);
+        new WindowSizeKeeper(*searchHelpWindow_, *app_, "help");
     }
 
     searchHelpDocumentHtml_ = readFileOrFallback(

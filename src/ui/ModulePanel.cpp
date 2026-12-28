@@ -3,8 +3,11 @@
 #include "ui/MainWindow.h"
 #include "ui/LeftPane.h"
 #include "ui/BiblePane.h"
+#include "ui/FilterInput.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/RightPane.h"
+#include "sword/LanguageNames.h"
+#include "sword/ModuleCatalog.h"
 #include "sword/SwordManager.h"
 
 #include <FL/Fl.H>
@@ -105,65 +108,12 @@ ModuleGroup moduleGroupFromLabel(const std::string& label) {
     return ModuleGroup::Unknown;
 }
 
-std::string normalizeLanguageCode(const std::string& languageCode) {
-    std::string code = trimCopy(languageCode);
-    std::transform(code.begin(), code.end(), code.begin(),
-                   [](unsigned char c) {
-                       return static_cast<char>(std::tolower(c));
-                   });
-
-    size_t sep = code.find_first_of("-_");
-    if (sep != std::string::npos) code = code.substr(0, sep);
-
-    if (code == "eng") return "en";
-    if (code == "spa") return "es";
-    if (code == "fra" || code == "fre") return "fr";
-    if (code == "deu" || code == "ger") return "de";
-    if (code == "por") return "pt";
-    if (code == "ita") return "it";
-    if (code == "rus") return "ru";
-    if (code == "nld" || code == "dut") return "nl";
-    if (code == "ell" || code == "gre") return "el";
-    if (code == "heb" || code == "hbo") return "he";
-    if (code == "ara") return "ar";
-    if (code == "zho" || code == "chi") return "zh";
-    if (code == "lat") return "la";
-
-    return code;
-}
-
-std::string languageDisplayName(const std::string& languageCode) {
-    std::string code = normalizeLanguageCode(languageCode);
-    if (code == "en") return "English";
-    if (code == "es") return "Spanish";
-    if (code == "fr") return "French";
-    if (code == "de") return "German";
-    if (code == "pt") return "Portuguese";
-    if (code == "it") return "Italian";
-    if (code == "ru") return "Russian";
-    if (code == "nl") return "Dutch";
-    if (code == "el" || code == "grc") return "Greek";
-    if (code == "he") return "Hebrew";
-    if (code == "la") return "Latin";
-    if (code == "ar") return "Arabic";
-    if (code == "zh") return "Chinese";
-
-    if (code.empty()) return "";
-
-    std::string label = code;
-    std::transform(label.begin(), label.end(), label.begin(),
-                   [](unsigned char c) {
-                       return static_cast<char>(std::toupper(c));
-                   });
-    return label;
-}
-
 std::string formatLanguageLabel(const ModuleInfo& info) {
     const std::string raw = trimCopy(info.language);
     if (raw.empty()) return "";
 
-    const std::string display = languageDisplayName(raw);
-    const std::string code = normalizeLanguageCode(raw);
+    const std::string display = languageName(raw);
+    const std::string code = baseLanguageCode(raw);
     if (display.empty()) return raw;
     if (code.empty() || equalsIgnoreCaseAscii(display, raw) ||
         equalsIgnoreCaseAscii(display, code)) {
@@ -365,7 +315,25 @@ ModulePanel::ModulePanel(VerdadApp* app, int X, int Y, int W, int H)
 
     begin();
 
-    tree_ = new Fl_Tree(X + 2, Y + 2, W - 4, H - 4);
+    constexpr int kFilterH = 26;
+    filter_ = new FilterInput(X + 2, Y + 2, W - 4, kFilterH, "Filter by name or language");
+    filter_->onChange = [this] { populateTree(); };
+    filter_->onDown = [this] {
+        if (Fl_Tree_Item* item = firstModule()) {
+            tree_->take_focus();
+            tree_->set_item_focus(item);
+            tree_->select_only(item);
+        }
+    };
+    filter_->onEnter = [this] {
+        if (filter_->size() == 0) return;
+        const ModuleTreeSelection selection = selectionForItem(firstModule(), itemModuleNames_);
+        previewSelectedModule(app_, app_->mainWindow(), selection);
+        activateSelectedModule(app_->mainWindow(), selection);
+    };
+
+    const int treeY = Y + 2 + kFilterH + 2;
+    tree_ = new Fl_Tree(X + 2, treeY, W - 4, Y + H - 2 - treeY);
     tree_->showroot(0);
     tree_->selectmode(FL_TREE_SELECT_SINGLE);
     tree_->item_reselect_mode(FL_TREE_SELECTABLE_ALWAYS);
@@ -375,13 +343,32 @@ ModulePanel::ModulePanel(VerdadApp* app, int X, int Y, int W, int H)
     end();
     resizable(tree_);
 
+    readModules();
     populateTree();
 }
 
 ModulePanel::~ModulePanel() = default;
 
 void ModulePanel::refresh() {
+    readModules();
     populateTree();
+}
+
+void ModulePanel::readModules() {
+    SwordManager& manager = app_->swordManager();
+    groups_ = {{kBibleGroup, manager.getBibleModules()},
+               {kCommentaryGroup, manager.getCommentaryModules()},
+               {kDevotionalGroup, manager.getDailyDevotionModules()},
+               {kReadingPlanGroup, manager.getDailyReadingPlanModules()},
+               {kDictionaryGroup, manager.getDictionaryModules()},
+               {kGeneralBookGroup, manager.getGeneralBookModules()}};
+}
+
+Fl_Tree_Item* ModulePanel::firstModule() const {
+    for (Fl_Tree_Item* item = tree_->first(); item; item = tree_->next(item)) {
+        if (itemModuleNames_.count(item)) return item;
+    }
+    return nullptr;
 }
 
 void ModulePanel::populateTree() {
@@ -389,29 +376,28 @@ void ModulePanel::populateTree() {
     tree_->clear();
     tree_->deselect_all();
 
-    // Add modules organized by type
-    auto addModuleGroup = [this](const std::string& groupName,
-                                  const std::vector<ModuleInfo>& modules) {
-        if (modules.empty()) return;
+    std::vector<std::string> words;
+    std::istringstream typed(foldForSearch(filter_->value()));
+    for (std::string word; typed >> word;) words.push_back(word);
 
-        Fl_Tree_Item* groupItem = tree_->add(groupName.c_str());
-        if (!groupItem) return;
-
-        for (const auto& mod : modules) {
-            Fl_Tree_Item* item = tree_->add(groupItem,
-                                            module_choice::formatLabel(mod).c_str());
-            if (item) {
-                itemModuleNames_[item] = mod.name;
+    for (const auto& [groupName, modules] : groups_) {
+        Fl_Tree_Item* groupItem = nullptr;
+        for (const ModuleInfo& module : modules) {
+            const std::string label = module_choice::formatLabel(module);
+            const std::string text =
+                words.empty() ? "" : foldForSearch(label + " " + languageName(module.language));
+            if (!std::all_of(words.begin(), words.end(), [&](const std::string& word) {
+                    return text.find(word) != std::string::npos;
+                })) {
+                continue;
+            }
+            if (!groupItem) groupItem = tree_->add(groupName.c_str());
+            if (!groupItem) break;
+            if (Fl_Tree_Item* item = tree_->add(groupItem, label.c_str())) {
+                itemModuleNames_[item] = module.name;
             }
         }
-    };
-
-    addModuleGroup(kBibleGroup, app_->swordManager().getBibleModules());
-    addModuleGroup(kCommentaryGroup, app_->swordManager().getCommentaryModules());
-    addModuleGroup(kDevotionalGroup, app_->swordManager().getDailyDevotionModules());
-    addModuleGroup(kReadingPlanGroup, app_->swordManager().getDailyReadingPlanModules());
-    addModuleGroup(kDictionaryGroup, app_->swordManager().getDictionaryModules());
-    addModuleGroup(kGeneralBookGroup, app_->swordManager().getGeneralBookModules());
+    }
 
     // Open all top-level groups
     for (Fl_Tree_Item* item = tree_->first(); item; item = tree_->next(item)) {

@@ -494,6 +494,8 @@ private:
     void layoutTopTabContents(int tabsX, int tabsY, int tabsW, int tabsH);
     TopTab visibleTopTab() const;
     void updateCommentaryEditorChrome();
+    /// Gives the commentary choice the room of the buttons that are hidden.
+    void layoutCommentaryControls();
     void updateDocumentChrome();
     void refreshDocumentChoices();
     bool beginCommentaryEdit();

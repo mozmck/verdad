@@ -4,6 +4,7 @@
 #include "app/PerfTrace.h"
 #include "import/ImportedModuleManager.h"
 #include "reading/ReadingPlanManager.h"
+#include "sword/ModuleCatalog.h"
 #include "sword/SwordManager.h"
 #include "search/SearchIndexer.h"
 #include "search/SemanticSearch.h"
@@ -18,6 +19,7 @@
 #include <FL/Fl_Tooltip.H>
 #include <FL/fl_ask.H>
 
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -43,6 +45,8 @@ namespace {
 
 namespace fs = std::filesystem;
 using PreferenceMap = std::unordered_map<std::string, std::string>;
+
+constexpr char kWindowSizePrefix[] = "window_size_";
 
 std::string joinPath(const std::string& base, const std::string& leaf) {
     return (fs::path(base) / leaf).string();
@@ -803,6 +807,8 @@ bool VerdadApp::initialize(int argc, char* argv[]) {
     logStep("SemanticSearchService");
 
     // Set up FLTK
+    // Otherwise the title bar of messages and questions is empty.
+    fl_message_title_default("Verdad");
     applyThemePalette(appearanceSettings_.themeMode);
     Fl_File_Icon::load_system_icons();
     Fl::set_fonts("-*");
@@ -1271,7 +1277,9 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
     ModuleManagerSettings importedModuleManager = moduleManagerSettings_;
     {
         std::string languageFilter = trimCopy(lookup("module_manager_language"));
-        if (!languageFilter.empty()) {
+        if (languageFilter == "all") {
+            importedModuleManager.languageFilter.clear();
+        } else if (!languageFilter.empty()) {
             importedModuleManager.languageFilter = normalizeLanguageCode(languageFilter);
         }
 
@@ -1299,6 +1307,16 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
                     importedModuleManager.selectedSources.push_back(value);
                 }
             }
+        }
+    }
+
+    for (const auto& entry : prefs) {
+        int width = 0;
+        int height = 0;
+        const std::string prefix(kWindowSizePrefix);
+        if (entry.first.compare(0, prefix.size(), prefix) == 0 &&
+            std::sscanf(entry.second.c_str(), "%dx%d", &width, &height) == 2) {
+            setWindowSize(entry.first.substr(prefix.size()), width, height);
         }
     }
 
@@ -1436,9 +1454,14 @@ void VerdadApp::savePreferences() {
             file << "default_dict_lang_" << code << "="
                  << previewDictionarySettings_.languageModules.at(code) << "\n";
         }
-        if (!trimCopy(moduleManagerSettings_.languageFilter).empty()) {
-            file << "module_manager_language="
-                 << moduleManagerSettings_.languageFilter << "\n";
+        file << "module_manager_language="
+             << (moduleManagerSettings_.languageFilter.empty()
+                     ? std::string("all")
+                     : moduleManagerSettings_.languageFilter)
+             << "\n";
+        for (const auto& entry : windowSizes_) {
+            file << kWindowSizePrefix << entry.first << "=" << entry.second.first << "x"
+                 << entry.second.second << "\n";
         }
         if (moduleManagerSettings_.installTimeoutMillis > 0) {
             file << "module_manager_timeout_ms="
@@ -1720,6 +1743,23 @@ void VerdadApp::setModuleManagerSettings(
     normalized.selectedSources = std::move(cleanedSources);
 
     moduleManagerSettings_ = std::move(normalized);
+}
+
+std::pair<int, int> VerdadApp::windowSize(const std::string& window) const {
+    const auto found = windowSizes_.find(window);
+    return found == windowSizes_.end() ? std::pair<int, int>{0, 0} : found->second;
+}
+
+void VerdadApp::setWindowSize(const std::string& window, int width, int height) {
+    if (width > 0 && height > 0) windowSizes_[window] = {width, height};
+}
+
+ModuleCatalog& VerdadApp::moduleCatalog() {
+    if (!moduleCatalog_) {
+        moduleCatalog_ = std::make_unique<ModuleCatalog>(
+            std::filesystem::path(getConfigDir()) / "module-lists");
+    }
+    return *moduleCatalog_;
 }
 
 void VerdadApp::setSearchSettings(const SearchSettings& settings) {

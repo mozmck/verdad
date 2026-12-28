@@ -4,6 +4,7 @@
 #include "ui/HtmlWidget.h"
 #include "ui/MainWindow.h"
 #include "ui/UiFontUtils.h"
+#include "ui/WindowSizeKeeper.h"
 #include "ui/WordingInput.h"
 
 #include <FL/Fl.H>
@@ -120,6 +121,7 @@ void AgreedWordsWindow::build() {
     end();
     size_range(560, 460);
     applyAppearance();
+    new WindowSizeKeeper(*this, *app_, "agreed_words");
 }
 
 void AgreedWordsWindow::resize(int X, int Y, int W, int H) {

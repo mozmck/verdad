@@ -156,7 +156,17 @@ int WrappingInputChoice::handle(int event) {
 
     switch (event) {
     case FL_PUSH:
-        if (!eventInMenuButton()) break;
+        if (!eventInMenuButton()) {
+            if (Fl::event_button() != FL_LEFT_MOUSE ||
+                !Fl::event_inside(input()) || Fl::focus() == input()) {
+                break;
+            }
+            // First click selects the whole text, so typing replaces it. This
+            // group keeps the drag and release, which would move the cursor.
+            input()->take_focus();
+            input()->insert_position(input()->size(), 0);
+            return 1;
+        }
         if (Fl::visible_focus()) Fl::focus(menubutton());
         showPopup();
         return 1;
@@ -166,6 +176,10 @@ int WrappingInputChoice::handle(int event) {
         if (Fl::visible_focus()) Fl::focus(menubutton());
         showPopup();
         return 1;
+    case FL_DRAG:
+    case FL_RELEASE:
+        if (Fl::pushed() == this) return 1;
+        break;
     default:
         break;
     }

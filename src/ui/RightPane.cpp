@@ -7,6 +7,7 @@
 #include "ui/ReadingPlanEditorDialog.h"
 #include "ui/ReviewPanel.h"
 #include "ui/BiblePane.h"
+#include "ui/FileDialogs.h"
 #include "ui/FilterableChoiceWidget.h"
 #include "ui/FocusUtils.h"
 #include "ui/HtmlEditorWidget.h"
@@ -24,7 +25,6 @@
 #include "app/PerfTrace.h"
 
 #include <FL/Fl.H>
-#include <FL/Fl_Native_File_Chooser.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Multiline_Input.H>
 #include <FL/Fl_Return_Button.H>
@@ -1566,6 +1566,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     commentaryChoice_->callback(onCommentaryModuleChange, this);
     commentaryEditButton_ = new Fl_Button(tileX + tileW - 154, panelY + 2, 48, choiceH, "Edit");
     commentaryEditButton_->callback(onCommentaryEdit, this);
+    commentaryEditButton_->tooltip("Write in this commentary");
     commentarySaveButton_ = new Fl_Button(tileX + tileW - 104, panelY + 2, 48, choiceH, "Save");
     commentarySaveButton_->callback(onCommentarySave, this);
     commentaryCancelButton_ = new Fl_Button(tileX + tileW - 54, panelY + 2, 52, choiceH, "Cancel");
@@ -1947,8 +1948,8 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                                      std::max(40, dictKeyAreaW - (kDictionaryNavButtonW * 2)),
                                                      choiceH);
     dictionaryKeyInput_->setNoMatchesLabel("No matching keys");
-    dictionaryKeyInput_->setShowAllWhenFilterEmpty(false);
-    dictionaryKeyInput_->setMaxVisibleItems(200);
+    dictionaryKeyInput_->setAllowOtherText(true);
+    dictionaryKeyInput_->setMaxMatches(500);
     dictionaryKeyInput_->setEnsureItemsCallback([this]() {
         ensureDictionaryKeysLoaded();
     });
@@ -2075,24 +2076,7 @@ void RightPane::layoutTopTabContents(int tabsX, int tabsY, int tabsW, int tabsH)
     documentsGroup_->resize(tabsX, panelY, clampedTabsW, panelH);
     if (reviewPanel_) reviewPanel_->resize(tabsX, panelY, clampedTabsW, panelH);
 
-    int commentaryButtonsW =
-        commentaryEditButton_->w() + commentarySaveButton_->w() +
-        commentaryCancelButton_->w() + (buttonGap * 2);
-    int commentaryChoiceW = std::max(20, contentW - commentaryButtonsW - buttonGap);
-    int commentaryButtonsX = contentX + commentaryChoiceW + buttonGap;
-    commentaryChoice_->resize(contentX, panelY + 2, commentaryChoiceW, rowH);
-    commentaryEditButton_->resize(commentaryButtonsX,
-                                  panelY + 2,
-                                  commentaryEditButton_->w(),
-                                  rowH);
-    commentarySaveButton_->resize(commentaryEditButton_->x() + commentaryEditButton_->w() + buttonGap,
-                                  panelY + 2,
-                                  commentarySaveButton_->w(),
-                                  rowH);
-    commentaryCancelButton_->resize(commentarySaveButton_->x() + commentarySaveButton_->w() + buttonGap,
-                                    panelY + 2,
-                                    commentaryCancelButton_->w(),
-                                    rowH);
+    layoutCommentaryControls();
     int commentaryContentY = panelY + rowH + 4;
     int commentaryContentH = std::max(10, panelH - rowH - 6);
     commentaryHtml_->resize(contentX, commentaryContentY, contentW, commentaryContentH);
@@ -2617,7 +2601,7 @@ void RightPane::showDictionaryEntryInternal(const std::string& moduleName,
         currentDictKey_ = resolvedKey;
     }
     if (dictionaryKeyInput_) {
-        dictionaryKeyInput_->setDisplayedValue(currentDictKey_);
+        dictionaryKeyInput_->setSelectedValue(currentDictKey_);
     }
     if (dictionaryHtml_) {
         dictionaryHtml_->setHtml(html);
@@ -2727,7 +2711,7 @@ void RightPane::setDictionaryModule(const std::string& moduleName,
                                         dictionaryChoiceLabels_,
                                         selectedModule);
         if (dictionaryKeyInput_) {
-            dictionaryKeyInput_->setDisplayedValue(currentDictKey_);
+            dictionaryKeyInput_->setSelectedValue(currentDictKey_);
         }
         updateDictionaryNavigationChrome();
         return;
@@ -2747,7 +2731,7 @@ void RightPane::setDictionaryModule(const std::string& moduleName,
         dictionaryKeysModule_.clear();
         if (dictionaryKeyInput_) {
             dictionaryKeyInput_->setItems({});
-            dictionaryKeyInput_->setDisplayedValue(currentDictKey_);
+            dictionaryKeyInput_->setSelectedValue(currentDictKey_);
         }
     }
     updateDictionaryNavigationChrome();
@@ -3296,7 +3280,7 @@ void RightPane::setStudyState(const std::string& commentaryModule,
 
     currentCommentaryRef_ = commentaryReference;
     if (dictionaryModule.empty() && dictionaryKeyInput_) {
-        dictionaryKeyInput_->setDisplayedValue(currentDictKey_);
+        dictionaryKeyInput_->setSelectedValue(currentDictKey_);
     }
     updateCommentaryEditorChrome();
 }
@@ -3678,7 +3662,7 @@ void RightPane::populateDictionaryModules(bool eagerKeyLoad) {
             dictionaryKeysModule_.clear();
             if (dictionaryKeyInput_) {
                 dictionaryKeyInput_->setItems({});
-                dictionaryKeyInput_->setDisplayedValue(currentDictKey_);
+                dictionaryKeyInput_->setSelectedValue(currentDictKey_);
             }
         }
     } else {
@@ -3689,7 +3673,7 @@ void RightPane::populateDictionaryModules(bool eagerKeyLoad) {
         currentDictKey_.clear();
         if (dictionaryKeyInput_) {
             dictionaryKeyInput_->setItems({});
-            dictionaryKeyInput_->setDisplayedValue("");
+            dictionaryKeyInput_->setSelectedValue("");
         }
         if (dictionaryHtml_) {
             dictionaryHtml_->setHtml(
@@ -3707,12 +3691,12 @@ void RightPane::populateDictionaryKeyChoices() {
         dictionaryKeyIndices_.clear();
         dictionaryKeysModule_.clear();
         dictionaryKeyInput_->setItems({});
-        dictionaryKeyInput_->setDisplayedValue(currentDictKey_);
+        dictionaryKeyInput_->setSelectedValue(currentDictKey_);
         return;
     }
 
     ensureDictionaryKeysLoaded();
-    dictionaryKeyInput_->setDisplayedValue(currentDictKey_);
+    dictionaryKeyInput_->setSelectedValue(currentDictKey_);
 }
 
 void RightPane::ensureDictionaryKeysLoaded() {
@@ -5110,6 +5094,24 @@ void RightPane::onDailyContentLink(const std::string& url) {
     }
 }
 
+void RightPane::layoutCommentaryControls() {
+    if (!commentaryGroup_ || !commentaryChoice_ || !commentaryCancelButton_) return;
+    constexpr int kGap = 2;
+    constexpr int kRowH = 25;
+    const int Y = commentaryGroup_->y() + kGap;
+    int right = commentaryGroup_->x() + commentaryGroup_->w() - kGap;
+    for (Fl_Button* button :
+         {commentaryCancelButton_, commentarySaveButton_, commentaryEditButton_}) {
+        if (!button->visible()) continue;
+        right -= button->w();
+        button->resize(right, Y, button->w(), kRowH);
+        right -= kGap;
+    }
+    const int left = commentaryGroup_->x() + kGap;
+    commentaryChoice_->resize(left, Y, std::max(20, right - left), kRowH);
+    commentaryGroup_->redraw();
+}
+
 void RightPane::updateCommentaryEditorChrome() {
     bool writable = !currentCommentary_.empty() &&
                     !currentCommentaryRef_.empty() &&
@@ -5122,18 +5124,15 @@ void RightPane::updateCommentaryEditorChrome() {
         commentaryEditReference_.clear();
     }
 
-    if (commentaryEditButton_) {
-        if (writable && !commentaryEditing_) commentaryEditButton_->activate();
-        else commentaryEditButton_->deactivate();
-    }
-    if (commentarySaveButton_) {
-        if (commentaryEditing_ && writable) commentarySaveButton_->activate();
-        else commentarySaveButton_->deactivate();
-    }
-    if (commentaryCancelButton_) {
-        if (commentaryEditing_) commentaryCancelButton_->activate();
-        else commentaryCancelButton_->deactivate();
-    }
+    const auto setVisible = [](Fl_Widget* widget, bool visible) {
+        if (!widget) return;
+        if (visible) widget->show();
+        else widget->hide();
+    };
+    setVisible(commentaryEditButton_, writable && !commentaryEditing_);
+    setVisible(commentarySaveButton_, commentaryEditing_);
+    setVisible(commentaryCancelButton_, commentaryEditing_);
+    layoutCommentaryControls();
 
     if (commentaryHtml_ && commentaryEditor_) {
         if (commentaryEditing_) {
@@ -5627,34 +5626,12 @@ bool RightPane::exportDocumentToOdtPath(const std::string& path) {
 bool RightPane::exportDocumentToOdt() {
     if (!documentsEditor_) return false;
 
-    Fl_Native_File_Chooser chooser;
-    chooser.title("Export Studypad to ODT");
-    chooser.type(Fl_Native_File_Chooser::BROWSE_SAVE_FILE);
-    chooser.options(Fl_Native_File_Chooser::SAVEAS_CONFIRM |
-                    Fl_Native_File_Chooser::USE_FILTER_EXT);
-    chooser.filter("ODT Files\t*.{odt,ODT}\nAll Files\t*");
-
-    if (!currentDocumentPath_.empty()) {
-        std::string suggested = pathWithExtension(currentDocumentPath_, ".odt");
-        chooser.preset_file(suggested.c_str());
-    } else {
-        chooser.preset_file("studypad.odt");
-    }
-
-    int result = chooser.show();
-    if (result != 0) {
-        if (result < 0) {
-            fl_alert("Unable to open the file chooser.");
-        }
-        return false;
-    }
-
-    std::string path = chooser.filename() ? chooser.filename() : "";
-    if (path.empty()) return false;
-    if (!endsWithIgnoreCase(path, ".odt")) {
-        path = pathWithExtension(path, ".odt");
-    }
-    return exportDocumentToOdtPath(path);
+    const std::string path = file_dialogs::saveFile(
+        "Export Studypad to ODT", "ODT Files\t*.{odt,ODT}\nAll Files\t*",
+        currentDocumentPath_.empty() ? "studypad.odt"
+                                     : pathWithExtension(currentDocumentPath_, ".odt"),
+        ".odt");
+    return !path.empty() && exportDocumentToOdtPath(path);
 }
 
 bool RightPane::newDocument() {
