@@ -150,8 +150,9 @@ them, and **Help > Translation Guide** goes through the whole work step by step.
 - A project is a folder that can be synced between computers, used on several at
   the same time, or sent as a zip file.
 - A small review page for your own web server (`web/review`, PHP without any
-  libraries), where people review in a browser with a name and a password. Verdad
-  puts the project there and exchanges new work with it.
+  libraries), where people review in a browser with a name and a password. With
+  the same name and password they can get the project in Verdad and exchange new
+  work with one click.
 
 A project needs the Greek text as a file, `tr1894.sqlite3`, which isn't included.
 [`doc/greek-source-text.md`](doc/greek-source-text.md) tells how to make it, and
@@ -265,7 +266,8 @@ Important files and directories include:
 - `imports.db` and `imports/`: imported-document catalog and copied source files
 - `dictionaries/`: user-managed WikDict and morphology databases
 - `ai-services.conf`: AI services, models, and API keys. Keep this file private
-- `review-server.conf`: address and key of the review page. Keep this file private
+- `review-server.conf`: address of the review page, and its key or who is signed
+  in. Keep this file private
 - `drafting-log.jsonl`: every request that was made to an AI model for drafting
 - `translation-index/`: generated index of the translation projects
 - `tags.db`: tags for verses and resource entries, stored in the selected

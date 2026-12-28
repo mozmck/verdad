@@ -9,6 +9,7 @@
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/UiFontUtils.h"
+#include "ui/WebReviewDialog.h"
 #include "ui/WordingInput.h"
 
 #include <FL/Fl.H>
@@ -32,6 +33,7 @@ constexpr int kRowH = 25;
 constexpr int kGap = 2;
 constexpr int kNavW = 28;
 constexpr int kListW = 48;
+constexpr int kSyncW = 48;
 constexpr int kCompareW = 74;
 constexpr int kNumberW = 58;
 constexpr int kReasonsW = 116;
@@ -122,6 +124,9 @@ void ReviewPanel::build() {
     // Places are set in layout().
     project_ = new Fl_Button(x(), y(), 10, kRowH);
     on<&ReviewPanel::showMenu>(project_);
+    sync_ = new Fl_Button(x(), y(), kSyncW, kRowH, "Sync");
+    sync_->tooltip("Get new work from the review page, and send yours");
+    on<&ReviewPanel::sync>(sync_);
     filter_ = new Fl_Choice(x(), y(), 10, kRowH);
     filter_->add("Show all verses|Waiting for me|Not approved yet|Needing a second look|Approved");
     filter_->value(static_cast<int>(Filter::WaitingForMe));
@@ -213,8 +218,10 @@ void ReviewPanel::layout() {
     const int left = x() + kGap;
     const int width = std::max(60, w() - 2 * kGap);
     int top = y() + kGap;
-    const int filterW = std::min(190, width / 2);
-    project_->resize(left, top, width - filterW - kGap, kRowH);
+    const int filterW = std::min(190, (width - kSyncW) / 2);
+    const int projectW = std::max(20, width - filterW - kSyncW - 2 * kGap);
+    project_->resize(left, top, projectW, kRowH);
+    sync_->resize(left + projectW + kGap, top, kSyncW, kRowH);
     filter_->resize(left + width - filterW, top, filterW, kRowH);
 
     top += kRowH + kGap;
@@ -299,6 +306,10 @@ bool ReviewPanel::isOnTop() const {
 
 void ReviewPanel::showMenu() {
     workspace_->showMenu(project_);
+}
+
+void ReviewPanel::sync() {
+    web_review::sync(*app_, *workspace_);
 }
 
 // --- News about the project ----------------------------------------------------
@@ -387,7 +398,7 @@ void ReviewPanel::fillChoices() {
     bookChoice_->clear();
     chapterChoice_->clear();
     verseChoice_->clear();
-    const std::vector<Fl_Widget*> needProject{filter_, bookChoice_, chapterChoice_, verseChoice_,
+    const std::vector<Fl_Widget*> needProject{sync_, filter_, bookChoice_, chapterChoice_, verseChoice_,
                                               back_, on_, list_, compare_};
     for (auto* widget : needProject) isReady() ? widget->activate() : widget->deactivate();
     if (!isReady()) return;
@@ -1178,7 +1189,8 @@ void ReviewPanel::addComment() {
 }
 
 void ReviewPanel::decideFinally() {
-    if (!verse_ || !needsNote("Write the reason for the final decision in the note first.") ||
+    if (!verse_ || !workspace_->mayManage("make final decisions") ||
+        !needsNote("Write the reason for the final decision in the note first.") ||
         !workspace_->askPerson()) {
         return;
     }

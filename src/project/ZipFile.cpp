@@ -228,4 +228,26 @@ bool readZip(const std::filesystem::path& path,
     return true;
 }
 
+std::string gzipped(const std::string& data) {
+    // The fixed beginning, with neither a name nor a time.
+    std::string out("\x1f\x8b\x08\0\0\0\0\0\0\xff", 10);
+    const std::string packed = deflated(data);
+    if (!packed.empty() || data.empty()) {
+        out += packed.empty() ? std::string("\x03\0", 2) : packed;
+    } else {
+        // It doesn't get smaller, so it is stored in blocks as it is.
+        constexpr std::size_t kMostInBlock = 65535;
+        for (std::size_t at = 0; at < data.size(); at += kMostInBlock) {
+            const std::string block = data.substr(at, kMostInBlock);
+            out += at + block.size() == data.size() ? '\x01' : '\0';
+            put16(out, static_cast<unsigned>(block.size()));
+            put16(out, ~static_cast<unsigned>(block.size()));
+            out += block;
+        }
+    }
+    put32(out, checksum(data));
+    put32(out, static_cast<std::uint32_t>(data.size()));
+    return out;
+}
+
 } // namespace verdad

@@ -95,6 +95,22 @@ public:
     /// Ask for the name if it isn't known. False if the user gives none.
     bool askPerson();
 
+    /// Use another name from now on.
+    bool setPerson(const std::string& name);
+
+    /// Tell every view that the name is another one now.
+    void personChanged() { tellProject(); }
+
+    /// Whether this user may decide something for everybody in the project,
+    /// such as "make final decisions". If not, it says why.
+    bool mayManage(const std::string& what);
+
+    /// Whether this computer has the project with an ID.
+    bool hasProject(const std::string& id) const;
+
+    /// Open the project of a copy, and make it first if it isn't here.
+    bool openProject(const ProjectCopy& copy);
+
     /// Tell every view about records that were added just now.
     void workDone();
 
@@ -116,6 +132,7 @@ private:
     bool openFolder(const std::filesystem::path& path, bool quietly = false);
     bool openGreek();
     std::filesystem::path freeFolder(const std::string& name) const;
+    std::filesystem::path findProject(const std::string& id) const;  // or empty
 
     void newProject();
     void openOther();

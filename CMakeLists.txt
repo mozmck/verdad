@@ -846,6 +846,7 @@ if(BUILD_TESTING)
             src/project/ReviewServer.cpp
             src/project/UnicodeText.cpp
             src/project/VerseState.cpp
+            src/project/ZipFile.cpp
         )
         target_compile_definitions(verdad-review-server-tests PRIVATE
             VERDAD_PHP="${VERDAD_PHP}"
@@ -857,6 +858,7 @@ if(BUILD_TESTING)
         target_link_libraries(verdad-review-server-tests PRIVATE
             SQLite::SQLite3
             CURL::libcurl
+            ZLIB::ZLIB
             Threads::Threads
         )
         add_test(NAME review-server COMMAND verdad-review-server-tests)

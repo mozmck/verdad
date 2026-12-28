@@ -192,6 +192,7 @@ struct Computer {
     ProjectInfo info;
     ReviewServerSettings settings;
     ProjectDatabase project;
+    fs::path greekFile;  // for the server to pass on
     int runs = 0;
 
     Computer(const GreekSource& source, ProjectInfo which, ReviewServerSettings server)
@@ -208,6 +209,7 @@ struct Computer {
         ReviewServer::Exchange out;
         ReviewServer::Reference reference;
         reference.source = &greek;
+        reference.sourceFile = greekFile;
         reference.installed = std::move(bibles);
         reference.text = [](const std::string& bible, int verse) {
             return bible + " <text> of " + std::to_string(verse);
@@ -452,6 +454,150 @@ void testAccess(Server& server, const GreekSource& greek, Browsers& people) {
            "Eva is gone");
 }
 
+/// Somebody uses Verdad without the key, with their name and password.
+void testSigningIn(Server& server, const GreekSource& greek, const fs::path& greekFile,
+                   Browser& lead) {
+    Computer a(greek, {randomUuid(), "Shared", "gn"}, server.settings);
+    ReviewServer::Status status;
+    expect(a.server().publish(greek, {{"KJV", "King James Version", ""}}, status) &&
+               status.manages && status.source.empty(), "put it there");
+    const auto d1 = a.draft("one", 41004001);
+    a.draft("two", 41004002);
+    a.sync();
+
+    ReviewServerSettings anas{server.settings.url, "", "", ""};
+    ReviewServer visitor(anas, a.info);
+    expect(!visitor.look(status) && !visitor.signIn("Ana", "I am Beto", anas) &&
+               !anas.isComplete(), "a wrong password: " + visitor.lastError());
+    expect(visitor.signIn(" ana ", "long enough", anas) && anas.isComplete() &&
+               anas.person == "Ana" && anas.key.empty(),
+           "sign in: " + visitor.lastError());
+
+    // Get the project from the server.
+    ReviewServer hers(anas, a.info);
+    std::map<std::string, std::string> projects;
+    expect(hers.projects(projects) && projects[a.info.id] == "Shared", "the list of projects");
+    ProjectCopy copy;
+    expect(!hers.download(copy) && hers.lastError().find("key") != std::string::npos,
+           "the server doesn't have the source text yet: " + hers.lastError());
+    a.greekFile = greekFile;
+    expect(a.sync().source && !a.sync().source, "it is sent once");
+    std::string data;
+    std::string error;
+    expect(readWholeFile(greekFile, data, error) && hers.download(copy) && copy.greek == data &&
+               copy.info.id == a.info.id && copy.info.name == "Shared" &&
+               copy.info.language == "gn" && copy.records.empty(),
+           "get the project: " + hers.lastError());
+
+    // She gets everything, and sends her own work only.
+    Computer b(greek, a.info, anas);
+    b.greekFile = greekFile;
+    auto done = b.sync();
+    expect(done.received == 4 && done.sent == 0 && done.chapters == 0 && !done.source,
+           "she gets all the work");
+    expect(b.project.setting(kOthersManage) == "yes" && a.project.setting(kOthersManage).empty(),
+           "who may decide for everybody");
+    Reviewer ana(b.project, greek, "Ana");
+    expect(ana.approve(41004001, d1, "one", {}), ana.lastError());
+    expect(Reviewer(b.project, greek, "Beto").approve(41004001, d1, "one!", {}), "somebody else");
+    b.draft("three", 41004003);  // by "Lead", as if it came in a synced folder
+    done = b.sync();
+    expect(done.sent == 1 && done.refused == 0, "only her own work is sent");
+    done = b.sync();
+    expect(done.sent == 0 && done.received == 0, "and only once");
+    done = a.sync();
+    expect(done.received == 1 && done.receivedByAuthor["Ana"] == 1 &&
+               a.project.verseResult(41004001).state == VerseState::Approved,
+           "her decision arrives");
+
+    // A final decision waits until she is an administrator.
+    expect(ana.decideFinally(41004002, "", "two!", "So be it"), ana.lastError());
+    done = b.sync();
+    expect(done.sent == 0 && done.refused == 1 && done.problems.empty(), "no final decisions");
+    done = b.sync();
+    expect(done.refused == 0, "it isn't sent again and again");
+
+    // What another program than Verdad could try.
+    auto post = [&](const std::string& what, const std::string& contents) {
+        HttpRequest request;
+        request.url = server.settings.url + "api.php?do=" + what +
+                      (what.find("project=") == std::string::npos ? "&project=" + a.info.id : "");
+        request.headers = {"X-Verdad-Session: " + anas.session};
+        request.post = true;
+        request.content = contents;
+        return sendHttp(request);
+    };
+    auto sends = [&](const ProjectRecord& record) {
+        Json answer;
+        expect(Json::parse(post("add", recordToJson(record).dump()).body, answer, error), error);
+        return answer.find("added") && answer.find("added")->integer() == 1;
+    };
+    Json body = Json::object();
+    body.set("text", "Hello");
+    expect(sends(makeRecord(RecordKind::Comment, kVerse, "Ana", body)), "her own comment");
+    expect(!sends(makeRecord(RecordKind::Comment, kVerse, "Beto", body)), "in another name");
+    Json accept = Json::object();
+    accept.set("action", "accept");
+    accept.set("about", d1);
+    accept.set("source", greek.fingerprint(41004001));
+    Reviewer leads(a.project, greek, "Lead");
+    expect(leads.approve(41004001, d1, "one", {}), leads.lastError());
+    a.sync();
+    const std::string hisDecision = a.project.recordsForVerse(41004001).back().id;
+    expect(!sends(makeRecord(RecordKind::Review, 41004001, "Ana", accept, {hisDecision})),
+           "in place of somebody else's decision");
+    const auto run = a.project.liveRecords(RecordKind::Run).front().body.text("run");
+    expect(!sends(makeDraft(run, 41004004, "four", greek.fingerprint(41004004))),
+           "a draft in somebody else's run");
+    Json model = Json::object();
+    model.set("model", "hers");
+    expect(sends(makeRun("hers-1", "Ana", model)) &&
+               sends(makeDraft("hers-1", 41004004, "four", greek.fingerprint(41004004))),
+           "a draft of her own");
+    Json policy = Json::object();
+    policy.set("reviewers", 1);
+    expect(!sends(makeRecord(RecordKind::Policy, 0, "Ana", policy)), "the number of reviewers");
+    expect(post("chapter", "{\"chapter\":41004,\"mark\":\"x\",\"verses\":{}}").status == 403 &&
+               post("putsource&mark=x", "x").status == 403 &&
+               post("administrator", "{\"name\":\"Ana\"}").status == 403 &&
+               post("status", "{\"info\":{\"name\":\"Hers\"}}").status == 403 &&
+               post("status&project=" + randomUuid(), "{\"create\":true}").status == 404,
+           "what only administrators can do");
+
+    // An administrator without the key.
+    Json answer;
+    expect(lead.post("user", {{"action", "admin"}, {"name", "Ana"}}, answer) == 200, "promote");
+    done = b.sync();
+    expect(done.sent == 1 && done.refused == 0 && b.project.setting(kOthersManage).empty(),
+           "her final decision is sent now");
+    a.sync();
+    expect(a.project.verseResult(41004002).text == "two!", "and it arrives");
+    expect(hers.publish(greek, {{"KJV", "KJV", ""}, {"RVG", "RVG", ""}}, status) &&
+               status.bibles.size() == 2 && b.sync({"KJV", "RVG"}).chapters > 0,
+           "she chooses the Bibles: " + hers.lastError());
+    ReviewServer another(anas, {randomUuid(), "Another", "gn"});
+    expect(!(another.publish(greek, {}, status) && status.isThere),
+           "a new project needs the key");
+    HttpRequest damaged;
+    damaged.url = server.settings.url + "api.php?do=putsource&mark=x&project=" + a.info.id;
+    damaged.headers = {"X-Verdad-Key: " + server.settings.key};
+    damaged.post = true;
+    damaged.content = "x";
+    expect(sendHttp(damaged).status == 400 && hers.download(copy) && copy.greek == data,
+           "a damaged file doesn't take the place of a good one");
+
+    // A session ends with a new password.
+    expect(lead.post("user", {{"action", "reviewer"}, {"name", "Ana"}}, answer) == 200, "demote");
+    expect(lead.post("user", {{"action", "link"}, {"name", "Ana"}}, answer) == 200, "a new link");
+    const std::string link = answer.text("link");
+    expect(hers.look(status) && !status.manages, "still signed in");
+    Browser fresh(server.settings.url);
+    expect(fresh.post("password", {{"link", link}, {"password", "long enough"}}, answer) == 200,
+           "the same password again");
+    expect(!hers.look(status) && hers.lastError().find("Sign in again") != std::string::npos,
+           "she has to sign in again: " + hers.lastError());
+}
+
 /// The last test, because it locks this computer out.
 void testGuessing(const std::string& url) {
     Browser browser(url);
@@ -683,15 +829,21 @@ void testSettings(const fs::path& directory) {
     std::string error;
     expect(loadReviewServerSettings(file, settings, error) && !settings.isComplete(),
            "no settings yet");
-    settings = {"example.org/review", " abc def\n"};
+    settings = {"example.org/review", " abc def\n", "", ""};
     expect(saveReviewServerSettings(file, settings, error) &&
                loadReviewServerSettings(file, settings, error) && settings.key == "abcdef" &&
                settings.url == "https://example.org/review/",
            "settings are kept: " + error);
+    settings = {"https://example.org/", "", "Ana Mar\xC3\xAD" "a", "s-1_x"};
+    expect(saveReviewServerSettings(file, settings, error) &&
+               loadReviewServerSettings(file, settings, error) && settings.isComplete() &&
+               settings.key.empty() && settings.person == "Ana Mar\xC3\xAD" "a" &&
+               settings.session == "s-1_x",
+           "so is who is signed in: " + error);
     expect((fs::status(file).permissions() & (fs::perms::group_all | fs::perms::others_all)) ==
                fs::perms::none,
            "only this user can read them");
-    ReviewServer plain({"http://example.org/", "abc"}, {randomUuid(), "x", "gn"});
+    ReviewServer plain({"http://example.org/", "abc", "", ""}, {randomUuid(), "x", "gn"});
     ReviewServer::Status status;
     expect(!plain.look(status), "a key isn't sent over an open connection");
 }
@@ -726,6 +878,7 @@ int main(int argc, char** argv) {
         for (unsigned i = 0; i < rounds && failures == 0; ++i) {
             testRules(server, greek, people, first + i);
         }
+        if (failures == 0) testSigningIn(server, greek, file, people.at("Lead"));
         if (failures == 0) testGuessing(server.settings.url);
     }
     greek.close();

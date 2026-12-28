@@ -7,10 +7,12 @@ declare(strict_types=1);
  * Verdad fetches those records and sends its own.
  *
  * Every project is one SQLite file in a folder that the web server doesn't
- * show, and the users of the site are in another one. Verdad signs in with the
- * key in that folder. Run "php api.php" on the server to make the key or to
- * see it. People sign in with a name and a password. An administrator adds
- * them, and they choose the password themselves with a link that works once.
+ * show, and the users of the site are in another one. People sign in with a
+ * name and a password, on the page or in Verdad. An administrator adds them,
+ * and they choose the password themselves with a link that works once.
+ *
+ * Whoever runs the server uses the key in that folder in Verdad instead. It
+ * allows everything. Run "php api.php" on the server to make it or to see it.
  */
 
 require __DIR__ . '/rules.php';
@@ -100,6 +102,11 @@ function newId(): string
     $bytes = random_bytes(16);
     $bytes[6] = chr(ord($bytes[6]) & 0x0F | 0x40);
     $bytes[8] = chr(ord($bytes[8]) & 0x3F | 0x80);
+    return idFrom($bytes);
+}
+
+function idFrom(string $bytes): string
+{
     return vsprintf('%s%s-%s-%s-%s-%s%s%s', str_split(bin2hex($bytes), 4));
 }
 
@@ -232,13 +239,17 @@ function versesWithWork(PDO $db, int $first = 0, int $last = PHP_INT_MAX): array
                  [$first, $last])->fetchAll(PDO::FETCH_COLUMN);
 }
 
+function recordWith(PDO $db, string $id): ?array
+{
+    $line = query($db, 'SELECT line FROM records WHERE id = ?', [$id])->fetchColumn();
+    return $line === false ? null : json_decode($line, true);
+}
+
 /** Keep a record that isn't here yet, and say what became of it. */
 function keep(PDO $db, array $record, string $line): string
 {
-    $known = query($db, 'SELECT line FROM records WHERE id = ?', [$record['id']])->fetchColumn();
-    if ($known !== false) {
-        return sorted(json_decode($known, true)) === sorted($record) ? 'here' : 'different';
-    }
+    $known = recordWith($db, $record['id']);
+    if ($known) return sorted($known) === sorted($record) ? 'here' : 'different';
     query($db, 'INSERT INTO records (id, kind, verse, line) VALUES (?, ?, ?, ?)',
           [$record['id'], $record['kind'], $record['verse'], $line]);
     if ($record['kind'] === 'run') {
@@ -271,13 +282,44 @@ function checkKey(): void
     }
 }
 
-/** What the server has. The project's details come with the request. */
-function status(string $project): never
+/**
+ * Who sends a request of Verdad: a user who is signed in there, or null for
+ * somebody with the key, who may do everything.
+ */
+function sender(): ?array
+{
+    $secret = $_SERVER['HTTP_X_VERDAD_SESSION'] ?? '';
+    if ($secret === '') {
+        checkKey();
+        return null;
+    }
+    $users = openUsers();
+    $user = signedIn($users, $secret);
+    // Whoever syncs now and then stays signed in.
+    $until = time() + SESSION_DAYS * DAY;
+    if (query($users, 'UPDATE sessions SET until = ? WHERE secret = ? AND until < ?',
+              [$until, hash('sha256', $secret), $until - DAY])->rowCount() > 0) {
+        noteVisit($users, $user);
+    }
+    return $user;
+}
+
+function mustManage(?array $sender): void
+{
+    if ($sender && !$sender['admin']) fail(403, 'Only an administrator can do this.');
+}
+
+/**
+ * What the server has. The project's details come with the request. Only
+ * somebody with the key can put a new project here.
+ */
+function status(string $project, ?array $sender): never
 {
     $request = request();
-    $db = openProject($project, ($request['create'] ?? false) === true);
+    $db = openProject($project, ($request['create'] ?? false) === true && !$sender);
     $info = $request['info'] ?? [];
     if ($info) {
+        mustManage($sender);
         $db->exec('BEGIN IMMEDIATE');
         query($db, 'INSERT OR REPLACE INTO settings VALUES (?, ?)',
               ['info', toJson($info + info($db))]);
@@ -285,6 +327,10 @@ function status(string $project): never
     }
     answer(['copy' => setting($db, 'copy'),
             'last' => lastPosition($db),
+            'name' => info($db)['name'] ?? '',
+            'language' => info($db)['language'] ?? '',
+            'manages' => !$sender || $sender['admin'],
+            'source' => is_file(sourceFile($project)) ? setting($db, 'source') : '',
             'bibles' => info($db)['bibles'] ?? null,
             'chapters' => (object)$db->query('SELECT chapter, mark FROM chapters')
                 ->fetchAll(PDO::FETCH_KEY_PAIR)]);
@@ -306,13 +352,86 @@ function sendRecords(PDO $db): never
     exit;
 }
 
+/** The source text of a project, packed, for computers that get the project. */
+function sourceFile(string $project): string
+{
+    global $folder;
+    return "$folder/$project.source.gz";
+}
+
+function sendSource(string $project): never
+{
+    $file = sourceFile($project);
+    if (!isId($project) || !is_file($file)) {
+        fail(404, 'The Greek or Hebrew text of this project isn\'t on the server yet. Somebody ' .
+                  'with the key has to sync first.');
+    }
+    ini_set('zlib.output_compression', '0');
+    header('Content-Type: application/octet-stream');
+    if (str_contains($_SERVER['HTTP_ACCEPT_ENCODING'] ?? '', 'gzip')) {
+        header('Content-Encoding: gzip');
+        header('Content-Length: ' . filesize($file));
+        readfile($file);
+    } else {
+        readgzfile($file);
+    }
+    exit;
+}
+
+function putSource(PDO $db, string $project): never
+{
+    global $folder;
+    $mark = (string)($_GET['mark'] ?? '');
+    $new = tempnam($folder, 'new');
+    copy('php://input', $new);
+    if (hash_file('sha1', "compress.zlib://$new") !== $mark) {
+        unlink($new);
+        fail(400, 'The file didn\'t arrive as it was sent.');
+    }
+    rename($new, sourceFile($project));
+    query($db, 'INSERT OR REPLACE INTO settings VALUES (?, ?)', ['source', $mark]);
+    answer(['ok' => true]);
+}
+
+/** The ID that Verdad gives to a name (nameUuid in Digest.cpp). */
+function nameId(string $name): string
+{
+    $space = hex2bin('31a4ed7197834711a640ebdce49c8224');
+    $bytes = substr(sha1($space . $name, true), 0, 16);
+    $bytes[6] = chr(ord($bytes[6]) & 0x0F | 0x50);
+    $bytes[8] = chr(ord($bytes[8]) & 0x3F | 0x80);
+    return idFrom($bytes);
+}
+
+/**
+ * Whether a user made this record and may send it. Work of others that is on
+ * the same computer has to come from them, or from somebody with the key.
+ */
+function isTheirs(PDO $db, array $record, array $user): bool
+{
+    $kind = $record['kind'];
+    if (in_array($kind, ['settle', 'policy', 'assign'], true) && !$user['admin']) return false;
+    $author = $record['author'];
+    // A draft belongs to whoever started its run.
+    if (in_array($kind, ['draft', 'check'], true) && str_starts_with($author, 'run:')) {
+        $author = recordWith($db, nameId($author))['author'] ?? '';
+    }
+    if ($author !== $user['name']) return false;
+    if (in_array($kind, ['settle', 'policy', 'term'], true)) return true;
+    // Nobody can take back what somebody else decided.
+    foreach ($record['replaces'] as $id) {
+        if (!is_string($id) || (recordWith($db, $id)['author'] ?? '') !== $author) return false;
+    }
+    return true;
+}
+
 /**
  * Add records, one on each line. Verdad has checked them, and checks what it
  * gets from here, so only what this program relies on is checked again.
  */
-function addRecords(PDO $db): never
+function addRecords(PDO $db, ?array $sender): never
 {
-    $added = 0;
+    $added = $refused = 0;
     $problems = $verses = [];
     $policy = false;
     $db->exec('BEGIN IMMEDIATE');
@@ -325,6 +444,11 @@ function addRecords(PDO $db): never
                 is_array($record['body'] ?? null) && is_array($record['replaces'] ?? null) &&
                 array_key_exists('verse', $record) &&
                 ($record['verse'] === null || is_int($record['verse']));
+        if ($good && $sender && !recordWith($db, $record['id']) &&
+            !isTheirs($db, $record, $sender)) {
+            ++$refused;
+            continue;
+        }
         $result = $good ? keep($db, $record, $line) : 'unreadable';
         if ($result === 'added') {
             ++$added;
@@ -339,7 +463,7 @@ function addRecords(PDO $db): never
     }
     updateStates($db, $policy ? versesWithWork($db) : $verses);
     $db->exec('COMMIT');
-    answer(['added' => $added, 'last' => lastPosition($db),
+    answer(['added' => $added, 'refused' => $refused, 'last' => lastPosition($db),
             'problems' => array_slice($problems, 0, 20)]);
 }
 
@@ -415,6 +539,11 @@ function newLink(PDO $users, string $login): string
     return $link;
 }
 
+function cookie(): string
+{
+    return (string)($_COOKIE[COOKIE] ?? '');
+}
+
 function setCookieTo(string $value): void
 {
     setcookie(COOKIE, $value, [
@@ -426,27 +555,34 @@ function setCookieTo(string $value): void
     ]);
 }
 
-function beginSession(PDO $users, string $login): void
+/** Sign a user in. The secret takes the place of the password from now on. */
+function newSession(PDO $users, array $user): string
 {
     $secret = secret(24);
     query($users, 'DELETE FROM sessions WHERE until < ?', [time()]);
     query($users, 'INSERT INTO sessions VALUES (?, ?, ?)',
-          [hash('sha256', $secret), $login, time() + SESSION_DAYS * DAY]);
-    setCookieTo($secret);
+          [hash('sha256', $secret), $user['login'], time() + SESSION_DAYS * DAY]);
+    noteVisit($users, $user);
+    return $secret;
+}
+
+function noteVisit(PDO $users, array $user): void
+{
+    query($users, 'UPDATE users SET seen = ? WHERE login = ?',
+          [gmdate('Y-m-d\TH:i:s\Z'), $user['login']]);
 }
 
 /** The user who is signed in. */
-function user(PDO $users): array
+function signedIn(PDO $users, string $secret): array
 {
     $user = query($users, 'SELECT users.* FROM users JOIN sessions USING (login) ' .
-        'WHERE sessions.secret = ? AND sessions.until > ?',
-                  [hash('sha256', (string)($_COOKIE[COOKIE] ?? '')), time()])
+        'WHERE sessions.secret = ? AND sessions.until > ?', [hash('sha256', $secret), time()])
         ->fetch(PDO::FETCH_ASSOC);
     return $user ?: fail(401, 'Please sign in.');
 }
 
-/** Sign in with a name and a password. Guessing is slowed down. */
-function enter(PDO $users): array
+/** The user with the name and the password. Guessing is slowed down. */
+function checkPassword(PDO $users): array
 {
     $request = request();
     $login = loginOf(cleanText(textIn($request, 'name'), ''));
@@ -467,7 +603,6 @@ function enter(PDO $users): array
         query($users, 'INSERT INTO failures VALUES (?, ?, ?)', [$login, $ip, time()]);
         fail(401, 'This name and password don\'t belong together.');
     }
-    beginSession($users, $login);
     return $user;
 }
 
@@ -484,7 +619,7 @@ function choosePassword(PDO $users): array
 {
     $request = request();
     $link = textIn($request, 'link');
-    $user = $link === '' ? user($users) : linkOwner($users, $link);
+    $user = $link === '' ? signedIn($users, cookie()) : linkOwner($users, $link);
     if ($link === '' && !password_verify(textIn($request, 'old'), $user['password'])) {
         fail(403, 'The old password isn\'t right.');
     }
@@ -496,7 +631,6 @@ function choosePassword(PDO $users): array
     query($users, 'UPDATE users SET password = ?, link = \'\', until = 0 WHERE login = ?',
           [password_hash($password, PASSWORD_DEFAULT), $user['login']]);
     query($users, 'DELETE FROM sessions WHERE login = ?', [$user['login']]);
-    beginSession($users, $user['login']);
     return $user;
 }
 
@@ -567,8 +701,7 @@ function projects(): array
 /** What there is to do in each chapter. */
 function overview(PDO $users, array $user): never
 {
-    query($users, 'UPDATE users SET seen = ? WHERE login = ?',
-          [gmdate('Y-m-d\TH:i:s\Z'), $user['login']]);
+    noteVisit($users, $user);
     $person = $user['name'];
     $me = ['person' => $person, 'admin' => (bool)$user['admin']];
     $projects = projects();
@@ -664,38 +797,50 @@ function decide(PDO $db, array $user): never
 $do = (string)($_GET['do'] ?? '');
 $project = (string)($_GET['project'] ?? '');
 $isPost = $_SERVER['REQUEST_METHOD'] === 'POST';
-if ($isPost !== !in_array($do, ['records', 'start', 'show', 'users'], true)) {
+if ($isPost !== !in_array($do, ['records', 'projects', 'source', 'start', 'show', 'users'], true)) {
     fail(405, 'The request can\'t be read.');
 }
 if ($isPost && !in_array($_SERVER['HTTP_SEC_FETCH_SITE'] ?? 'same-origin', ['same-origin', 'none'],
                          true)) {
     fail(403, 'This request comes from another site.');
 }
-if (in_array($do, ['status', 'records', 'add', 'chapter', 'administrator'], true)) {
-    checkKey();
+if (in_array($do, ['status', 'records', 'add', 'chapter', 'projects', 'source', 'putsource',
+                   'administrator'], true)) {
+    $sender = sender();
+    if (in_array($do, ['chapter', 'putsource'], true)) mustManage($sender);
+    if ($do === 'administrator') checkKey();
     match ($do) {
-        'status' => status($project),
+        'status' => status($project, $sender),
         'records' => sendRecords(openProject($project)),
-        'add' => addRecords(openProject($project)),
+        'add' => addRecords(openProject($project), $sender),
         'chapter' => putChapter(openProject($project)),
+        'projects' => answer(['projects' => (object)projects()]),
+        'source' => sendSource($project),
+        'putsource' => putSource(openProject($project), $project),
         'administrator' => administrator(),
     };
 }
 $users = openUsers();
 switch ($do) {
-    case 'enter':
-        overview($users, enter($users));
+    case 'login':  // in Verdad
+        $user = checkPassword($users);
+        answer(['name' => $user['name'], 'session' => newSession($users, $user)]);
+    case 'enter':  // on the page
+        $user = checkPassword($users);
+        setCookieTo(newSession($users, $user));
+        overview($users, $user);
     case 'welcome':
         answer(['name' => linkOwner($users, textIn(request(), 'link'))['name']]);
     case 'password':
-        overview($users, choosePassword($users));
+        $user = choosePassword($users);
+        setCookieTo(newSession($users, $user));
+        overview($users, $user);
     case 'leave':
-        query($users, 'DELETE FROM sessions WHERE secret = ?',
-              [hash('sha256', (string)($_COOKIE[COOKIE] ?? ''))]);
+        query($users, 'DELETE FROM sessions WHERE secret = ?', [hash('sha256', cookie())]);
         setCookieTo('');
         answer(['ok' => true]);
 }
-$user = user($users);
+$user = signedIn($users, cookie());
 switch ($do) {
     case 'start':
         overview($users, $user);

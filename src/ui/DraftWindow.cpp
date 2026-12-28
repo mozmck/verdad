@@ -733,8 +733,12 @@ void DraftWindow::showDrafts(bool keepPosition) {
 
 bool DraftWindow::saveStyle() {
     ProjectDatabase& project = workspace_->project();
+    const std::string style = trimmedText(style_->value());
+    if (style != project.policy().text("style") && !workspace_->mayManage("change the style")) {
+        return false;
+    }
     Json changes = Json::object();
-    changes.set("style", trimmedText(style_->value()));
+    changes.set("style", style);
     if (project.changePolicy(workspace_->person(), changes)) return true;
     fl_alert("%s", project.lastError().c_str());
     return false;

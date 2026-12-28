@@ -6,17 +6,18 @@ namespace verdad {
 class TranslationWorkspace;
 class VerdadApp;
 
-/// Reviewing the open translation project in a browser, on a page that the
-/// user has on a web server.
+/// The page on a web server where people review a translation project in a
+/// browser, and through which Verdad exchanges work with others.
 namespace web_review {
 
-/// Whether this computer knows the address and the key of the page.
+/// Whether this computer knows the address of the page and may use it.
 bool isSetUp(VerdadApp& app);
 
-/// Let the user set up the page, choose who reviews on it, and sync.
+/// Let the user sign in, put a project on the page or get one, and sync.
 void openDialog(VerdadApp& app, TranslationWorkspace& workspace);
 
-/// Exchange new work with the page, and say how it went.
+/// Exchange new work with the page, and say how it went. Opens the dialog if
+/// the user has to sign in first.
 void sync(VerdadApp& app, TranslationWorkspace& workspace);
 
 } // namespace web_review

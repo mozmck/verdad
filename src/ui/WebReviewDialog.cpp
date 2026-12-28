@@ -17,6 +17,7 @@
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Menu_Button.H>
 #include <FL/Fl_Return_Button.H>
+#include <FL/Fl_Round_Button.H>
 #include <FL/Fl_Secret_Input.H>
 #include <FL/filename.H>
 #include <FL/fl_ask.H>
@@ -25,6 +26,7 @@
 #include <atomic>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -36,7 +38,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr int kWidth = 640;
-constexpr int kHeight = 344;
+constexpr int kHeight = 376;
 constexpr int kLeft = 16;
 constexpr int kFields = 120;
 
@@ -132,6 +134,12 @@ std::vector<PageBible> installedBibles(VerdadApp& app) {
 bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
                   const ReviewServerSettings& settings, ReviewServer::Exchange& out,
                   std::string& error) {
+    if (settings.key.empty() && settings.person != workspace.person()) {
+        error = "You are signed in to the review page as " + settings.person + ", but your name in "
+                "Verdad is " + workspace.person() + ".\nOnly work under the same name can be sent. "
+                "Sign in again with \"Review Page\" in the Project menu.";
+        return false;
+    }
     bool ok = false;
     std::vector<std::string> installed;
     for (const auto& bible : installedBibles(app)) installed.push_back(bible.name);
@@ -155,6 +163,7 @@ bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
         }
         ReviewServer::Reference reference;
         reference.source = &source;
+        reference.sourceFile = folder.greekPath();
         reference.installed = installed;
         reference.text = [&](const std::string& bible, int verse) {
             return readBibleText(app, bible, books, verse);
@@ -186,6 +195,11 @@ std::string resultText(const ReviewServer::Exchange& done) {
         out += "Greek and Bibles sent for " + countedText(done.chapters, "chapter", "chapters") +
                ". ";
     }
+    if (done.source) out += "The Greek text was sent for people who get the project there. ";
+    if (done.refused > 0) {
+        out += "The page didn't take " + countedText(done.refused, "record", "records") +
+               ": only administrators can make final decisions and change the project's settings. ";
+    }
     if (out.empty()) out = "Nothing new on either side. ";
     if (!done.problems.empty()) {
         out += "\nSome of the work can't be used: " + done.problems.front();
@@ -199,7 +213,7 @@ public:
         : app_(app)
         , workspace_(workspace)
         , installed_(installedBibles(app))
-        , dialog_(kWidth, kHeight, "Review in a Browser") {
+        , dialog_(kWidth, kHeight, "Review Page") {
         std::string error;
         if (!loadReviewServerSettings(settingsFile(app_), settings_, error)) {
             fl_alert("%s", error.c_str());
@@ -242,17 +256,38 @@ private:
         url_->value(settings_.url.c_str());
         url_->tooltip("The address of the review page on your web server, such as "
                       "https://www.example.org/review/");
-        label(kLeft, 44, kFields - kLeft, 26, "Key");
-        key_ = new Fl_Secret_Input(kFields, 44, right - kFields - 108, 26);
+        label(kLeft, 44, kFields - kLeft, 26, "Sign in with");
+        withPassword_ = new Fl_Round_Button(kFields, 44, 170, 26, "Name and password");
+        withKey_ = new Fl_Round_Button(kFields + 180, 44, 200, 26, "Key of the server");
+        withPassword_->tooltip("The ones you have on the page");
+        withKey_->tooltip("For whoever runs the server. The key allows everything.");
+        for (auto* choice : {withPassword_, withKey_}) {
+            choice->type(FL_RADIO_BUTTON);
+            on<&Controller::changeWay>(choice);
+        }
+        (settings_.key.empty() ? withPassword_ : withKey_)->setonly();
+
+        const int fields = right - kFields - 108;
+        way_ = label(kLeft, 76, kFields - kLeft, 26);
+        name_ = new Fl_Input(kFields, 76, fields / 2 - 40, 26);
+        name_->value((settings_.person.empty() ? workspace_.person() : settings_.person).c_str());
+        passwordLabel_ = label(kFields + fields / 2 - 32, 76, 72, 26, "Password");
+        password_ = new Fl_Secret_Input(kFields + fields / 2 + 40, 76,
+                                        fields - fields / 2 - 40, 26);
+        key_ = new Fl_Secret_Input(kFields, 76, fields, 26);
         key_->tooltip("The key that the server made when the page was installed. It is saved on "
                       "this computer only.");
-        connect_ = button(right - 100, 44, 100, "Connect", "Save the address and the key, and "
-                          "ask the server what it has");
+        for (auto* input : {password_, key_}) {
+            // The Enter key isn't for closing the window here.
+            input->when(FL_WHEN_ENTER_KEY_ALWAYS);
+            on<&Controller::connect>(input);
+        }
+        connect_ = button(right - 100, 76, 100, "", "Save this, and ask the server what it has");
         on<&Controller::connect>(connect_);
-        keyNote_ = label(kFields, 72, right - kFields, 22);
+        note_ = label(kFields, 104, right - kFields, 22);
 
-        label(kLeft, 102, kFields - kLeft, 26, "Bibles to show");
-        bibles_ = new Fl_Menu_Button(kFields, 102, right - kFields, 26);
+        label(kLeft, 134, kFields - kLeft, 26, "Bibles to show");
+        bibles_ = new Fl_Menu_Button(kFields, 134, right - kFields, 26);
         bibles_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
         bibles_->tooltip("These Bibles are copied to your web server for the reviewers. Choose "
                          "only Bibles that may be passed on.");
@@ -260,17 +295,18 @@ private:
             static_cast<Controller*>(data)->changeBible();
         }, this);
 
-        label(kLeft, 142, right - kLeft, 40,
-              "People sign in on the page with a name and a password. As an administrator you "
-              "add them there, under your name and \"Users\".");
-        page_ = button(kLeft, 188, 150, "Open the Page", "Open the review page in your browser");
+        help_ = label(kLeft, 172, right - kLeft, 40);
+        page_ = button(kLeft, 218, 130, "Open the Page", "Open the review page in your browser");
         on<&Controller::openPage>(page_);
-        admin_ = button(kLeft + 158, 188, 200, "Administrator Login...",
+        get_ = button(kLeft + 138, 218, 130, "Get a Project...",
+                      "Get a project from the server that this computer doesn't have");
+        on<&Controller::getProject>(get_);
+        admin_ = button(kLeft + 276, 218, 190, "Administrator Login...",
                         "Become an administrator of the page, or choose a new password if you "
                         "have forgotten yours");
         on<&Controller::makeAdministrator>(admin_);
 
-        message_ = new Fl_Box(kLeft, 228, right - kLeft, 60);
+        message_ = new Fl_Box(kLeft, 258, right - kLeft, 62);
         message_->box(FL_DOWN_BOX);
         message_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP | FL_ALIGN_CLIP);
         sync_ = new Fl_Button(kLeft, kHeight - 42, 200, 28);
@@ -289,18 +325,54 @@ private:
         active ? widget->activate() : widget->deactivate();
     }
 
+    bool usesKey() const { return withKey_->value() != 0; }
+
+    static void setShown(Fl_Widget* widget, bool shown) { shown ? widget->show() : widget->hide(); }
+
     void showState() {
-        const std::string note =
-            settings_.key.empty()
-                ? "The server shows its key when you install the page. Paste it here."
-                : "The key is " + keyHint(settings_.key) + "  To replace it, paste another one.";
-        setPlainLabel(keyNote_, note);
+        const bool withKey = usesKey();
+        setShown(key_, withKey);
+        setShown(admin_, withKey);
+        setShown(name_, !withKey);
+        setShown(passwordLabel_, !withKey);
+        setShown(password_, !withKey);
+        way_->label(withKey ? "Key" : "Name");
+        connect_->label(withKey ? "Connect" : "Sign In");
+        if (withKey) {
+            setPlainLabel(note_, settings_.key.empty()
+                                     ? "The server shows its key when you install the page."
+                                     : "The key is " + keyHint(settings_.key) +
+                                           "  To replace it, paste another one.");
+            help_->label("People sign in with a name and a password. As an administrator you add "
+                         "them on the page, under your name and \"Users\".");
+        } else {
+            setPlainLabel(note_, settings_.session.empty()
+                                     ? "You aren't signed in on this computer."
+                                     : "You are signed in as " + settings_.person + ".");
+            help_->label("Use the name and the password that you have on the page. An "
+                         "administrator of the page adds you there. Your work is sent under this "
+                         "name.");
+        }
+        const bool canSync = workspace_.folder().isOpen() && (status_.isThere || withKey);
         setActive(page_, connected_);
+        setActive(get_, connected_);
         setActive(admin_, connected_);
-        setActive(sync_, connected_);
-        setActive(bibles_, connected_);
-        sync_->label(connected_ && !status_.isThere ? "Put the Project There..." : "Sync Now");
+        setActive(sync_, connected_ && canSync);
+        setActive(bibles_, connected_ && (status_.isThere ? status_.manages : withKey));
+        sync_->label(connected_ && canSync && !status_.isThere ? "Put the Project There..."
+                                                               : "Sync Now");
         showBibles();
+        dialog_.redraw();
+    }
+
+    /// The name and password, or the key. What is saved stays until the user
+    /// signs in in the other way.
+    void changeWay() {
+        connected_ = false;
+        status_ = {};
+        say("");
+        if (usesKey() ? !settings_.key.empty() : !settings_.session.empty()) connect();
+        else showState();
     }
 
     void showBibles() {
@@ -353,43 +425,171 @@ private:
     }
 
     /// Ask the server something in the background.
-    bool ask(const std::function<bool(ReviewServer&)>& question) {
+    bool ask(const ReviewServerSettings& settings, const std::string& project,
+             const std::function<bool(ReviewServer&, const Say&)>& question) {
         bool ok = false;
+        bool signedOut = false;
         std::string error;
-        runSlowly("Review Page", [&](const Stopped& stopped, const Say&) {
-            ReviewServer server(settings_, workspace_.folder().info(), stopped);
-            ok = question(server);
+        ProjectInfo info = workspace_.folder().info();
+        if (!project.empty()) info.id = project;
+        runSlowly("Review Page", [&](const Stopped& stopped, const Say& tell) {
+            ReviewServer server(settings, info, stopped);
+            ok = question(server, tell);
             error = server.lastError();
+            signedOut = server.isSignedOut();
         });
+        if (signedOut) {
+            settings_.session.clear();
+            connected_ = false;
+            error = "You aren't signed in any more. Enter your password again.";
+            showState();
+        }
         if (!ok) say(error);
         return ok;
     }
 
+    bool ask(const std::function<bool(ReviewServer&)>& question) {
+        return ask(settings_, "",
+                   [&](ReviewServer& server, const Say&) { return question(server); });
+    }
+
     void connect() {
-        settings_.url = cleanPageUrl(url_->value());
-        url_->value(settings_.url.c_str());
-        const std::string key = cleanKey(key_->value());
-        if (!key.empty()) settings_.key = key;
-        key_->value("");
         connected_ = false;
         status_ = {};
-        if (!settings_.isComplete()) {
+        url_->value(cleanPageUrl(url_->value()).c_str());
+        if (!(usesKey() ? useKey() : signIn())) return showState();
+        look();
+    }
+
+    bool useKey() {
+        const std::string key = cleanKey(key_->value());
+        key_->value("");
+        ReviewServerSettings next;
+        next.url = url_->value();
+        // The key isn't for any other address.
+        next.key = key.empty() && next.url == settings_.url ? settings_.key : key;
+        if (!next.isComplete()) {
             say("Enter the address of the page and its key.");
-            return showState();
+            return false;
         }
+        settings_ = next;
+        return true;
+    }
+
+    bool signIn() {
+        const std::string name = trimmedText(name_->value());
+        const std::string password = password_->value();
+        const std::string url = url_->value();
+        password_->value("");
+        // Nothing new was entered.
+        if (password.empty() && !settings_.session.empty() && url == settings_.url &&
+            name == settings_.person) {
+            return true;
+        }
+        if (url.empty() || name.empty() || password.empty()) {
+            say("Enter the address of the page, and your name and password there.");
+            return false;
+        }
+        if (!settings_.key.empty() &&
+            fl_choice("This computer has the key of the server.\nIf you sign in with a name and a "
+                      "password, the key is removed from this computer.",
+                      "Cancel", "Sign In", nullptr) != 1) {
+            return false;
+        }
+        ReviewServerSettings next;
+        next.url = url;
+        if (!ask(next, "", [&](ReviewServer& server, const Say&) {
+                return server.signIn(name, password, next);
+            })) {
+            return false;
+        }
+        const std::string before = workspace_.person();
+        if (before != next.person) {
+            if (!before.empty() &&
+                fl_choice("Your name in Verdad is \"%s\", but on the page it is \"%s\".\nBoth have "
+                          "to be the same. What you do in Verdad from now on will be under "
+                          "\"%s\".",
+                          "Cancel", "Change My Name", nullptr, before.c_str(),
+                          next.person.c_str(), next.person.c_str()) != 1) {
+                say("You aren't signed in, because the names are different.");
+                return false;
+            }
+            if (!workspace_.setPerson(next.person)) return false;
+            workspace_.personChanged();
+        }
+        name_->value(next.person.c_str());
+        settings_ = next;
+        return true;
+    }
+
+    /// Ask what the server has, and save the settings if it answers.
+    void look() {
         ReviewServer::Status status;
         if (ask([&](ReviewServer& server) { return server.look(status); })) {
             connected_ = true;
             status_ = status;
             chosen_ = status_.biblesChosen ? status_.bibles : usualBibles(installed_);
+            if (!status_.isThere && !usesKey()) chosen_.clear();
             biblesChanged_ = !status_.biblesChosen;
             std::string error;
             if (!saveReviewServerSettings(settingsFile(app_), settings_, error)) say(error);
-            else say(status_.isThere
-                         ? "Connected. The project is on the page."
-                         : "Connected. This project isn't on the page yet.");
+            else say(whatIsThere());
         }
         showState();
+    }
+
+    std::string whatIsThere() const {
+        const std::string start = usesKey() ? "Connected. " : "You are signed in. ";
+        if (status_.isThere) return start + "The project is on the page.";
+        if (!workspace_.folder().isOpen()) {
+            return start + "To get a project from the page, click \"Get a Project\".";
+        }
+        return start + (usesKey() ? "This project isn't on the page yet."
+                                  : "The project that is open here isn't on the page. Somebody "
+                                    "with the key has to put it there.");
+    }
+
+    void getProject() {
+        std::map<std::string, std::string> there;
+        if (!ask([&](ReviewServer& server) { return server.projects(there); })) return;
+        std::vector<std::pair<std::string, std::string>> missing;
+        for (const auto& [id, name] : there) {
+            if (!workspace_.hasProject(id)) missing.emplace_back(id, name);
+        }
+        if (missing.empty()) {
+            return say(there.empty() ? "There is no project on the page yet."
+                                     : "This computer has every project of the page already. You "
+                                       "find them in the Project menu.");
+        }
+        std::size_t picked = 0;
+        if (missing.size() > 1) {
+            Fl_Group::current(nullptr);
+            Fl_Menu_Button menu(get_->x(), get_->y(), get_->w(), get_->h());
+            for (const auto& [id, name] : missing) {
+                menu.add(module_choice::previewMenuLabel("", name, 80).c_str());
+            }
+            const Fl_Menu_Item* item = menu.popup();
+            if (!item) return;
+            picked = static_cast<std::size_t>(menu.value());
+        }
+        const auto [id, name] = missing[picked];
+        if (missing.size() == 1 &&
+            fl_choice("Get the project \"%s\" from the page?\nIt comes with the Greek text and all "
+                      "drafts, reviews and notes.",
+                      "Cancel", "Get It", nullptr, name.c_str()) != 1) {
+            return;
+        }
+        ProjectCopy copy;
+        if (!ask(settings_, id, [&](ReviewServer& server, const Say& tell) {
+                tell("Getting the Greek text...");
+                return server.download(copy);
+            }) || !workspace_.openProject(copy)) {
+            return;
+        }
+        look();
+        if (!connected_ || !status_.isThere) return;
+        exchange();
+        if (!workspace_.person().empty()) workspace_.setPerson(workspace_.person());
     }
 
     void sync() {
@@ -415,6 +615,10 @@ private:
             status_ = status;
             biblesChanged_ = false;
         }
+        exchange();
+    }
+
+    void exchange() {
         ReviewServer::Exchange done;
         std::string error;
         const bool ok = exchangeWork(app_, workspace_, settings_, done, error);
@@ -462,11 +666,19 @@ private:
 
     Fl_Double_Window dialog_;
     Fl_Input* url_ = nullptr;
+    Fl_Round_Button* withPassword_ = nullptr;
+    Fl_Round_Button* withKey_ = nullptr;
+    Fl_Box* way_ = nullptr;
+    Fl_Input* name_ = nullptr;
+    Fl_Box* passwordLabel_ = nullptr;
+    Fl_Secret_Input* password_ = nullptr;
     Fl_Secret_Input* key_ = nullptr;
     Fl_Button* connect_ = nullptr;
-    Fl_Box* keyNote_ = nullptr;
+    Fl_Box* note_ = nullptr;
     Fl_Menu_Button* bibles_ = nullptr;
+    Fl_Box* help_ = nullptr;
     Fl_Button* page_ = nullptr;
+    Fl_Button* get_ = nullptr;
     Fl_Button* admin_ = nullptr;
     Fl_Box* message_ = nullptr;
     Fl_Button* sync_ = nullptr;
@@ -483,9 +695,11 @@ bool web_review::isSetUp(VerdadApp& app) {
 void web_review::openDialog(VerdadApp& app, TranslationWorkspace& workspace) {
     Fl_Group::current(nullptr);
     Controller(app, workspace).open();
+    app.savePreferences();  // perhaps with another name or project
 }
 
 void web_review::sync(VerdadApp& app, TranslationWorkspace& workspace) {
+    if (!isSetUp(app)) return openDialog(app, workspace);
     ReviewServerSettings settings;
     std::string error;
     if (!loadReviewServerSettings(settingsFile(app), settings, error)) {

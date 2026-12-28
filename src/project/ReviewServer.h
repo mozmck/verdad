@@ -15,11 +15,15 @@ namespace verdad {
 class GreekSource;
 
 /// How this computer reaches the review page (web/review) and its server.
+/// Whoever runs the server uses its key. Others sign in with the name and the
+/// password that they have on the page.
 struct ReviewServerSettings {
     std::string url;  // of the page, ending with "/"
     std::string key;
+    std::string person;   // who is signed in, if there is no key
+    std::string session;  // what the server gave in place of the password
 
-    bool isComplete() const { return !url.empty() && !key.empty(); }
+    bool isComplete() const { return !url.empty() && (!key.empty() || !session.empty()); }
 };
 
 /// A missing file gives empty settings.
@@ -49,6 +53,11 @@ class ReviewServer {
 public:
     struct Status {
         bool isThere = false;  // the server has this project
+        bool manages = false;  // whether this user may change what is shown there
+        std::string name;      // of the project
+        std::string language;
+        bool takesSource = false;  // an older server can't keep the source text
+        std::string source;        // identifies the source text on the server, or ""
         std::string copy;      // identifies the server's copy
         std::int64_t last = 0;  // the position of its last record
         bool biblesChosen = false;
@@ -60,13 +69,16 @@ public:
         int received = 0;
         std::map<std::string, int> receivedByAuthor;
         int sent = 0;
+        int refused = 0;   // the server doesn't take them from this user
         int chapters = 0;  // whose Greek and Bibles were sent
+        bool source = false;  // the whole source text was sent
         std::vector<std::string> problems;  // records that can't be used
     };
 
     /// What the page shows beside the drafts.
     struct Reference {
         const GreekSource* source = nullptr;
+        std::filesystem::path sourceFile;  // sent for others who get the project
         std::vector<std::string> installed;  // Bibles on this computer
         std::function<std::string(const std::string& bible, int verse)> text;
     };
@@ -75,6 +87,21 @@ public:
     ReviewServer(ReviewServerSettings settings,
                  ProjectInfo project,
                  std::function<bool()> cancelled = nullptr);
+
+    /// Sign in with a name and a password. The settings get a session in place
+    /// of the password, and the name as it is written on the server.
+    bool signIn(const std::string& name, const std::string& password,
+                ReviewServerSettings& out);
+
+    /// Whether the last request failed because the user has to sign in again.
+    bool isSignedOut() const { return signedOut_; }
+
+    /// The names of the projects on the server by their IDs.
+    bool projects(std::map<std::string, std::string>& out);
+
+    /// Get the project without its work, for a computer that doesn't have it.
+    /// An exchange brings the work.
+    bool download(ProjectCopy& out);
 
     /// Ask what the server has. It isn't an error if the project isn't there.
     bool look(Status& out);
@@ -85,6 +112,7 @@ public:
 
     /// Fetch the work that this computer doesn't have, and send what the
     /// server doesn't have. If it stops on the way, the next exchange goes on.
+    /// Somebody without the key only sends work of their own.
     bool exchange(ProjectDatabase& project,
                   const Reference& reference,
                   const std::function<void(const std::string&)>& say,
@@ -99,7 +127,10 @@ public:
 
 private:
     bool fail(const std::string& message);
-    /// Send a request, and read the answer. Contents make it a POST request.
+    /// Send a request, and get the contents of the answer. Contents of the
+    /// request make it a POST request.
+    bool ask(const std::string& what, const std::string* contents, std::string& answer,
+             bool isBig = false);
     bool ask(const std::string& what, const std::string* contents, Json& answer);
     bool askStatus(const Json& request, Status& out);
     bool receive(ProjectDatabase& project, const std::string& peer, std::int64_t after,
@@ -107,16 +138,26 @@ private:
     bool sendChapters(const ProjectDatabase& project, const Reference& reference,
                       const Status& status,
                       const std::function<void(const std::string&)>& say, Exchange& out);
-    bool send(ProjectDatabase& project, const std::string& peer, std::int64_t after,
-              std::int64_t received, const std::function<void(const std::string&)>& say,
-              Exchange& out);
+    bool sendSource(const Reference& reference, const Status& status,
+                    const std::function<void(const std::string&)>& say, Exchange& out);
+    /// Where in the database it is kept how much of our work the server has.
+    std::string sentTo(const std::string& peer, const Status& status) const;
+    bool send(ProjectDatabase& project, const std::string& peer, const std::string& sentPeer,
+              std::int64_t after, std::int64_t received,
+              const std::function<void(const std::string&)>& say, Exchange& out);
 
     ReviewServerSettings settings_;
     ProjectInfo project_;
     std::function<bool()> cancelled_;
+    bool signedOut_ = false;
     bool missing_ = false;  // the server said that it doesn't have the project
     std::string error_;
 };
+
+/// A fact about the project on this computer (ProjectDatabase::setting): "yes"
+/// if final decisions and settings of the project are up to others, because
+/// this user isn't an administrator of the review page.
+constexpr const char* kOthersManage = "review_page_others_manage";
 
 } // namespace verdad
 

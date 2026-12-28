@@ -47,7 +47,7 @@ Three more files stay on each computer, in the settings folder:
 | --- | --- |
 | `translation-index/*.sqlite3` | An index of the records, so that verses are found quickly. It also holds wording a reviewer hasn't finished |
 | `ai-services.conf` | Addresses and keys of the AI services, and the four models |
-| `review-server.conf` | Address and key of the review page |
+| `review-server.conf` | Address of the review page, and its key or who is signed in |
 
 **Export Settings** leaves out the projects, the index and the keys.
 
@@ -263,8 +263,7 @@ project is there already, the work is added to it, after a message that says how
 is new and whose it is. The same works in the other direction, and it does no harm to
 open a copy twice.
 
-**Through the server of the review page** (**Sync with the Review Page** in the Project
-menu):
+**Through the server of the review page** (**Sync** in the Review tab):
 
 1. Ask for the server's records after `received`, and add any that are new.
 2. Send our own records after `sent`.
@@ -273,11 +272,32 @@ menu):
 If the connection drops, the next sync repeats some records, which does no harm
 because each `id` is stored once.
 
+There are two ways to sign in, both under **Review Page** in the Project menu:
+
+| | With a name and a password | With the key of the server |
+| --- | --- | --- |
+| For | Everybody who is a user of the page | Whoever runs the server |
+| Gets | Everything | Everything |
+| Sends | Their own records, and drafts of runs they started | Everything, whoever made it |
+| Final decisions, settings of the project, Bibles on the page | Only administrators | Yes |
+| Can put a new project there | No | Yes |
+| Can make an administrator | On the page, if they are one | Yes |
+
+The server checks all of this. What it doesn't take from a user is left out and counted,
+and the sync goes on. Verdad doesn't offer such actions to them in the first place: it
+remembers from the last sync whether the user is an administrator. `sent` is kept for each
+user and role, so what was left out is sent once somebody may send it.
+
+**Get a Project** makes the project on a computer that doesn't have it. For this the server
+also keeps the source text (`tr1894.sqlite3`, about 6 MB packed). Verdad sends it
+when somebody with the key or an administrator syncs, and again only if it has changed.
+
 Rules for all of them:
 
 - A record with a known `id` but different contents is refused and reported.
 - A record that refers to one we don't have isn't used until that one arrives.
-- The server takes `author` from the person's sign-in, not from what was sent. A
+- On the page, the server takes `author` from the person's sign-in. From Verdad it takes
+  only records whose `author` is the person who is signed in, unless the key is used. A
   file has no such proof, so Verdad shows whose records it contains and asks
   before importing them.
 - Drafts get an `id` calculated from the run and the verse, so importing the same
@@ -287,7 +307,7 @@ Rules for all of them:
 
 ## The review page
 
-Reviewers who don't use Verdad work in a browser, on a computer or a phone. The page is
+Reviewers can also work in a browser, on a computer or a phone. The page is
 in `web/review`: plain PHP, HTML, CSS and JavaScript without any libraries, so it runs on
 an ordinary shared web host and nothing has to be built.
 
@@ -310,7 +330,8 @@ Verdad.
 - `<project id>.sqlite3` for each project: the records, the state of each verse, and for
   every chapter with work the Greek words and the verses of the Bibles.
 - `users.sqlite3`: the people who can sign in. They can see all projects on the server.
-- `key`: what Verdad signs in with.
+- `<project id>.source.gz`: the source text, for computers that get the project.
+- `key`: what Verdad signs in with for whoever runs the server.
 
 The server isn't the master copy. If a project's file is lost, the next sync puts
 everything there again from any computer that has the project.
@@ -337,6 +358,8 @@ has only the Greek source text so far.
   decisions. What a removed person decided stays in the project.
 - **Administrator Login** in Verdad's window makes the first administrator. The key of the
   server is enough for it, so nobody can lock themselves out for good.
+- Verdad gets a session for the name and password, as a browser does, and keeps only that.
+  It ends 180 days after the last sync, with a new password, and when the person is removed.
 - Passwords are stored as hashes, and links and sessions as digests. After 20 wrong
   passwords from one address, or 50 for one name, signing in stops for 15 minutes.
 
@@ -348,12 +371,13 @@ The host needs PHP 8.1 or newer with SQLite and `intl`, and a secure address (HT
    `review`.
 2. Run `php api.php` in that folder, over SSH. It makes the private folder and the key, and
    shows the key. Run it again to see the key later.
-3. In Verdad, choose **Review in a Browser** in the Project menu, enter the address and the
-   key, and click **Put the Project There**.
+3. In Verdad, choose **Review Page** in the Project menu, enter the address and the key, and
+   click **Put the Project There**.
 4. Click **Administrator Login**, choose a password in the browser, and add the others
    there.
 
-To update the page, copy the files again.
+To update the page, copy the files again. Older and newer versions of Verdad and the page
+work together with the key. Signing in from Verdad needs the newer version of both.
 
 `.htaccess` sends everybody to the secure address, so that no password travels openly. It
 is for Apache. Another web server needs the same rule in its own settings.

@@ -1,6 +1,7 @@
 #ifndef VERDAD_PROJECT_HTTP_REQUEST_H
 #define VERDAD_PROJECT_HTTP_REQUEST_H
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
@@ -15,6 +16,7 @@ struct HttpRequest {
     bool post = false;                 // or else GET, without contents
     std::string content;
     long mostSeconds = 60;             // to wait for the whole answer
+    std::size_t mostBytes = 32 * 1024 * 1024;  // of the answer
     std::function<bool()> cancelled;   // asked regularly whether to give up
 };
 

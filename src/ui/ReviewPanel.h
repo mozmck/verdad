@@ -94,6 +94,7 @@ private:
     bool isOnTop() const;
     void goToBiblePlace();
     void showMenu();
+    void sync();
     void changeBook();
     void changeChapter();
     void changeVerse();
@@ -156,6 +157,7 @@ private:
     bool filling_ = false;     // the editor is changed by us
 
     Fl_Button* project_ = nullptr;
+    Fl_Button* sync_ = nullptr;
     Fl_Choice* filter_ = nullptr;
     Fl_Choice* bookChoice_ = nullptr;
     Fl_Choice* chapterChoice_ = nullptr;

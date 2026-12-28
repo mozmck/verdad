@@ -28,7 +28,7 @@
       <li><a href="#compare-models">Comparing AI Models</a></li>
       <li><a href="#better-drafts">Getting Better Drafts</a></li>
       <li><a href="#computers">Several Computers and Sending Copies</a></li>
-      <li><a href="#browser">Reviewing in a Browser</a></li>
+      <li><a href="#browser">The Review Page</a></li>
       <li><a href="#finishing">Finishing a Chapter</a></li>
       <li><a href="#bible-module">The Bible Made from Approved Verses</a></li>
       <li><a href="#hide-tools">Hiding the Translation Tools</a></li>
@@ -43,7 +43,7 @@
     <tr><td>2. Make the project</td><td>One person</td><td><a href="#project">Making the Project</a></td></tr>
     <tr><td>3. Agree on the first important words, such as "God", "Spirit" and "repent"</td><td>The reviewers together</td><td><a href="#agreed-words">Agreeing on Important Words</a></td></tr>
     <tr><td>4. Draft a chapter</td><td>Whoever has the key for the AI service</td><td><a href="#drafts">Drafting a Chapter</a></td></tr>
-    <tr><td>5. Pass the project to the others</td><td>One person</td><td><a href="#computers">Several Computers and Sending Copies</a>, or <a href="#browser">Reviewing in a Browser</a> for people who don't use Verdad</td></tr>
+    <tr><td>5. Pass the project to the others</td><td>One person</td><td><a href="#computers">Several Computers and Sending Copies</a>, or <a href="#browser">The Review Page</a></td></tr>
     <tr><td>6. Review each verse</td><td>People who know the language well</td><td><a href="#review-verse">Reviewing a Verse</a></td></tr>
     <tr><td>7. Settle questions and disagreements</td><td>The reviewers together</td><td><a href="#reviewers">Working with Several Reviewers</a></td></tr>
     <tr><td>8. Read the finished chapter through</td><td>The reviewers</td><td><a href="#finishing">Finishing a Chapter</a></td></tr>
@@ -299,13 +299,14 @@
   </ol>
   <p>Nothing is lost or overwritten when a copy is added, and it does no harm to add the same one twice. A copy has the text, the notes, the agreed words and the names of the reviewers. It doesn't have your Bibles or your key.</p>
 
-  <h2 id="browser">Reviewing in a Browser</h2>
-  <p>People who don't use Verdad can review on a web page, on a computer or a phone. The page has to be installed on a web server once. <code>doc/translation-project-design.md</code> in Verdad's source code tells how. After that you need its address and its key.</p>
+  <h2 id="browser">The Review Page</h2>
+  <p>The review page is a web page where people review in a browser, on a computer or a phone. People who use Verdad exchange their work with the others through it. If somebody has set it up for you already, go to <a href="#signin">Signing in from Verdad</a>.</p>
+  <p>The page has to be installed on a web server once. <code>doc/translation-project-design.md</code> in Verdad's source code tells how. After that you need its address and its key. The key is for the person who looks after the server.</p>
   <h3>Setting it up</h3>
   <ol>
-    <li>Choose <b>Review in a Browser...</b> in the Project menu. Enter the address of the page and the key, and click <b>Connect</b>. The key is saved only on this computer.</li>
+    <li>Choose <b>Review Page...</b> in the Project menu. Enter the address of the page, choose <b>Key of the server</b>, enter the key, and click <b>Connect</b>. The key is saved only on this computer.</li>
     <li><b>Bibles to show</b> are copied to the server, for the reviewers to compare with. Choose only Bibles that may be passed on. Verdad shows the license of each one that you add.</li>
-    <li>Click <b>Put the Project There...</b> The page gets all drafts, reviews and notes.</li>
+    <li>Click <b>Put the Project There...</b> The page gets all drafts, reviews and notes, and the Greek text for people who get the project from there.</li>
     <li>Click <b>Administrator Login...</b> Your browser opens the page, and you choose a password there. You are an administrator of the page then.</li>
   </ol>
   <h3>Adding people</h3>
@@ -316,10 +317,23 @@
     <li><b>Make administrator</b> lets somebody manage the users and make final decisions.</li>
     <li><b>Remove</b> ends their access. What they decided stays in the project.</li>
   </ul>
+  <h3 id="signin">Signing in from Verdad</h3>
+  <p>You need the address of the page, and the name and password that you have there. You don't need the key.</p>
+  <ol>
+    <li>If you don't see the <b>Review</b> tab, turn on <b>Tools &gt; Show Translation Tools</b>.</li>
+    <li>Choose <b>Review Page...</b> in the Project menu. Enter the address, your name and your password, and click <b>Sign In</b>. Verdad doesn't keep the password. You stay signed in as long as you sync at least every few months.</li>
+    <li>If you don't have the project yet, click <b>Get a Project...</b> Verdad gets it with the Greek text and all the work.</li>
+  </ol>
+  <ul>
+    <li>Your name in Verdad has to be the same as on the page. Verdad offers to change it when you sign in.</li>
+    <li>Only your own work is sent: your reviews, your notes, and drafts that you had made.</li>
+    <li>Final decisions, the number of reviewers, the style for the AI and the Bibles on the page are up to the administrators.</li>
+    <li>If an administrator removes you or you get a new password, syncing stops until you sign in again. The project stays on your computer.</li>
+  </ul>
   <h3>Working on the page</h3>
   <p>The page shows one chapter. Click a verse to open it: you see the Greek with its glosses, the Bibles, all wordings and the notes. Correct the wording if needed and click <b>Approve</b>. <b>Ask somebody</b>, <b>Reject this draft</b> and the notes work as in the Review tab. <b>Next for me</b> goes to the next verse that waits for you. If you leave before you have sent your wording, it is still there when you come back on the same device.</p>
   <h3>Bringing the work together</h3>
-  <p>Choose <b>Sync with the Review Page</b> in the Project menu. Verdad fetches what was decided on the page and sends what is new on your side, such as new drafts. Do this now and then, and after drafting a chapter. Everybody who has the key can do it. Nothing is lost if the connection drops: sync again, and it goes on.</p>
+  <p>Click <b>Sync</b> beside the Project menu in the Review tab. Verdad fetches what the others did and sends what is new on your side, such as new drafts. Do this now and then, and after drafting a chapter. Nothing is lost if the connection drops: sync again, and it goes on.</p>
 
   <h2 id="finishing">Finishing a Chapter</h2>
   <p>The list of a chapter begins with a count, such as "38 of 41 verses approved, 2 waiting for you". To find what is left, choose one of these at the top right and use the arrows:</p>

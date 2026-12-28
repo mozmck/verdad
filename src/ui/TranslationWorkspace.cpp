@@ -2,6 +2,7 @@
 
 #include "app/VerdadApp.h"
 #include "project/FileUtils.h"
+#include "project/ReviewServer.h"
 #include "search/SearchIndexer.h"
 #include "sword/ScriptureReference.h"
 #include "sword/SwordManager.h"
@@ -578,7 +579,9 @@ bool TranslationWorkspace::openGreek() {
 std::string TranslationWorkspace::whatIsMissing() const {
     if (!folder_.isOpen()) {
         const auto projects = ProjectFolder::projectsIn(projectsFolder());
-        return projects.empty() ? "To begin, make a new project or open one with the Project menu."
+        return projects.empty() ? "To begin, make a new project or open one with the Project menu. "
+                                  "If the project is on a review page, choose Review Page there "
+                                  "and sign in."
                                 : "Choose a project in the Project menu.";
     }
     if (!greek_.isOpen()) {
@@ -793,19 +796,32 @@ bool TranslationWorkspace::changePerson() {
         }
     }
     auto settings = app_->translationProjectSettings();
-    if (!PersonDialog(settings.person, known).open()) return false;
+    return PersonDialog(settings.person, known).open() && setPerson(settings.person);
+}
+
+bool TranslationWorkspace::setPerson(const std::string& name) {
+    auto settings = app_->translationProjectSettings();
+    settings.person = name;
     app_->setTranslationProjectSettings(settings);
-    if (folder_.isOpen() && !known.count(settings.person)) {
-        Json body = Json::object();
-        body.set("person", settings.person);
-        body.set("name", settings.person);
-        if (project().add(makeRecord(RecordKind::Person, 0, settings.person, body)) !=
-            ProjectDatabase::AddResult::Added) {
-            fl_alert("%s", project().lastError().c_str());
-            return false;
-        }
+    if (!folder_.isOpen()) return true;
+    for (const auto& record : project().liveRecords(RecordKind::Person)) {
+        if (record.body.text("person") == name) return true;
+    }
+    Json body = Json::object();
+    body.set("person", name);
+    body.set("name", name);
+    if (project().add(makeRecord(RecordKind::Person, 0, name, body)) !=
+        ProjectDatabase::AddResult::Added) {
+        fl_alert("%s", project().lastError().c_str());
+        return false;
     }
     return true;
+}
+
+bool TranslationWorkspace::mayManage(const std::string& what) {
+    if (!folder_.isOpen() || project().setting(kOthersManage).empty()) return true;
+    fl_message("In this project, only administrators of the review page can %s.", what.c_str());
+    return false;
 }
 
 bool TranslationWorkspace::askPerson() {
@@ -857,8 +873,7 @@ void TranslationWorkspace::showMenu(Fl_Widget* button) {
     add("Agreed Words...", ifReady, [this] {
         if (app_->mainWindow()) app_->mainWindow()->showAgreedWords();
     });
-    add("Review in a Browser...", ifReady,
-        [this] { web_review::openDialog(*app_, *this); });
+    add("Review Page...", 0, [this] { web_review::openDialog(*app_, *this); });
     add("Sync with the Review Page",
         web_review::isSetUp(*app_) ? ifReady | FL_MENU_DIVIDER
                                    : FL_MENU_INACTIVE | FL_MENU_DIVIDER,
@@ -907,6 +922,35 @@ fs::path TranslationWorkspace::freeFolder(const std::string& name) const {
         out = projectsFolder() / fs::u8path(base + " " + std::to_string(i));
     }
     return out;
+}
+
+fs::path TranslationWorkspace::findProject(const std::string& id) const {
+    if (folder_.isOpen() && folder_.info().id == id) return folder_.path();
+    for (const auto& [name, folder] : ProjectFolder::projectsIn(projectsFolder())) {
+        ProjectInfo info;
+        std::string error;
+        if (ProjectFolder::readInfo(folder, info, error) && info.id == id) return folder;
+    }
+    return {};
+}
+
+bool TranslationWorkspace::hasProject(const std::string& id) const {
+    return !findProject(id).empty();
+}
+
+bool TranslationWorkspace::openProject(const ProjectCopy& copy) {
+    fs::path here = findProject(copy.info.id);
+    std::error_code problem;
+    std::string error;
+    if (here.empty()) {
+        here = freeFolder(copy.info.name);
+        fs::create_directories(projectsFolder(), problem);
+        if (!ProjectFolder::createFrom(copy, here, error)) {
+            fl_alert("%s", error.c_str());
+            return false;
+        }
+    }
+    return (folder_.isOpen() && fs::equivalent(here, folder_.path(), problem)) || openFolder(here);
 }
 
 void TranslationWorkspace::newProject() {
@@ -967,16 +1011,8 @@ void TranslationWorkspace::openOther() {
             return;
         }
         here = folder_.path();
-    } else if (folder_.isOpen() && folder_.info().id == copy.info.id) {
-        here = folder_.path();
     } else {
-        for (const auto& [name, folder] : ProjectFolder::projectsIn(projectsFolder())) {
-            ProjectInfo info;
-            if (ProjectFolder::readInfo(folder, info, error) && info.id == copy.info.id) {
-                here = folder;
-                break;
-            }
-        }
+        here = findProject(copy.info.id);
     }
     std::error_code problem;
     if (isFolder) {
@@ -998,13 +1034,7 @@ void TranslationWorkspace::openOther() {
         }
     }
     if (here.empty()) {
-        here = freeFolder(copy.info.name);
-        fs::create_directories(projectsFolder(), problem);
-        if (!ProjectFolder::createFrom(copy, here, error)) {
-            fl_alert("%s", error.c_str());
-            return;
-        }
-        openFolder(here);
+        openProject(copy);
         return;
     }
     if (!folder_.isOpen() || !fs::equivalent(here, folder_.path(), problem)) {
@@ -1102,6 +1132,7 @@ void TranslationWorkspace::chooseGreek() {
 }
 
 void TranslationWorkspace::chooseReviewers() {
+    if (!mayManage("change how many people review a verse")) return;
     const ReviewPolicy before = project().reviewPolicy();
     ReviewPolicy policy = before;
     if (!ReviewersDialog(policy).open() || !askPerson()) return;
@@ -1135,7 +1166,7 @@ void TranslationWorkspace::chooseBible() {
     };
     if (!BibleDialog(wanted, name, problem).open()) return;
     if (name != before) {
-        if (!askPerson()) return;
+        if (!mayManage("change the short name of the Bible") || !askPerson()) return;
         Json changes = Json::object();
         changes.set("bible_name", name);
         if (!project().changePolicy(person(), changes)) {

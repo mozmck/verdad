@@ -25,6 +25,9 @@ bool readZip(const std::filesystem::path& path,
              std::vector<ZipEntry>& out,
              std::string& error);
 
+/// One file packed on its own, in the gzip format that web servers use.
+std::string gzipped(const std::string& data);
+
 } // namespace verdad
 
 #endif // VERDAD_PROJECT_ZIP_FILE_H

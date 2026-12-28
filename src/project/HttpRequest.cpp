@@ -9,18 +9,18 @@
 namespace verdad {
 namespace {
 
-constexpr std::size_t kMaxAnswerBytes = 32 * 1024 * 1024;
 constexpr long kConnectSeconds = 30;
 
 struct Receiver {
     std::string body;
+    std::size_t most = 0;
     bool tooLong = false;
 };
 
 std::size_t receive(char* data, std::size_t size, std::size_t count, void* target) {
     auto* receiver = static_cast<Receiver*>(target);
     const std::size_t bytes = size * count;
-    if (receiver->body.size() + bytes > kMaxAnswerBytes) {
+    if (receiver->body.size() + bytes > receiver->most) {
         receiver->tooLong = true;
         return 0;
     }
@@ -60,6 +60,7 @@ HttpAnswer sendHttp(const HttpRequest& request) {
         list, ::curl_slist_free_all);
 
     Receiver receiver;
+    receiver.most = request.mostBytes;
     ::curl_easy_setopt(curl.get(), CURLOPT_URL, request.url.c_str());
     ::curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
     ::curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 0L);
