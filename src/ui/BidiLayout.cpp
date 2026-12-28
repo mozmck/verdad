@@ -131,7 +131,7 @@ void resolveNeutrals(std::vector<Type>& types, Type base) {
 
 } // namespace
 
-BidiParagraph resolveBidiParagraph(std::string_view paragraph) {
+BidiParagraph resolveBidiParagraph(std::string_view paragraph, bool insideRtl) {
     BidiParagraph result;
     const int size = static_cast<int>(paragraph.size());
 
@@ -139,6 +139,7 @@ BidiParagraph resolveBidiParagraph(std::string_view paragraph) {
     std::vector<Type> types;
     int ltrLetters = 0;
     int rtlLetters = 0;
+    bool hasDigits = false;
     bool startsRtl = false;
     for (int pos = 0; pos < size; pos = nextCharacterBoundary(paragraph, pos)) {
         int length = 0;
@@ -149,11 +150,19 @@ BidiParagraph resolveBidiParagraph(std::string_view paragraph) {
             ++rtlLetters;
         } else if (type == Type::L) {
             ++ltrLetters;
+        } else if (type == Type::EN || type == Type::AN) {
+            hasDigits = true;
         }
         starts.push_back(pos);
         types.push_back(type);
     }
-    if (rtlLetters == 0) return result;
+    if (rtlLetters == 0) {
+        if (insideRtl && ltrLetters == 0 && !hasDigits) {
+            result.baseLevel = 1;
+            result.levels.assign(paragraph.size(), 1);
+        }
+        return result;
+    }
 
     result.baseLevel = (startsRtl && rtlLetters > ltrLetters) ? 1 : 0;
     const Type base = result.isRtl() ? Type::R : Type::L;
@@ -214,6 +223,31 @@ unsigned bidiMirrored(unsigned ucs) {
     case 0x203A: return 0x2039;
     default: return ucs;
     }
+}
+
+std::string rtlTextForDrawing(std::string_view text) {
+    // Pieces with letters or digits don't become right to left by their surroundings.
+    if (!resolveBidiParagraph(text).levels.empty() ||
+        resolveBidiParagraph(text, true).levels.empty()) {
+        return std::string(text);
+    }
+
+    std::string display;
+    display.reserve(text.size());
+    for (int end = static_cast<int>(text.size()); end > 0;) {
+        const int start = prevCharacterBoundary(text, end);
+        int length = 0;
+        const unsigned ucs = fl_utf8decode(text.data() + start, text.data() + end, &length);
+        const unsigned mirrored = bidiMirrored(ucs);
+        if (mirrored != ucs) {
+            char encoded[4];
+            display.append(encoded, static_cast<size_t>(fl_utf8encode(mirrored, encoded)));
+        } else {
+            display.append(text.substr(start, end - start));
+        }
+        end = start;
+    }
+    return display;
 }
 
 } // namespace verdad

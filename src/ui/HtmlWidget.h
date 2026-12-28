@@ -339,8 +339,10 @@ private:
         litehtml::position pos;
         std::vector<int> byteOffsets;
         std::vector<int> xOffsets;
-        // One per character, only for text containing Hebrew or Arabic.
+        // One per character, only for right-to-left text.
         std::vector<CharSpan> bidiSpans;
+        // litehtml placed this piece among right-to-left text.
+        bool insideRtl = false;
         bool rtl = false;
         int parallelColumn = -1;
 

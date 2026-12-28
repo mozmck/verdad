@@ -1088,12 +1088,13 @@ void HtmlWidget::populateBidiSpans(TextFragment& fragment) {
     fragment.bidiSpans.clear();
     fragment.rtl = false;
     // Every right-to-left letter starts with a byte of 0xD6 or above.
-    if (std::none_of(fragment.text.begin(), fragment.text.end(), [](char ch) {
+    if (!fragment.insideRtl &&
+        std::none_of(fragment.text.begin(), fragment.text.end(), [](char ch) {
             return static_cast<unsigned char>(ch) >= 0xD6;
         })) {
         return;
     }
-    const BidiParagraph bidi = resolveBidiParagraph(fragment.text);
+    const BidiParagraph bidi = resolveBidiParagraph(fragment.text, fragment.insideRtl);
     if (bidi.levels.empty()) return;
     fragment.rtl = bidi.isRtl();
 
@@ -1174,6 +1175,7 @@ void HtmlWidget::rebuildTextFragments() {
         fragment.text = text;
         fragment.pos = ri->get_placement();
         fragment.pos.round();
+        fragment.insideRtl = ri->text_direction() == litehtml::css_direction_rtl;
         fragment.parallelColumn = -1;
         populateTextFragmentMetrics(fragment, font);
 
@@ -2984,15 +2986,19 @@ void HtmlWidget::draw_text(litehtml::uint_ptr hdc, const char* text,
     selectFltkFont(*it->second);
 
     const int baselineY = static_cast<int>(pos.y + pos.height) - fl_descent();
+    const bool insideRtl = opt.direction == litehtml::css_direction_rtl;
+    const std::string drawnText = insideRtl && text ? rtlTextForDrawing(text) : std::string();
+    const char* drawn = insideRtl ? drawnText.c_str() : text;
     if (!hasSelection()) {
         fl_color(color.red, color.green, color.blue);
-        fl_draw(text, static_cast<int>(pos.x), baselineY);
+        fl_draw(drawn, static_cast<int>(pos.x), baselineY);
     } else {
         TextFragment fragment;
         fragment.text = text ? text : "";
         fragment.pos = pos;
         fragment.pos.x = fragment.pos.x - x() + scrollX_;
         fragment.pos.y = fragment.pos.y - y() + scrollY_;
+        fragment.insideRtl = insideRtl;
         fragment.parallelColumn = -1;
         populateTextFragmentMetrics(fragment, hFont);
 
@@ -3041,7 +3047,7 @@ void HtmlWidget::draw_text(litehtml::uint_ptr hdc, const char* text,
                 // Redraw the whole run inside each selected letter's box, so
                 // letters keep the order and shape they have unselected.
                 fl_color(normalColor);
-                fl_draw(text, static_cast<int>(pos.x), baselineY);
+                fl_draw(drawn, static_cast<int>(pos.x), baselineY);
                 for (int ch = selStart; ch < selEnd; ch = fragment.charSpan(ch).next) {
                     const CharSpan span = fragment.charSpan(ch);
                     const int boxX = static_cast<int>(pos.x) + span.left;
@@ -3052,7 +3058,7 @@ void HtmlWidget::draw_text(litehtml::uint_ptr hdc, const char* text,
                     fl_rectf(boxX, static_cast<int>(pos.y), boxWidth,
                              static_cast<int>(pos.height));
                     fl_color(selectedColor);
-                    fl_draw(text, static_cast<int>(pos.x), baselineY);
+                    fl_draw(drawn, static_cast<int>(pos.x), baselineY);
                     fl_pop_clip();
                 }
             } else {
@@ -3065,7 +3071,7 @@ void HtmlWidget::draw_text(litehtml::uint_ptr hdc, const char* text,
             }
         } else {
             fl_color(color.red, color.green, color.blue);
-            fl_draw(text, static_cast<int>(pos.x), baselineY);
+            fl_draw(drawn, static_cast<int>(pos.x), baselineY);
         }
     }
 

@@ -108,6 +108,28 @@ int main() {
                   "brackets are mirrored");
     expectDisplay("", "", false, "empty paragraph");
 
+    // Punctuation that is drawn apart from the Hebrew word beside it.
+    const auto expectDrawn = [](const std::string& text, const std::string& expected,
+                                const std::string& description) {
+        const std::string drawn = verdad::rtlTextForDrawing(text);
+        if (drawn == expected) return;
+        std::cerr << description << ": got [" << drawn << "], expected [" << expected << "]\n";
+        ++failures;
+    };
+    expectDrawn("(", ")", "lone bracket");
+    expectDrawn("),", ",(", "bracket and comma");
+    expectDrawn("\xC2\xAB[", "]\xC2\xBB", "angle quote and square bracket");
+    expectDrawn("(" + a + b + ")", "(" + a + b + ")", "word that fl_draw() mirrors itself");
+    expectDrawn("(12)", "(12)", "number");
+    expectDrawn("(see)", "(see)", "English word");
+    expectDrawn("", "", "nothing");
+    if (verdad::resolveBidiParagraph("),").isRtl() ||
+        !verdad::resolveBidiParagraph("),", true).isRtl() ||
+        verdad::resolveBidiParagraph("(12)", true).isRtl()) {
+        std::cerr << "Punctuation doesn't follow the direction of the text around it\n";
+        ++failures;
+    }
+
     if (failures == 0) std::cout << "All text boundary tests passed\n";
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }

@@ -496,7 +496,11 @@ std::vector<MarkupChunk> chunksInVisualOrder(const std::vector<MarkupChunk>& chu
     std::vector<MarkupChunk> ordered;
     ordered.reserve(pieces.size());
     for (int index : bidiVisualOrder(levels)) {
-        ordered.push_back(std::move(pieces[static_cast<size_t>(index)]));
+        MarkupChunk& piece = pieces[static_cast<size_t>(index)];
+        if (levels[static_cast<size_t>(index)] % 2 != 0) {
+            piece.text = rtlTextForDrawing(piece.text);
+        }
+        ordered.push_back(std::move(piece));
     }
     return ordered;
 }
