@@ -149,11 +149,14 @@ them, and **Help > Translation Guide** goes through the whole work step by step.
   other.
 - A project is a folder that can be synced between computers, used on several at
   the same time, or sent as a zip file.
+- A small review page for your own web server (`web/review`, PHP without any
+  libraries), where people review in a browser with a name and a password. Verdad
+  puts the project there and exchanges new work with it.
 
 A project needs the Greek text as a file, `tr1894.sqlite3`, which isn't included.
 [`doc/greek-source-text.md`](doc/greek-source-text.md) tells how to make it, and
 [`doc/translation-project-design.md`](doc/translation-project-design.md) has the
-technical design.
+technical design, and tells how to install the review page.
 
 ### Modules and offline language lookup
 
@@ -262,6 +265,7 @@ Important files and directories include:
 - `imports.db` and `imports/`: imported-document catalog and copied source files
 - `dictionaries/`: user-managed WikDict and morphology databases
 - `ai-services.conf`: AI services, models, and API keys. Keep this file private
+- `review-server.conf`: address and key of the review page. Keep this file private
 - `drafting-log.jsonl`: every request that was made to an AI model for drafting
 - `translation-index/`: generated index of the translation projects
 - `tags.db`: tags for verses and resource entries, stored in the selected
@@ -307,7 +311,8 @@ morphology and WikDict fallback (`morphology-provider`), accents and
 right-to-left text in the editor (`text-boundary`), tags (`tag-manager`), and
 translation projects (`project-database`, `project-folder`,
 `translation-review`, `approved-bible`, `ai-drafting`). The drafting tests use a
-pretend service, so they need no key and cost nothing. The Python tests cover
+pretend service, so they need no key and cost nothing. The test of the review page
+(`review-server`) is built when PHP 8.1 or newer is found. The Python tests cover
 the Spanish and German Apertium morphology importers
 (`spanish-morphology-importer`, `german-morphology-importer`), the Greek source
 text importer (`greek-source-importer`), the semantic pack builder
@@ -469,8 +474,9 @@ Project layout:
 - `src/reading/`: reading-plan generation, editing, and completion state
 - `src/import/`: PDF, text, and Markdown library import
 - `src/translation/`: WikDict lookup and optional morphology providers
-- `src/project/`: translation projects: records, review rules, agreed words, and
-  AI drafting
+- `src/project/`: translation projects: records, review rules, agreed words, AI
+  drafting, and syncing with the review page
+- `web/review/`: the review page for browsers, and its server
 - `src/semantic_worker/`: Python semantic-search worker packaged into the model
   pack
 - `tools/`: development, morphology and Greek text import, and semantic pack build

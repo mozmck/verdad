@@ -187,11 +187,13 @@ set(SOURCES
     src/project/DraftText.cpp
     src/project/FileUtils.cpp
     src/project/GreekSource.cpp
+    src/project/HttpRequest.cpp
     src/project/Json.cpp
     src/project/ProjectDatabase.cpp
     src/project/ProjectFolder.cpp
     src/project/ProjectRecord.cpp
     src/project/Reviewer.cpp
+    src/project/ReviewServer.cpp
     src/project/UnicodeText.cpp
     src/project/VerseState.cpp
     src/project/ZipFile.cpp
@@ -234,6 +236,7 @@ set(SOURCES
     src/ui/FileDialogs.cpp
     src/ui/FilterInput.cpp
     src/ui/FilterableChoiceWidget.cpp
+    src/ui/WebReviewDialog.cpp
     src/ui/WordingInput.cpp
     src/ui/WindowSizeKeeper.cpp
     src/ui/WrappingChoice.cpp
@@ -272,11 +275,13 @@ set(HEADERS
     src/project/DraftText.h
     src/project/FileUtils.h
     src/project/GreekSource.h
+    src/project/HttpRequest.h
     src/project/Json.h
     src/project/ProjectDatabase.h
     src/project/ProjectFolder.h
     src/project/ProjectRecord.h
     src/project/Reviewer.h
+    src/project/ReviewServer.h
     src/project/SqliteStatement.h
     src/project/UnicodeText.h
     src/project/VerseState.h
@@ -322,6 +327,7 @@ set(HEADERS
     src/ui/FileDialogs.h
     src/ui/FilterInput.h
     src/ui/FilterableChoiceWidget.h
+    src/ui/WebReviewDialog.h
     src/ui/WordingInput.h
     src/ui/WindowSizeKeeper.h
     src/ui/WrappingChoice.h
@@ -785,6 +791,7 @@ if(BUILD_TESTING)
         src/project/DraftText.cpp
         src/project/FileUtils.cpp
         src/project/GreekSource.cpp
+        src/project/HttpRequest.cpp
         src/project/Json.cpp
         src/project/ProjectDatabase.cpp
         src/project/ProjectRecord.cpp
@@ -811,6 +818,49 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-drafting-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME ai-drafting COMMAND verdad-drafting-tests)
+
+    # The server of the review page is tested with PHP, if it is installed.
+    find_program(VERDAD_PHP php)
+    set(VERDAD_PHP_WORKS 1)
+    if(VERDAD_PHP AND NOT WIN32)
+        execute_process(
+            COMMAND ${VERDAD_PHP} -r
+                    "exit(PHP_VERSION_ID >= 80100 && extension_loaded('pdo_sqlite') && extension_loaded('intl') ? 0 : 1);"
+            RESULT_VARIABLE VERDAD_PHP_WORKS
+            OUTPUT_QUIET ERROR_QUIET
+        )
+    endif()
+    if(VERDAD_PHP_WORKS EQUAL 0)
+        add_executable(verdad-review-server-tests
+            tests/ReviewServerTests.cpp
+            src/project/AiServices.cpp
+            src/project/Digest.cpp
+            src/project/DraftText.cpp
+            src/project/FileUtils.cpp
+            src/project/GreekSource.cpp
+            src/project/HttpRequest.cpp
+            src/project/Json.cpp
+            src/project/ProjectDatabase.cpp
+            src/project/ProjectRecord.cpp
+            src/project/Reviewer.cpp
+            src/project/ReviewServer.cpp
+            src/project/UnicodeText.cpp
+            src/project/VerseState.cpp
+        )
+        target_compile_definitions(verdad-review-server-tests PRIVATE
+            VERDAD_PHP="${VERDAD_PHP}"
+            VERDAD_REVIEW_PAGE="${CMAKE_SOURCE_DIR}/web/review"
+        )
+        target_include_directories(verdad-review-server-tests PRIVATE
+            ${CMAKE_SOURCE_DIR}/src
+        )
+        target_link_libraries(verdad-review-server-tests PRIVATE
+            SQLite::SQLite3
+            CURL::libcurl
+            Threads::Threads
+        )
+        add_test(NAME review-server COMMAND verdad-review-server-tests)
+    endif()
 
     find_package(Python3 COMPONENTS Interpreter)
     if(Python3_Interpreter_FOUND)

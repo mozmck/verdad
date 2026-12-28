@@ -1,22 +1,17 @@
 #include "project/ChatClient.h"
 
 #include "project/AiServices.h"
-
-#include <curl/curl.h>
+#include "project/HttpRequest.h"
 
 #include <algorithm>
 #include <cctype>
-#include <cstdlib>
 #include <initializer_list>
 #include <locale>
-#include <memory>
 #include <sstream>
 
 namespace verdad {
 namespace {
 
-constexpr std::size_t kMaxAnswerBytes = 32 * 1024 * 1024;
-constexpr long kConnectSeconds = 30;
 // Models may think for minutes before the first byte of an answer arrives.
 constexpr long kAnswerSeconds = 900;
 
@@ -164,43 +159,7 @@ bool writesText(const Json& model) {
                          "robotics", "transcribe", "banana", "omni", "computer-use", "aqa"});
 }
 
-struct Receiver {
-    std::string body;
-    bool tooLong = false;
-};
-
-std::size_t receive(char* data, std::size_t size, std::size_t count, void* target) {
-    auto* receiver = static_cast<Receiver*>(target);
-    const std::size_t bytes = size * count;
-    if (receiver->body.size() + bytes > kMaxAnswerBytes) {
-        receiver->tooLong = true;
-        return 0;
-    }
-    receiver->body.append(data, bytes);
-    return bytes;
-}
-
-int checkCancelled(void* data, curl_off_t, curl_off_t, curl_off_t, curl_off_t) {
-    const auto* cancelled = static_cast<const std::function<bool()>*>(data);
-    return *cancelled && (*cancelled)() ? 1 : 0;
-}
-
-void startCurl() {
-    static const bool started = [] {
-        const bool ok = ::curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
-        if (ok) std::atexit(::curl_global_cleanup);
-        return ok;
-    }();
-    (void)started;
-}
-
 } // namespace
-
-struct ChatClient::HttpAnswer {
-    long status = 0;
-    std::string body;
-    double waitSeconds = 0.0;
-};
 
 Json chatRequestJson(const ChatRequest& request) {
     auto message = [](const char* role, const std::string& text) {
@@ -308,7 +267,7 @@ ChatClient::ChatClient(std::string url, std::string key, std::function<bool()> c
     , key_(cleanKey(key))
     , cancelled_(std::move(cancelled)) {
     while (!url_.empty() && url_.back() == '/') url_.pop_back();
-    startCurl();
+    prepareHttp();
 }
 
 std::string ChatClient::withoutKey(std::string text) const {
@@ -333,62 +292,28 @@ bool ChatClient::exchange(const std::string& path,
         return fail(ChatOutcome::BadRequest, problem);
     }
 
-    const std::unique_ptr<CURL, decltype(&::curl_easy_cleanup)> curl(::curl_easy_init(),
-                                                                     ::curl_easy_cleanup);
-    if (!curl) return fail(ChatOutcome::Offline, "The connection could not be prepared.");
-
-    curl_slist* list = ::curl_slist_append(nullptr, "Content-Type: application/json");
-    if (!key_.empty()) {
-        list = ::curl_slist_append(list, ("Authorization: Bearer " + key_).c_str());
+    HttpRequest request;
+    request.url = url_ + path;
+    request.headers = {"Content-Type: application/json"};
+    if (!key_.empty()) request.headers.push_back("Authorization: Bearer " + key_);
+    request.post = content != nullptr;
+    if (content) request.content = *content;
+    request.mostSeconds = kAnswerSeconds;
+    request.cancelled = cancelled_;
+    answer = sendHttp(request);
+    switch (answer.problem) {
+    case HttpAnswer::Problem::None: break;
+    case HttpAnswer::Problem::Cancelled: return fail(ChatOutcome::Cancelled, "Stopped.");
+    case HttpAnswer::Problem::TooLong:
+        return fail(ChatOutcome::BadReply, "The answer was far too long.");
+    case HttpAnswer::Problem::TooSlow:
+        return fail(ChatOutcome::TooSlow, "The service took too long to answer.");
+    case HttpAnswer::Problem::TimedOut:
+        return fail(ChatOutcome::Offline, "The service took too long to answer.");
+    case HttpAnswer::Problem::Offline:
+        return fail(ChatOutcome::Offline,
+                    "The service could not be reached: " + answer.detail + ".");
     }
-    const std::unique_ptr<curl_slist, decltype(&::curl_slist_free_all)> headers(
-        list, ::curl_slist_free_all);
-
-    Receiver receiver;
-    const std::string url = url_ + path;
-    ::curl_easy_setopt(curl.get(), CURLOPT_URL, url.c_str());
-    ::curl_easy_setopt(curl.get(), CURLOPT_HTTPHEADER, headers.get());
-    // Redirects aren't followed: the key is meant for this address only.
-    ::curl_easy_setopt(curl.get(), CURLOPT_FOLLOWLOCATION, 0L);
-    ::curl_easy_setopt(curl.get(), CURLOPT_PROTOCOLS, CURLPROTO_HTTP | CURLPROTO_HTTPS);
-    ::curl_easy_setopt(curl.get(), CURLOPT_SSL_VERIFYPEER, 1L);
-    ::curl_easy_setopt(curl.get(), CURLOPT_SSL_VERIFYHOST, 2L);
-    ::curl_easy_setopt(curl.get(), CURLOPT_NOSIGNAL, 1L);
-    ::curl_easy_setopt(curl.get(), CURLOPT_CONNECTTIMEOUT, kConnectSeconds);
-    ::curl_easy_setopt(curl.get(), CURLOPT_TIMEOUT, kAnswerSeconds);
-    ::curl_easy_setopt(curl.get(), CURLOPT_TCP_KEEPALIVE, 1L);
-    ::curl_easy_setopt(curl.get(), CURLOPT_USERAGENT, "Verdad");
-    ::curl_easy_setopt(curl.get(), CURLOPT_WRITEFUNCTION, receive);
-    ::curl_easy_setopt(curl.get(), CURLOPT_WRITEDATA, &receiver);
-    ::curl_easy_setopt(curl.get(), CURLOPT_NOPROGRESS, 0L);
-    ::curl_easy_setopt(curl.get(), CURLOPT_XFERINFOFUNCTION, checkCancelled);
-    ::curl_easy_setopt(curl.get(), CURLOPT_XFERINFODATA, &cancelled_);
-    if (content) {
-        ::curl_easy_setopt(curl.get(), CURLOPT_POST, 1L);
-        ::curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDS, content->c_str());
-        ::curl_easy_setopt(curl.get(), CURLOPT_POSTFIELDSIZE_LARGE,
-                           static_cast<curl_off_t>(content->size()));
-    }
-
-    const CURLcode result = ::curl_easy_perform(curl.get());
-    if (result == CURLE_ABORTED_BY_CALLBACK) return fail(ChatOutcome::Cancelled, "Stopped.");
-    if (receiver.tooLong) return fail(ChatOutcome::BadReply, "The answer was far too long.");
-    if (result != CURLE_OK) {
-        const bool timedOut = result == CURLE_OPERATION_TIMEDOUT;
-        curl_off_t ready = 0;  // when the request could be sent, or 0
-        ::curl_easy_getinfo(curl.get(), CURLINFO_PRETRANSFER_TIME_T, &ready);
-        return fail(timedOut && ready > 0 ? ChatOutcome::TooSlow : ChatOutcome::Offline,
-                    timedOut ? "The service took too long to answer."
-                             : std::string("The service could not be reached: ") +
-                                   ::curl_easy_strerror(result) + ".");
-    }
-
-    ::curl_easy_getinfo(curl.get(), CURLINFO_RESPONSE_CODE, &answer.status);
-    curl_off_t wait = 0;
-    if (::curl_easy_getinfo(curl.get(), CURLINFO_RETRY_AFTER, &wait) == CURLE_OK) {
-        answer.waitSeconds = static_cast<double>(wait);
-    }
-    answer.body = std::move(receiver.body);
     if (answer.status >= 300 && answer.status < 400) {
         return fail(ChatOutcome::BadRequest, "The service has moved. Check the address.");
     }

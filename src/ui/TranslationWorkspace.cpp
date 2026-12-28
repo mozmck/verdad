@@ -11,6 +11,7 @@
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/UiFontUtils.h"
+#include "ui/WebReviewDialog.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -831,6 +832,7 @@ void TranslationWorkspace::showMenu(Fl_Widget* button) {
         menu.add(text.c_str(), 0, nullptr, reinterpret_cast<void*>(actions.size()), flags);
     };
     const int ifOpen = folder_.isOpen() ? 0 : FL_MENU_INACTIVE;
+    const int ifReady = isReady() ? 0 : FL_MENU_INACTIVE;
 
     const auto projects = ProjectFolder::projectsIn(projectsFolder());
     std::error_code problem;
@@ -852,9 +854,15 @@ void TranslationWorkspace::showMenu(Fl_Widget* button) {
     }
     add("New Project...", 0, [this] { newProject(); });
     add("Open a Copy or Another Folder...", FL_MENU_DIVIDER, [this] { openOther(); });
-    add("Agreed Words...", isReady() ? 0 : FL_MENU_INACTIVE, [this] {
+    add("Agreed Words...", ifReady, [this] {
         if (app_->mainWindow()) app_->mainWindow()->showAgreedWords();
     });
+    add("Review in a Browser...", ifReady,
+        [this] { web_review::openDialog(*app_, *this); });
+    add("Sync with the Review Page",
+        web_review::isSetUp(*app_) ? ifReady | FL_MENU_DIVIDER
+                                   : FL_MENU_INACTIVE | FL_MENU_DIVIDER,
+        [this] { web_review::sync(*app_, *this); });
     add("Save a Copy to Send...", ifOpen, [this] { sendCopy(); });
     add("Greek Text...", ifOpen, [this] { chooseGreek(); });
     add("Number of Reviewers...", ifOpen, [this] { chooseReviewers(); });

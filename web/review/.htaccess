@@ -1,0 +1,14 @@
+# Names and passwords must only travel over a secure connection.
+<IfModule mod_rewrite.c>
+RewriteEngine On
+RewriteCond %{HTTPS} !=on
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [R=301,L]
+</IfModule>
+
+# Browsers ask whether there is a newer page, so that an update is seen at once.
+<IfModule mod_expires.c>
+ExpiresActive Off
+</IfModule>
+<IfModule mod_headers.c>
+Header set Cache-Control "no-cache" "expr=%{REQUEST_URI} !~ /api\.php/"
+</IfModule>

@@ -697,13 +697,14 @@ ProjectDatabase::ImportResult ProjectDatabase::importRecords(std::istream& in,
 
 bool ProjectDatabase::recordsAfter(std::int64_t position,
                                    const std::string& exceptPeer,
-                                   std::vector<StoredRecord>& out) {
+                                   std::vector<StoredRecord>& out,
+                                   std::int64_t limit) {
     out.clear();
     if (!db_) return fail("No project is open.");
     SqliteStatement query(
         db_, selectRecords("WHERE r.seq > ?1 AND (?2 = '' OR r.peer <> ?2) "
-                           "ORDER BY r.seq").c_str());
-    query.bind(position).bind(exceptPeer);
+                           "ORDER BY r.seq LIMIT ?3").c_str());
+    query.bind(position).bind(exceptPeer).bind(limit);
     while (query.row()) {
         StoredRecord stored;
         if (!readRecord(query, stored)) {

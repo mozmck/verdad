@@ -19,6 +19,11 @@ bool writeWholeFile(const std::filesystem::path& path,
                     const std::string& data,
                     std::string& error);
 
+/// The same for a file with passwords or keys, which only this user can read.
+bool writePrivateFile(const std::filesystem::path& path,
+                      const std::string& data,
+                      std::string& error);
+
 /// Add lines to the end of a file and wait until they are on the disk. A last
 /// line without an end, left by a crash, is removed first. If this fails, the
 /// file is as it was.

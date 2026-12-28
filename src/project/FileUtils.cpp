@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <fstream>
 #include <memory>
+#include <utility>
 
 #ifdef _WIN32
 #include <io.h>
@@ -98,6 +99,26 @@ bool writeWholeFile(const fs::path& path, const std::string& data, std::string& 
     part += "." + randomUuid().substr(0, 8) + ".tmp";
     std::error_code problem;
     if (writeSafely(openFile(part, "wb"), data)) {
+        fs::rename(part, path, problem);
+        if (!problem) return true;
+    }
+    fs::remove(part, problem);
+    error = cannot("write", path);
+    return false;
+}
+
+bool writePrivateFile(const fs::path& path, const std::string& data, std::string& error) {
+    std::error_code problem;
+    fs::create_directories(path.parent_path(), problem);
+    problem.clear();
+    fs::path part = path;
+    part += "." + randomUuid().substr(0, 8) + ".tmp";
+    File file = openFile(part, "wb");
+#ifndef _WIN32
+    // Before there is anything in it.
+    if (file) fs::permissions(part, fs::perms::owner_read | fs::perms::owner_write, problem);
+#endif
+    if (!problem && writeSafely(std::move(file), data)) {
         fs::rename(part, path, problem);
         if (!problem) return true;
     }

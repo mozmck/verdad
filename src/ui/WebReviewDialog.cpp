@@ -1,0 +1,505 @@
+#include "ui/WebReviewDialog.h"
+
+#include "app/VerdadApp.h"
+#include "project/AiServices.h"
+#include "project/HttpRequest.h"
+#include "project/ReviewServer.h"
+#include "sword/SwordManager.h"
+#include "ui/MainWindow.h"
+#include "ui/ModuleChoiceUtils.h"
+#include "ui/TranslationWorkspace.h"
+#include "ui/UiFontUtils.h"
+
+#include <FL/Fl.H>
+#include <FL/Fl_Box.H>
+#include <FL/Fl_Button.H>
+#include <FL/Fl_Double_Window.H>
+#include <FL/Fl_Input.H>
+#include <FL/Fl_Menu_Button.H>
+#include <FL/Fl_Return_Button.H>
+#include <FL/Fl_Secret_Input.H>
+#include <FL/filename.H>
+#include <FL/fl_ask.H>
+
+#include <algorithm>
+#include <atomic>
+#include <filesystem>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace verdad {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr int kWidth = 640;
+constexpr int kHeight = 344;
+constexpr int kLeft = 16;
+constexpr int kFields = 120;
+
+using Stopped = std::function<bool()>;
+using Say = std::function<void(const std::string&)>;
+
+fs::path settingsFile(const VerdadApp& app) {
+    return fs::path(app.getConfigDir()) / "review-server.conf";
+}
+
+/// Do something slow without freezing the program. A small window says how far
+/// it is and lets the user stop it.
+void runSlowly(const std::string& title,
+               const std::function<void(const Stopped&, const Say&)>& work) {
+    struct Shared {
+        std::atomic<bool> stop{false};
+        std::atomic<bool> done{false};
+        std::mutex mutex;
+        std::string text;  // guarded by the mutex
+    } shared;
+
+    Fl_Group::current(nullptr);
+    Fl_Double_Window window(420, 110);
+    window.copy_label(title.c_str());
+    Fl_Box text(kLeft, 12, 388, 44, "Connecting...");
+    text.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+    Fl_Button cancel(window.w() - 106, 66, 90, 28, "Cancel");
+    auto stop = [](Fl_Widget*, void* data) { static_cast<Shared*>(data)->stop = true; };
+    cancel.callback(stop, &shared);
+    window.callback(stop, &shared);
+    window.end();
+    window.set_modal();
+    ui_font::applyCurrentAppUiFont(&window);
+    window.show();
+
+    prepareHttp();
+    std::thread thread([&] {
+        work([&shared] { return shared.stop.load(); },
+             [&shared](const std::string& now) {
+                 const std::lock_guard<std::mutex> lock(shared.mutex);
+                 shared.text = now;
+             });
+        shared.done = true;
+    });
+    std::string shown;
+    while (!shared.done) {
+        Fl::wait(0.05);
+        std::string now;
+        {
+            const std::lock_guard<std::mutex> lock(shared.mutex);
+            now = shared.text;
+        }
+        if (shared.stop) now = "Stopping...";
+        if (now.empty() || now == shown) continue;
+        shown = now;
+        setPlainLabel(&text, now);
+    }
+    thread.join();
+    window.hide();
+}
+
+/// The Bibles that the page shows at first: the KJV and a Reina-Valera. Other
+/// ones may not be free to pass on, so the user has to choose them.
+std::vector<PageBible> usualBibles(const std::vector<PageBible>& installed) {
+    std::vector<PageBible> out;
+    for (const auto& names : {std::vector<const char*>{"KJV"},
+                              std::vector<const char*>{"SpaRVG", "RVG", "SpaRV"}}) {
+        for (const char* name : names) {
+            const auto found =
+                std::find_if(installed.begin(), installed.end(),
+                             [&](const PageBible& bible) { return bible.name == name; });
+            if (found == installed.end()) continue;
+            out.push_back(*found);
+            break;
+        }
+    }
+    return out;
+}
+
+std::vector<PageBible> installedBibles(VerdadApp& app) {
+    std::vector<PageBible> out;
+    for (const auto& module : app.swordManager().getBibleModules()) {
+        std::string notice = module.distributionLicense;
+        if (!module.textSource.empty()) {
+            notice += (notice.empty() ? "" : ". ") + module.textSource;
+        }
+        out.push_back({module.name, module.description, notice});
+    }
+    return out;
+}
+
+/// Exchange work in the background, with a connection of its own.
+bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
+                  const ReviewServerSettings& settings, ReviewServer::Exchange& out,
+                  std::string& error) {
+    bool ok = false;
+    std::vector<std::string> installed;
+    for (const auto& bible : installedBibles(app)) installed.push_back(bible.name);
+    runSlowly("Sync with the Review Page", [&, info = workspace.folder().info(),
+                                            place = workspace.folder().path(),
+                                            index = workspace.indexFolder(),
+                                            books = workspace.books()](const Stopped& stopped,
+                                                                       const Say& say) {
+        ProjectFolder folder;
+        GreekSource source;
+        if (!folder.open(place, index)) {
+            error = folder.lastError();
+            return;
+        }
+        if (!source.open(folder.greekPath(), error)) return;
+        if (!folder.database().setSource(source.version(), [&source](int verse) {
+                return source.fingerprint(verse);
+            })) {
+            error = folder.database().lastError();
+            return;
+        }
+        ReviewServer::Reference reference;
+        reference.source = &source;
+        reference.installed = installed;
+        reference.text = [&](const std::string& bible, int verse) {
+            return readBibleText(app, bible, books, verse);
+        };
+        ReviewServer server(settings, info, stopped);
+        ok = server.exchange(folder.database(), reference, say, out);
+        error = server.lastError();
+    });
+    // Also what came before something went wrong.
+    if (out.received > 0) workspace.workDone();
+    return ok;
+}
+
+std::string resultText(const ReviewServer::Exchange& done) {
+    std::string out;
+    if (done.received > 0) {
+        int byAi = 0;
+        std::string people;
+        for (const auto& [author, number] : done.receivedByAuthor) {
+            if (author.compare(0, 4, "run:") == 0) byAi += number;
+            else people += (people.empty() ? "" : ", ") + author + " " + std::to_string(number);
+        }
+        if (byAi > 0) people += (people.empty() ? "" : ", ") + ("AI " + std::to_string(byAi));
+        out = countedText(done.received, "new record", "new records") + " from the page (" +
+              people + "). ";
+    }
+    if (done.sent > 0) out += countedText(done.sent, "record", "records") + " sent. ";
+    if (done.chapters > 0) {
+        out += "Greek and Bibles sent for " + countedText(done.chapters, "chapter", "chapters") +
+               ". ";
+    }
+    if (out.empty()) out = "Nothing new on either side. ";
+    if (!done.problems.empty()) {
+        out += "\nSome of the work can't be used: " + done.problems.front();
+    }
+    return out;
+}
+
+class Controller {
+public:
+    Controller(VerdadApp& app, TranslationWorkspace& workspace)
+        : app_(app)
+        , workspace_(workspace)
+        , installed_(installedBibles(app))
+        , dialog_(kWidth, kHeight, "Review in a Browser") {
+        std::string error;
+        if (!loadReviewServerSettings(settingsFile(app_), settings_, error)) {
+            fl_alert("%s", error.c_str());
+        }
+        dialog_.set_modal();
+        build();
+        ui_font::applyCurrentAppUiFont(&dialog_);
+        showState();
+    }
+
+    void open() {
+        dialog_.show();
+        if (settings_.isComplete()) connect();
+        while (dialog_.shown()) Fl::wait();
+    }
+
+private:
+    template <void (Controller::*Method)()>
+    void on(Fl_Widget* widget) {
+        widget->callback(
+            [](Fl_Widget*, void* data) { (static_cast<Controller*>(data)->*Method)(); }, this);
+    }
+
+    static Fl_Box* label(int x, int y, int width, int height, const char* text = "") {
+        auto* box = new Fl_Box(x, y, width, height, text);
+        box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
+        return box;
+    }
+
+    Fl_Button* button(int x, int y, int width, const char* text, const char* tip) {
+        auto* out = new Fl_Button(x, y, width, 26, text);
+        out->tooltip(tip);
+        return out;
+    }
+
+    void build() {
+        const int right = kWidth - kLeft;
+        label(kLeft, 12, kFields - kLeft, 26, "Page address");
+        url_ = new Fl_Input(kFields, 12, right - kFields, 26);
+        url_->value(settings_.url.c_str());
+        url_->tooltip("The address of the review page on your web server, such as "
+                      "https://www.example.org/review/");
+        label(kLeft, 44, kFields - kLeft, 26, "Key");
+        key_ = new Fl_Secret_Input(kFields, 44, right - kFields - 108, 26);
+        key_->tooltip("The key that the server made when the page was installed. It is saved on "
+                      "this computer only.");
+        connect_ = button(right - 100, 44, 100, "Connect", "Save the address and the key, and "
+                          "ask the server what it has");
+        on<&Controller::connect>(connect_);
+        keyNote_ = label(kFields, 72, right - kFields, 22);
+
+        label(kLeft, 102, kFields - kLeft, 26, "Bibles to show");
+        bibles_ = new Fl_Menu_Button(kFields, 102, right - kFields, 26);
+        bibles_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
+        bibles_->tooltip("These Bibles are copied to your web server for the reviewers. Choose "
+                         "only Bibles that may be passed on.");
+        bibles_->callback([](Fl_Widget*, void* data) {
+            static_cast<Controller*>(data)->changeBible();
+        }, this);
+
+        label(kLeft, 142, right - kLeft, 40,
+              "People sign in on the page with a name and a password. As an administrator you "
+              "add them there, under your name and \"Users\".");
+        page_ = button(kLeft, 188, 150, "Open the Page", "Open the review page in your browser");
+        on<&Controller::openPage>(page_);
+        admin_ = button(kLeft + 158, 188, 200, "Administrator Login...",
+                        "Become an administrator of the page, or choose a new password if you "
+                        "have forgotten yours");
+        on<&Controller::makeAdministrator>(admin_);
+
+        message_ = new Fl_Box(kLeft, 228, right - kLeft, 60);
+        message_->box(FL_DOWN_BOX);
+        message_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP | FL_ALIGN_CLIP);
+        sync_ = new Fl_Button(kLeft, kHeight - 42, 200, 28);
+        on<&Controller::sync>(sync_);
+        auto* close = new Fl_Return_Button(right - 90, kHeight - 42, 90, 28, "Close");
+        on<&Controller::close>(close);
+        dialog_.end();
+        on<&Controller::close>(&dialog_);
+    }
+
+    void close() { dialog_.hide(); }
+
+    void say(const std::string& text) { setPlainLabel(message_, text); }
+
+    static void setActive(Fl_Widget* widget, bool active) {
+        active ? widget->activate() : widget->deactivate();
+    }
+
+    void showState() {
+        const std::string note =
+            settings_.key.empty()
+                ? "The server shows its key when you install the page. Paste it here."
+                : "The key is " + keyHint(settings_.key) + "  To replace it, paste another one.";
+        setPlainLabel(keyNote_, note);
+        setActive(page_, connected_);
+        setActive(admin_, connected_);
+        setActive(sync_, connected_);
+        setActive(bibles_, connected_);
+        sync_->label(connected_ && !status_.isThere ? "Put the Project There..." : "Sync Now");
+        showBibles();
+    }
+
+    void showBibles() {
+        std::string names;
+        for (const auto& bible : chosen_) names += (names.empty() ? "" : ", ") + bible.name;
+        setPlainLabel(bibles_, names.empty() ? "None" : names);
+        bibles_->clear();
+        listed_ = installed_;
+        for (const auto& bible : chosen_) {
+            // One that only another computer has.
+            if (!has(listed_, bible.name)) listed_.push_back(bible);
+        }
+        for (const auto& bible : listed_) {
+            bibles_->add(module_choice::previewMenuLabel(
+                             "", bible.name + ": " + bible.title, 80).c_str(),
+                         0, nullptr, nullptr,
+                         FL_MENU_TOGGLE | (has(chosen_, bible.name) ? FL_MENU_VALUE : 0));
+        }
+    }
+
+    static bool has(const std::vector<PageBible>& bibles, const std::string& name) {
+        return std::any_of(bibles.begin(), bibles.end(),
+                           [&](const PageBible& bible) { return bible.name == name; });
+    }
+
+    void changeBible() {
+        const int index = bibles_->value();
+        if (index < 0 || index >= static_cast<int>(listed_.size())) return;
+        const PageBible bible = listed_[static_cast<std::size_t>(index)];
+        if (has(chosen_, bible.name)) {
+            chosen_.erase(std::remove_if(chosen_.begin(), chosen_.end(),
+                                         [&](const PageBible& one) {
+                                             return one.name == bible.name;
+                                         }),
+                          chosen_.end());
+        } else {
+            const std::string notice =
+                bible.notice.empty() ? "It doesn't say what its license is." : bible.notice;
+            if (fl_choice("Every reviewer will be able to read \"%s\" on your web server. Its "
+                          "license:\n\n%s\n\nMay it be passed on like that?",
+                          "Cancel", "Show It", nullptr, bible.title.c_str(),
+                          notice.c_str()) != 1) {
+                return showBibles();
+            }
+            chosen_.push_back(bible);
+        }
+        biblesChanged_ = true;
+        showBibles();
+        say("The page shows this after the next sync.");
+    }
+
+    /// Ask the server something in the background.
+    bool ask(const std::function<bool(ReviewServer&)>& question) {
+        bool ok = false;
+        std::string error;
+        runSlowly("Review Page", [&](const Stopped& stopped, const Say&) {
+            ReviewServer server(settings_, workspace_.folder().info(), stopped);
+            ok = question(server);
+            error = server.lastError();
+        });
+        if (!ok) say(error);
+        return ok;
+    }
+
+    void connect() {
+        settings_.url = cleanPageUrl(url_->value());
+        url_->value(settings_.url.c_str());
+        const std::string key = cleanKey(key_->value());
+        if (!key.empty()) settings_.key = key;
+        key_->value("");
+        connected_ = false;
+        status_ = {};
+        if (!settings_.isComplete()) {
+            say("Enter the address of the page and its key.");
+            return showState();
+        }
+        ReviewServer::Status status;
+        if (ask([&](ReviewServer& server) { return server.look(status); })) {
+            connected_ = true;
+            status_ = status;
+            chosen_ = status_.biblesChosen ? status_.bibles : usualBibles(installed_);
+            biblesChanged_ = !status_.biblesChosen;
+            std::string error;
+            if (!saveReviewServerSettings(settingsFile(app_), settings_, error)) say(error);
+            else say(status_.isThere
+                         ? "Connected. The project is on the page."
+                         : "Connected. This project isn't on the page yet.");
+        }
+        showState();
+    }
+
+    void sync() {
+        if (!workspace_.isReady()) {
+            say(workspace_.whatIsMissing());
+            return;
+        }
+        if (!status_.isThere &&
+            fl_choice("Put the project \"%s\" on this web server?\n\n%s\n\nIt gets all drafts, "
+                      "reviews and notes, and the Bibles you chose. Only people who sign "
+                      "in can see them on the page.",
+                      "Cancel", "Put It There", nullptr, workspace_.folder().info().name.c_str(),
+                      settings_.url.c_str()) != 1) {
+            return;
+        }
+        if (!status_.isThere || biblesChanged_) {
+            ReviewServer::Status status;
+            if (!ask([&](ReviewServer& server) {
+                    return server.publish(workspace_.greek(), chosen_, status);
+                })) {
+                return;
+            }
+            status_ = status;
+            biblesChanged_ = false;
+        }
+        ReviewServer::Exchange done;
+        std::string error;
+        const bool ok = exchangeWork(app_, workspace_, settings_, done, error);
+        say(ok ? resultText(done) : error);
+        showState();
+    }
+
+    void openPage() { openInBrowser(settings_.url); }
+
+    bool openInBrowser(const std::string& address) {
+        if (fl_open_uri(address.c_str())) return true;
+        Fl::copy(address.c_str(), static_cast<int>(address.size()), 1);
+        say("Your browser could not be started. The address is copied, so you can paste it "
+            "there.");
+        return false;
+    }
+
+    /// The key is enough for this, so nobody can lock themselves out.
+    void makeAdministrator() {
+        if (!workspace_.askPerson()) return;
+        const std::string& name = workspace_.person();
+        if (fl_choice("Open the page in your browser, where you choose a password for \"%s\"?\n\n"
+                      "You are an administrator of the page then. You can add other people, and "
+                      "make final decisions.",
+                      "Cancel", "Choose a Password", nullptr, name.c_str()) != 1) {
+            return;
+        }
+        std::string link;
+        if (ask([&](ReviewServer& server) { return server.makeAdministrator(name, link); }) &&
+            openInBrowser(link)) {
+            say("Choose your password in the browser. After that, add the others there under "
+                "your name and \"Users\".");
+        }
+    }
+
+    VerdadApp& app_;
+    TranslationWorkspace& workspace_;
+    ReviewServerSettings settings_;
+    ReviewServer::Status status_;
+    std::vector<PageBible> installed_;
+    std::vector<PageBible> chosen_;
+    std::vector<PageBible> listed_;  // in the menu
+    bool connected_ = false;
+    bool biblesChanged_ = false;
+
+    Fl_Double_Window dialog_;
+    Fl_Input* url_ = nullptr;
+    Fl_Secret_Input* key_ = nullptr;
+    Fl_Button* connect_ = nullptr;
+    Fl_Box* keyNote_ = nullptr;
+    Fl_Menu_Button* bibles_ = nullptr;
+    Fl_Button* page_ = nullptr;
+    Fl_Button* admin_ = nullptr;
+    Fl_Box* message_ = nullptr;
+    Fl_Button* sync_ = nullptr;
+};
+
+} // namespace
+
+bool web_review::isSetUp(VerdadApp& app) {
+    ReviewServerSettings settings;
+    std::string error;
+    return loadReviewServerSettings(settingsFile(app), settings, error) && settings.isComplete();
+}
+
+void web_review::openDialog(VerdadApp& app, TranslationWorkspace& workspace) {
+    Fl_Group::current(nullptr);
+    Controller(app, workspace).open();
+}
+
+void web_review::sync(VerdadApp& app, TranslationWorkspace& workspace) {
+    ReviewServerSettings settings;
+    std::string error;
+    if (!loadReviewServerSettings(settingsFile(app), settings, error)) {
+        fl_alert("%s", error.c_str());
+        return;
+    }
+    ReviewServer::Exchange done;
+    if (!exchangeWork(app, workspace, settings, done, error)) {
+        fl_alert("%s", error.c_str());
+    } else if (!done.problems.empty()) {
+        fl_alert("%s", resultText(done).c_str());
+    } else if (app.mainWindow()) {
+        app.mainWindow()->showTransientStatus(resultText(done), 10);
+    }
+}
+
+} // namespace verdad

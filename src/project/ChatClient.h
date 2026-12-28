@@ -10,6 +10,8 @@
 
 namespace verdad {
 
+struct HttpAnswer;
+
 /// One question to a language model.
 struct ChatRequest {
     std::string model;
@@ -74,8 +76,6 @@ public:
     bool listModels(std::vector<AiModel>& out, std::string& error) const;
 
 private:
-    struct HttpAnswer;
-
     /// Send a GET request, or a POST request when there is content. The reply
     /// gets the outcome when no answer came back.
     bool exchange(const std::string& path,

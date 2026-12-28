@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<title>Translation Review</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="page.css">
+</head>
+<body>
+<header hidden>
+  <div class="bar">
+    <h1 id="name"></h1>
+    <select id="project" aria-label="Project" hidden></select>
+    <button id="person" class="plain" type="button" aria-expanded="false" translate="no"></button>
+  </div>
+  <div id="account" class="bar" hidden>
+    <button id="toUsers" type="button">Users</button>
+    <button id="toPassword" type="button">Change password</button>
+    <button id="leave" type="button">Sign out</button>
+  </div>
+</header>
+<p id="message" role="status"></p>
+
+<form id="enter" method="post" hidden>
+  <h1>Translation Review</h1>
+  <label>Name <input name="name" type="text" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="main">Sign in</button>
+  <p>If you have forgotten your password, ask an administrator for a new link.</p>
+</form>
+
+<form id="password" method="post" hidden>
+  <h1>Choose a password</h1>
+  <label>Name <input name="name" type="text" autocomplete="username" readonly></label>
+  <label id="old">Old password <input name="old" type="password" autocomplete="current-password"></label>
+  <label>New password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+  <label class="check"><input name="see" type="checkbox"> Show the password</label>
+  <p>It needs at least 8 characters. You sign in with this name and password from now on.</p>
+  <button class="main">Save password</button>
+  <button id="keepPassword" type="button">Cancel</button>
+</form>
+
+<section id="users" hidden>
+  <div class="bar"><h1>Users</h1><button id="toReview" type="button">Back to the review</button></div>
+  <div id="newLink"></div>
+  <ul id="list"></ul>
+  <form id="add" method="post">
+    <label>Name of a new user <input name="name" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="100" required></label>
+    <p>Somebody who also reviews in Verdad needs the same name here as there.</p>
+    <button class="main">Add user</button>
+  </form>
+</section>
+
+<div id="review" hidden>
+  <div class="bar">
+    <select id="book" aria-label="Book"></select>
+    <select id="chapter" aria-label="Chapter"></select>
+    <button id="next" type="button">Next for me</button>
+  </div>
+  <p id="progress"></p>
+  <main id="verses"></main>
+  <footer id="notices"></footer>
+</div>
+<noscript><p>This page needs JavaScript.</p></noscript>
+<script src="page.js"></script>
+</body>
+</html>

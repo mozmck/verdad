@@ -1,5 +1,6 @@
 #include "project/AiServices.h"
 
+#include "project/FileUtils.h"
 #include "project/ProjectRecord.h"
 
 #include <algorithm>
@@ -222,29 +223,8 @@ bool loadAiSettings(const fs::path& path, AiSettings& out, std::string& error) {
 }
 
 bool saveAiSettings(const fs::path& path, const AiSettings& settings, std::string& error) {
-    auto fail = [&] {
-        error = "The AI settings could not be saved in " + path.u8string() + ".";
-        return false;
-    };
-    std::error_code problem;
-    fs::create_directories(path.parent_path(), problem);
-
-    // Write a new file and swap it in, so that a failure can't lose a key.
-    // It is made private before the keys go in.
-    fs::path fresh = path;
-    fresh += ".new";
-    fs::remove(fresh, problem);
-    std::ofstream file(fresh);
-    if (!file.is_open()) return fail();
-#ifndef _WIN32
-    fs::permissions(fresh, fs::perms::owner_read | fs::perms::owner_write, problem);
-    if (problem) {
-        file.close();
-        std::error_code ignored;
-        fs::remove(fresh, ignored);
-        return fail();
-    }
-#endif
+    std::ostringstream file;
+    file.imbue(std::locale::classic());
     file << "# AI services for drafting translations. Keep this file private: anyone with\n"
             "# a key can spend the credit of its account.\n";
     for (const auto& service : settings.services) {
@@ -264,14 +244,7 @@ bool saveAiSettings(const fs::path& path, const AiSettings& settings, std::strin
                  << prefix << "output_price=" << priceText(model.outputPrice) << '\n';
         }
     }
-    file.close();
-    if (!file.fail()) fs::rename(fresh, path, problem);
-    if (file.fail() || problem) {
-        std::error_code ignored;
-        fs::remove(fresh, ignored);
-        return fail();
-    }
-    return true;
+    return writePrivateFile(path, file.str(), error);
 }
 
 std::string keyHint(const std::string& key) {

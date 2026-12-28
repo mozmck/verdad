@@ -1,9 +1,9 @@
 # Translation Project Design
 
-**Status, 27 December 2026:** the project folder, the approval rules, passing work by
-syncing or as a zip file, the drafting window and the Review tab are built. Drafting
-has only been tried with a pretend AI service so far. The review server, the browser
-page and the output are still a proposal.
+**Status, 28 December 2026:** the project folder, the approval rules, passing work by
+syncing, as a zip file or through a web server, the drafting window, the Review tab, the
+review page for browsers and the Bible module are built. Files for printing are still a
+proposal.
 
 This covers how Verdad stores a translation project in which AI writes the
 drafts and people review, edit and approve every verse. It covers the project
@@ -41,12 +41,13 @@ folder, so it is synced if that folder is.
 | `records/*.jsonl` | The work, one record on each line | Each computer adds only to its own file |
 | `tr1894.sqlite3` | Greek text, one row per word ([details](greek-source-text.md)) | Nobody; it is rebuilt from its source |
 
-Two more files stay on each computer, in the settings folder:
+Three more files stay on each computer, in the settings folder:
 
 | File | Contents |
 | --- | --- |
 | `translation-index/*.sqlite3` | An index of the records, so that verses are found quickly. It also holds wording a reviewer hasn't finished |
 | `ai-services.conf` | Addresses and keys of the AI services, and the four models |
+| `review-server.conf` | Address and key of the review page |
 
 **Export Settings** leaves out the projects, the index and the keys.
 
@@ -250,7 +251,7 @@ BEGIN SELECT RAISE(ABORT, 'records are never deleted'); END;
 
 ## Moving work between computers
 
-The same records can travel in three ways.
+The same records can travel in three ways, also at the same time.
 
 **In a synced folder**, as described above. This suits one person with several
 computers, or a few people who share a folder.
@@ -262,7 +263,8 @@ project is there already, the work is added to it, after a message that says how
 is new and whose it is. The same works in the other direction, and it does no harm to
 open a copy twice.
 
-**Through a review server** (not built yet):
+**Through the server of the review page** (**Sync with the Review Page** in the Project
+menu):
 
 1. Ask for the server's records after `received`, and add any that are new.
 2. Send our own records after `sent`.
@@ -282,6 +284,79 @@ Rules for all of them:
   draft file twice adds nothing.
 - Run names must include a random part. If two computers used the same name for
   different runs, neither copy could accept the other's.
+
+## The review page
+
+Reviewers who don't use Verdad work in a browser, on a computer or a phone. The page is
+in `web/review`: plain PHP, HTML, CSS and JavaScript without any libraries, so it runs on
+an ordinary shared web host and nothing has to be built.
+
+| File | Contents |
+| --- | --- |
+| `index.html`, `page.css`, `page.js` | The page |
+| `api.php` | Answers the page and Verdad |
+| `rules.php` | How the state of a verse is worked out, and which record a decision makes |
+
+**What it does:** it shows a chapter with the state of every verse. A verse opens in place,
+with the Greek and its glosses, the agreed words, the Bibles that were chosen, all wordings
+with their checks, and the notes. People approve, ask somebody, reject a draft or add a
+note, as in the Review tab. **Next for me** goes to the next verse that waits for them.
+Wording that isn't sent yet is kept in the browser. Drafting and the agreed words stay in
+Verdad.
+
+**What the server keeps**, in a folder that the web server doesn't show
+(`verdad-review` beside the folder of the website, or `VERDAD_REVIEW_DATA`):
+
+- `<project id>.sqlite3` for each project: the records, the state of each verse, and for
+  every chapter with work the Greek words and the verses of the Bibles.
+- `users.sqlite3`: the people who can sign in. They can see all projects on the server.
+- `key`: what Verdad signs in with.
+
+The server isn't the master copy. If a project's file is lost, the next sync puts
+everything there again from any computer that has the project.
+
+**The rules exist twice**, in C++ and in PHP, because the page has to show the new state at
+once. `tests/ReviewServerTests.cpp` starts the real server with PHP, makes random decisions
+on both sides, and compares every state and every record. Change them together. The test is
+left out if PHP 8.1 or newer isn't installed.
+
+**A whole Bible** is about 31,000 verses. Tried with a pretend project of that size and
+139,000 records (99 MB): the page starts in 22 ms, a chapter takes 4 ms and a decision
+2 ms on the server. Nothing in the page or the sync expects Greek or the New Testament
+only, and verses of books 1 to 39 are shown as Hebrew, from right to left. Verdad itself
+has only the Greek source text so far.
+
+### Users
+
+- People sign in with a name and a password. The name is the `author` of what they decide,
+  so somebody who also uses Verdad needs the same name in both.
+- An **administrator** adds them on the page, which makes a link for each one. The link
+  opens the page where they choose their password. It works once and ends after 30 days.
+  A new link replaces a forgotten password, so the server never sends email.
+- Administrators can also make other people administrators, remove people, and make final
+  decisions. What a removed person decided stays in the project.
+- **Administrator Login** in Verdad's window makes the first administrator. The key of the
+  server is enough for it, so nobody can lock themselves out for good.
+- Passwords are stored as hashes, and links and sessions as digests. After 20 wrong
+  passwords from one address, or 50 for one name, signing in stops for 15 minutes.
+
+### Installing it
+
+The host needs PHP 8.1 or newer with SQLite and `intl`, and a secure address (HTTPS).
+
+1. Copy the files of `web/review`, also `.htaccess`, to a folder of the website, such as
+   `review`.
+2. Run `php api.php` in that folder, over SSH. It makes the private folder and the key, and
+   shows the key. Run it again to see the key later.
+3. In Verdad, choose **Review in a Browser** in the Project menu, enter the address and the
+   key, and click **Put the Project There**.
+4. Click **Administrator Login**, choose a password in the browser, and add the others
+   there.
+
+To update the page, copy the files again.
+
+`.htaccess` sends everybody to the secure address, so that no password travels openly. It
+is for Apache. Another web server needs the same rule in its own settings.
 
 ## Making the drafts
 
@@ -530,18 +605,22 @@ Copyrighted Bibles, such as the RVG and the modern Guaraní versions. The projec
 copied between people, so it may name such a text but not contain it. Verdad can show
 a copy the reviewer already has installed.
 
+The review page shows only the Bibles that are chosen for it. They aren't part of the
+project, but the server has the verses of every chapter with work. Verdad shows the
+license of a Bible and asks before one is added. The KJV and the RVG are the usual choice:
+the RVG may be passed on unchanged, and the page shows its copyright notice.
+
 ## Order of work
 
 1. Records and the rules above, with tests and no interface (done)
 2. Drafting code and its window (done, but not yet tried with a real service)
 3. Review tab (done), to be tried on one chapter of Mark
 4. Passing work in a synced folder or a zip file (done)
-5. Review server, so that nobody has to pass files
-6. Browser page on the same server
+5. Review server, so that nobody has to pass files (done)
+6. Browser page on the same server (done)
 
 With steps 1 to 4, a few people who all use Verdad can draft, review and approve a
-chapter. Some reviewers will use a browser, so steps 5 and 6 are expected too, but
-the trial chapter should come first.
+chapter. Steps 5 and 6 are for reviewers who use a browser.
 
 The drafting code is kept apart from its window. Its tests
 (`tests/DraftingTests.cpp`) use a pretend service, without a connection or any cost.
@@ -553,7 +632,6 @@ matters because approval depends on comparing exact text.
 
 ## Still to decide
 
-- Where the review server runs (step 5)
 - Which character writes the Guaraní glottal stop (puso): a straight apostrophe, a
   curly one or U+02BC. The rules compare exact text, so one must be chosen and
   others converted when text is saved.

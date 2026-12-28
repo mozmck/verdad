@@ -134,10 +134,12 @@ public:
     bool rebuildStates();
 
     /// Records that arrived after a position, for passing to another copy.
-    /// Records that came from exceptPeer are left out.
+    /// Records that came from exceptPeer are left out. With a limit, there may
+    /// be more of them than are given.
     bool recordsAfter(std::int64_t position,
                       const std::string& exceptPeer,
-                      std::vector<StoredRecord>& out);
+                      std::vector<StoredRecord>& out,
+                      std::int64_t limit = -1);
     std::int64_t lastPosition() const;
 
     /// Add records received from another copy: all of them or none. They may
