@@ -417,6 +417,28 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME module-manager COMMAND verdad-module-manager-tests)
 
+    if(UNIX)
+        add_executable(verdad-entry-markup-tests
+            tests/EntryMarkupTests.cpp
+            src/app/PlatformPaths.cpp
+            src/import/ImportedModuleManager.cpp
+            src/search/SearchSnippet.cpp
+            src/sword/ScriptureLink.cpp
+            src/sword/ScriptureReference.cpp
+            src/sword/SwordManager.cpp
+            src/sword/SwordPaths.cpp
+        )
+        target_include_directories(verdad-entry-markup-tests PRIVATE
+            ${CMAKE_SOURCE_DIR}/src
+            ${VERDAD_SWORD_INCLUDE_DIRS}
+        )
+        target_link_libraries(verdad-entry-markup-tests PRIVATE
+            sword_static
+            SQLite::SQLite3
+        )
+        add_test(NAME entry-markup COMMAND verdad-entry-markup-tests)
+    endif()
+
     if(NOT WIN32 AND OpenSSL_FOUND)
         add_executable(verdad-http-transport-tests
             tests/HttpTransportTests.cpp

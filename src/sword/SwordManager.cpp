@@ -293,6 +293,8 @@ std::string dailyDevotionLookupKey(const std::string& raw) {
     return normalizeDailyDevotionKey(raw);
 }
 
+std::string balanceDivs(std::string html);
+
 std::string renderDailyDevotionEntryHtml(sword::SWModule* mod,
                                          const std::string& key,
                                          std::string* resolvedKeyOut = nullptr) {
@@ -321,7 +323,7 @@ std::string renderDailyDevotionEntryHtml(sword::SWModule* mod,
     std::ostringstream out;
     out << "<div class=\"dictionary daily-devotion\">\n";
     out << "<div class=\"entry-key\">" << htmlEscapeAttr(resolvedKey) << "</div>\n";
-    out << html;
+    out << balanceDivs(std::move(html));
     out << "\n</div>\n";
     return out.str();
 }
@@ -3744,6 +3746,40 @@ std::string closeDanglingInlineTags(std::string html) {
     return html;
 }
 
+/// Make an entry close exactly the <div>s it opens. SWORD gives a block that runs
+/// on into the next entry as a lone start or end tag, and a section as its end
+/// tag only. Such an end tag would close the block Verdad puts around the entry,
+/// and the text after it would lose its styles.
+std::string balanceDivs(std::string html) {
+    std::string out;
+    size_t copied = 0;
+    int depth = 0;
+    for (size_t pos = html.find('<'); pos != std::string::npos;
+         pos = html.find('<', pos + 1)) {
+        size_t tagEnd = std::string::npos;
+        std::string tagName;
+        bool isClosing = false;
+        bool isSelfClosing = false;
+        if (!parseTag(html, pos, tagEnd, tagName, isClosing, isSelfClosing)) continue;
+        if (tagName == "div") {
+            if (!isClosing) {
+                ++depth;
+            } else if (depth > 0) {
+                --depth;
+            } else {
+                out.append(html, copied, pos - copied);
+                copied = tagEnd + 1;
+            }
+        }
+        pos = tagEnd;
+    }
+    if (copied == 0 && depth == 0) return html;
+
+    out.append(html, copied, std::string::npos);
+    while (depth-- > 0) out += "</div>";
+    return out;
+}
+
 bool looksLikeHtmlMarkup(const std::string& text) {
     static const std::regex tagRe(
         R"(<\s*/?\s*(?:p|div|br|hr|ul|ol|li|strong|b|em|i|small|span|a)\b)",
@@ -3984,7 +4020,7 @@ std::string commentaryEntryHtml(sword::SWModule* mod,
             raw = normalizeCommentaryMarkup(std::move(raw));
             if (perfStats) perfStats->normalizeMs += step.elapsedMs();
             step.reset();
-            raw = closeDanglingInlineTags(std::move(raw));
+            raw = balanceDivs(closeDanglingInlineTags(std::move(raw)));
             if (perfStats) {
                 perfStats->closeTagsMs += step.elapsedMs();
             }
@@ -4000,7 +4036,7 @@ std::string commentaryEntryHtml(sword::SWModule* mod,
         rendered = normalizeCommentaryMarkup(std::move(rendered));
         if (perfStats) perfStats->normalizeMs += step.elapsedMs();
         step.reset();
-        rendered = closeDanglingInlineTags(std::move(rendered));
+        rendered = balanceDivs(closeDanglingInlineTags(std::move(rendered)));
         if (perfStats) {
             perfStats->closeTagsMs += step.elapsedMs();
         }
