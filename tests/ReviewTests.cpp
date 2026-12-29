@@ -184,6 +184,71 @@ void testSecondReviewer(const std::filesystem::path& greek) {
            "wording that somebody else accepted stays");
 }
 
+/// The count of approvals as a person sees it: "1/3".
+std::string approvals(const Reviewer& reviewer, int verse = kVerse) {
+    const ApprovalCount count = reviewer.look(verse).approvals;
+    const ApprovalCount inList = reviewer.items(verse, verse).at(0).approvals;
+    expect(count.given == inList.given && count.needed == inList.needed,
+           "the list and the verse have the same count");
+    return count.isPartial() ? std::to_string(count.given) + "/" + std::to_string(count.needed)
+                             : "";
+}
+
+void testThreeReviewers(const std::filesystem::path& greek) {
+    Bench bench(greek);
+    Reviewer& ana = *bench.ana;
+    Reviewer& ben = *bench.ben;
+    Reviewer cid(bench.project, bench.greek, "Cid");
+    Json three = Json::object();
+    three.set("reviewers", 3);
+    three.set("reviewers_flagged", 3);
+    expect(bench.project.changePolicy("Ana", three), "ask for three reviewers");
+
+    const auto d1 = bench.draft("one", kVerse, {}, "alpha", 1);
+    bench.draft("two", kVerse, {}, "beta", 2);
+    expect(approvals(ana).empty(), "nobody has approved it");
+    expect(ana.flag(kVerse, d1, {"Is it right?", {}}) && approvals(ben).empty() &&
+               bench.state() == VerseState::SecondReview,
+           "a question isn't an approval");
+    expect(ana.approve(kVerse, d1, "one better") && bench.state() == VerseState::SecondReview,
+           ana.lastError());
+    const auto edit = bench.last().id;
+    expect(approvals(ana) == "1/3" && approvals(ben) == "1/3", "everybody sees the count");
+    expect(ana.wordingNow(kVerse) == "one better" && ben.wordingNow(kVerse) == "one" &&
+               ben.look(kVerse).wording(ben.look(kVerse).startId)->text == "one",
+           "but not the correction, which the others don't know about yet");
+
+    // Ben has the same idea.
+    expect(ben.approve(kVerse, d1, "one better") && bench.state() == VerseState::SecondReview,
+           ben.lastError());
+    expect(approvals(ben) == "2/3" && ben.wordingNow(kVerse) == "one better" && !waits(ben) &&
+               ben.look(kVerse).wording(edit),
+           "after deciding, it is shown");
+    expect(approvals(cid) == "2/3" && cid.wordingNow(kVerse) == "one" && waits(cid) &&
+               cid.look(kVerse).hiddenDecisions == 2,
+           "the third one still has to form an opinion");
+
+    // Rejecting another draft isn't an opinion about this one.
+    const auto drafts = cid.look(kVerse).wordings;
+    expect(cid.reject(kVerse, drafts.front().id, {"No", {}}) && drafts.front().text == "two" &&
+               approvals(cid) == "2/3" && cid.wordingNow(kVerse) == "one",
+           "a rejection doesn't show it either");
+    expect(cid.approve(kVerse, d1, "one better") && bench.state() == VerseState::Approved &&
+               approvals(cid).empty() && cid.wordingNow(kVerse) == "one better",
+           "three approvals are enough");
+
+    // Somebody who wrote the verse without a draft.
+    const int other = kVerse + 1;
+    expect(ana.approve(other, "", "new") && approvals(ben, other) == "1/3" &&
+               ben.wordingNow(other).empty() && ana.wordingNow(other) == "new",
+           "there is nothing to show yet");
+
+    expect(ben.approve(other, "", "newer") &&
+               bench.state(other) == VerseState::ToSettle && approvals(ben, other).empty() &&
+               ben.wordingNow(other) == "newer" && cid.wordingNow(other) == "newer",
+           "everybody sees what has to be settled");
+}
+
 void testFlagsAndRejections(const std::filesystem::path& greek) {
     Bench bench(greek);
     Reviewer& ana = *bench.ana;
@@ -506,11 +571,11 @@ void testAgreedWords(const std::filesystem::path& directory) {
                bench.project.liveRecords(RecordKind::Term).size() == 2,
            "and put back");
 
-    expect(words.uses("G2962").empty(), "nothing is translated");
+    expect(words.uses("G2962", "Ana").empty(), "nothing is translated");
     const auto d1 = bench.draft("Pehendu, che Jára.");
     bench.draft("Ñandejára ohendu.", kVerse + 1);
     bench.ana->approve(kVerse, d1, "Pehendu, Ñandejára.");
-    const auto uses = words.uses("G2962");
+    const auto uses = words.uses("G2962", "Ana");
     expect(uses.size() == 2 && uses[0].state == VerseState::Approved &&
                uses[0].text == "Pehendu, Ñandejára." && uses[1].state == VerseState::ToReview,
            "where the word is translated");
@@ -519,6 +584,14 @@ void testAgreedWords(const std::filesystem::path& directory) {
     expect(shown(markWording("Ohendu ha pehendúta", words.word("G191").entries)) ==
                "[Ohendu ]ha [pehendúta]",
            "whatever is before or after it");
+
+    Json both = Json::object();
+    both.set("reviewers", 2);
+    bench.project.changePolicy("Ana", both);
+    expect(words.uses("G2962", "Ana")[0].text == "Pehendu, Ñandejára." &&
+               words.uses("G2962", "Ben")[0].text == "Pehendu, che Jára.",
+           "the wording of the first reviewer isn't shown to the second one yet");
+
     WordingEntry two;
     two.wording = "Espíritu Santo";
     expect(shown(markWording("Pe Espíritu Santo ha espíritu", {two})) == "Pe [Espíritu Santo ]ha espíritu",
@@ -537,6 +610,7 @@ int main() {
 
     testApproving(greek);
     testSecondReviewer(greek);
+    testThreeReviewers(greek);
     testFlagsAndRejections(greek);
     testSeveralModels(greek);
     testFinalDecision(greek);

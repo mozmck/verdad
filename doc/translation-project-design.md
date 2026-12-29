@@ -189,7 +189,9 @@ The first line that applies gives the state:
   counts. If it differs from the approved wording, the verse goes back to
   "To settle"; it is never dropped silently.
 - A second reviewer isn't shown the first one's decision until they have made
-  their own. Otherwise the second review adds little.
+  their own. Otherwise the second review adds little. Lists show them the wording
+  from before that decision. How many approvals there are, such as "1 of 2
+  approvals", is shown to everybody.
 
 Every copy needs the same version of the Greek database, or the "Recheck" state can
 differ between them. The project folder contains it for that reason.

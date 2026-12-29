@@ -147,6 +147,17 @@ const isHebrew = verse => verse < 40000000;  // books 1 to 39
 const bookName = number => work.books.find(book => book.number === number)?.name ??
                            'Book ' + number;
 
+/** The approvals so far and those needed, if some are still missing, or null. */
+function partlyApproved(item) {
+  const [given, needed] = item.approvals ?? [0, 0];
+  return item.state === 'second_review' && given > 0 && given < needed ? {given, needed} : null;
+}
+
+function stateText(item) {
+  const count = partlyApproved(item);
+  return count ? `${count.given} of ${count.needed} approvals` : STATES[item.state] ?? item.state;
+}
+
 function explanation(item) {
   switch (item.state) {
     case 'no_draft': return 'There is no draft yet. You can write the verse here.';
@@ -157,12 +168,19 @@ function explanation(item) {
       return 'The reviewers chose different wordings, or a question was answered and the person ' +
              'who asked hasn\'t agreed yet. Approve the wording that should stay.';
     case 'redraft': return 'This verse waits for a new draft. You can also write it here.';
-    case 'second_review':
-      if (item.decided) return 'This verse waits for another person\'s review.';
-      return item.hidden > 0
-        ? 'Somebody has reviewed this verse already. To get your own opinion, their decision is ' +
-          'shown only after yours.'
-        : 'Somebody asks for your opinion about this verse.';
+    case 'second_review': {
+      const count = partlyApproved(item);
+      const missing = count ? count.needed - count.given : 1;
+      if (item.decided) {
+        return missing > 1 ? `This verse waits for the reviews of ${missing} other people.`
+                           : 'This verse waits for another person\'s review.';
+      }
+      if (!item.hidden) return 'Somebody asks for your opinion about this verse.';
+      const several = count?.given > 1;
+      return (several ? `${count.given} people have` : 'Somebody has') +
+             ' reviewed this verse already. To get your own opinion, their ' +
+             (several ? 'decisions are' : 'decision is') + ' shown only after yours.';
+    }
     default: return '';
   }
 }
@@ -201,7 +219,7 @@ function verseElement(item) {
     onclick: () => open(isOpen ? 0 : item.verse),
   }, make('b', {}, String(item.verse % 1000)),
      make('span', {class: 'text', ...inLanguage}, wordingOf(item, item.start)?.text ?? ''),
-     make('span', {class: 'state'}, STATES[item.state] ?? item.state)));
+     make('span', {class: 'state'}, stateText(item))));
   if (isOpen) out.append(detail(item));
   return out;
 }

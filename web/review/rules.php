@@ -155,6 +155,40 @@ function rejectedTexts(array $records): array
 }
 
 /**
+ * How many people have approved a verse, and how many have to. Somebody who
+ * asked a question or rejected a draft hasn't approved it.
+ */
+function countApprovals(array $records, array $policy): array
+{
+    $byId = byId($records);
+    $replaced = replacedIds($records);
+    $failedIds = $failedTexts = $people = [];
+    foreach ($records as $record) {
+        if ($record['kind'] !== 'check' || isset($replaced[$record['id']]) ||
+            bodyText($record, 'result') !== 'fail' ||
+            ($record['body']['important'] ?? false) !== true) {
+            continue;
+        }
+        $about = bodyText($record, 'about');
+        $failedIds[$about] = true;
+        $wording = isset($byId[$about]) ? chosenWording($byId[$about], $byId) : null;
+        if ($wording !== null) $failedTexts[$wording['text']] = true;
+    }
+    $needed = $policy['reviewers'];
+    foreach ($records as $record) {
+        if (!isDecision($record) || isset($replaced[$record['id']]) ||
+            hasAction($record, 'flag') || hasAction($record, 'reject')) {
+            continue;
+        }
+        $people[$record['author']] = true;
+        if (failedCheck($record, chosenWording($record, $byId), $byId, $failedIds, $failedTexts)) {
+            $needed = max($policy['reviewers'], $policy['reviewers_flagged']);
+        }
+    }
+    return [count($people), $needed];
+}
+
+/**
  * The state of a verse and its approved wording: ['approved', 'text'], or
  * another state and ''. An empty source means that the source text isn't known.
  */
@@ -206,25 +240,8 @@ function evaluateVerse(array $records, array $policy, string $source): array
         return ['to_settle', ''];
     }
 
-    $failedIds = $failedTexts = [];
-    foreach ($records as $record) {
-        if ($record['kind'] !== 'check' || isset($replaced[$record['id']]) ||
-            bodyText($record, 'result') !== 'fail' ||
-            ($record['body']['important'] ?? false) !== true) {
-            continue;
-        }
-        $about = bodyText($record, 'about');
-        $failedIds[$about] = true;
-        $wording = isset($byId[$about]) ? chosenWording($byId[$about], $byId) : null;
-        if ($wording !== null) $failedTexts[$wording['text']] = true;
-    }
-    $needed = $policy['reviewers'];
-    foreach ($decisions as [$record, $wording]) {
-        if (failedCheck($record, $wording, $byId, $failedIds, $failedTexts)) {
-            $needed = max($policy['reviewers'], $policy['reviewers_flagged']);
-        }
-    }
-    if ($flagged || !$texts || (!$settled && count($people) < $needed)) {
+    [$given, $needed] = countApprovals($records, $policy);
+    if ($flagged || !$texts || (!$settled && $given < $needed)) {
         return ['second_review', ''];
     }
     return ['approved', (string)array_key_first($texts)];

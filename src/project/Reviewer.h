@@ -53,6 +53,7 @@ struct VerseReview {
     /// Decisions of others that aren't shown, so that a second reviewer
     /// decides without knowing them.
     int hiddenDecisions = 0;
+    ApprovalCount approvals;  // while the verse needs another review
 
     const VerseWording* wording(const std::string& id) const;
 };
@@ -73,6 +74,7 @@ struct DraftColumn {
 struct ReviewItem {
     int verse = 0;
     VerseState state = VerseState::NoDraft;
+    ApprovalCount approvals;  // while the verse needs another review
     bool waitsForMe = false;
 };
 
@@ -104,6 +106,10 @@ public:
     std::vector<ReviewItem> items(int first, int last) const;
 
     VerseReview look(int verse) const;
+
+    /// The wording that a verse has now, or the one before the decisions of
+    /// others if this person shouldn't see those yet.
+    std::string wordingNow(int verse) const;
 
     /// The drafts of the verses from first to last, to compare models. The
     /// main model comes first.

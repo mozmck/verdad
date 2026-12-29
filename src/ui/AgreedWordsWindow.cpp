@@ -306,7 +306,7 @@ std::string AgreedWordsWindow::versesPage() const {
     std::ostringstream html;
     html << "<p><a class=\"review-link\" href=\"back:\">Back to the list</a></p>"
          << "<h3 class=\"review-title\">Verses with " << htmlText(word_.word.lemma) << "</h3>";
-    const auto uses = words_->uses(word_.word.strong);
+    const auto uses = words_->uses(word_.word.strong, workspace_->person());
     if (uses.empty()) {
         html << "<p>None of the verses with this word is translated yet.</p>";
     } else if (!word_.entries.empty()) {
@@ -432,7 +432,7 @@ bool AgreedWordsWindow::saveWord() {
 
 /// Where the word is already translated, since that may have to change.
 std::string AgreedWordsWindow::usesText() const {
-    const auto uses = words_->uses(word_.word.strong);
+    const auto uses = words_->uses(word_.word.strong, workspace_->person());
     if (uses.empty()) return "";
     const auto approved = std::count_if(uses.begin(), uses.end(), [](const WordUse& use) {
         return use.state == VerseState::Approved;

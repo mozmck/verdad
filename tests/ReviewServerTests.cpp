@@ -281,8 +281,9 @@ std::string inVerdad(const Computer& computer, const std::string& person, int ve
     const VerseReview look = reviewer.look(verse);
     std::string out = verseStateName(look.result.state) + (look.decided ? " decided" : "") +
                       (reviewer.items(verse, verse).at(0).waitsForMe ? " waits" : "") +
-                      " hidden " + std::to_string(look.hiddenDecisions) + " start " +
-                      look.startId + "\n";
+                      " approvals " + std::to_string(look.approvals.given) + "/" +
+                      std::to_string(look.approvals.needed) + " hidden " +
+                      std::to_string(look.hiddenDecisions) + " start " + look.startId + "\n";
     for (const auto& item : look.wordings) {
         out += item.id + "|" + item.text + "|" + item.author + "|" + item.madeAt +
                (item.isDraft ? "|draft" : "") + (item.rejected ? "|rejected" : "") + "|" +
@@ -310,7 +311,9 @@ std::string onPage(const Json& item) {
         return value && value->boolean();
     };
     std::string out = item.text("state") + (is(item, "decided") ? " decided" : "") +
-                      (is(item, "waits") ? " waits" : "") + " hidden " +
+                      (is(item, "waits") ? " waits" : "") + " approvals " +
+                      std::to_string(item.find("approvals")->items().at(0).integer()) + "/" +
+                      std::to_string(item.find("approvals")->items().at(1).integer()) + " hidden " +
                       std::to_string(item.find("hidden")->integer()) + " start " +
                       item.text("start") + "\n";
     for (const Json& wording : item.find("wordings")->items()) {
@@ -827,7 +830,7 @@ void testRules(Server& server, const GreekSource& greek, Browsers& browsers, uns
     for (auto& [name, browser] : browsers) browser.project = a.info.id;
     if (chance(50)) {
         Json policy = Json::object();
-        policy.set("reviewers", static_cast<int>(1 + pick(2)));
+        policy.set("reviewers", static_cast<int>(1 + pick(3)));
         policy.set("reviewers_flagged", static_cast<int>(1 + pick(3)));
         a.project.changePolicy("Lead", policy);
     }

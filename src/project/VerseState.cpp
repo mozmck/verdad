@@ -173,6 +173,47 @@ std::vector<ProjectRecord> liveDecisions(const std::vector<ProjectRecord>& recor
     return out;
 }
 
+ApprovalCount countApprovals(const std::vector<ProjectRecord>& records,
+                             const ReviewPolicy& policy) {
+    RecordsById byId;
+    for (const auto& record : records) byId[record.id] = &record;
+    const std::set<std::string> replaced = replacedIds(records);
+
+    std::set<std::string> failedIds;
+    std::set<std::string> failedTexts;
+    for (const auto& record : records) {
+        if (record.kind != RecordKind::Check || replaced.count(record.id) ||
+            record.body.text("result") != "fail") {
+            continue;
+        }
+        const Json* important = record.body.find("important");
+        if (!important || !important->boolean()) continue;
+        failedIds.insert(record.about());
+        const auto checked = byId.find(record.about());
+        if (checked != byId.end()) {
+            if (const auto wording = chosenWording(*checked->second, byId)) {
+                failedTexts.insert(wording->text);
+            }
+        }
+    }
+
+    ApprovalCount out;
+    out.needed = policy.reviewers;
+    std::set<std::string> people;
+    for (const auto& record : records) {
+        if (!isDecision(record) || replaced.count(record.id) || hasAction(record, "flag") ||
+            hasAction(record, "reject")) {
+            continue;
+        }
+        people.insert(record.author);
+        if (failedCheck(record, chosenWording(record, byId), byId, failedIds, failedTexts)) {
+            out.needed = std::max(policy.reviewers, policy.reviewersFlagged);
+        }
+    }
+    out.given = static_cast<int>(people.size());
+    return out;
+}
+
 VerseResult evaluateVerse(const std::vector<ProjectRecord>& records,
                           const ReviewPolicy& policy,
                           const std::string& currentSource) {
@@ -235,31 +276,9 @@ VerseResult evaluateVerse(const std::vector<ProjectRecord>& records,
         return {VerseState::ToSettle, ""};
     }
 
-    std::set<std::string> failedIds;
-    std::set<std::string> failedTexts;
-    for (const auto& record : records) {
-        if (record.kind != RecordKind::Check || replaced.count(record.id) ||
-            record.body.text("result") != "fail") {
-            continue;
-        }
-        const Json* important = record.body.find("important");
-        if (!important || !important->boolean()) continue;
-        failedIds.insert(record.about());
-        const auto checked = byId.find(record.about());
-        if (checked != byId.end()) {
-            if (const auto wording = chosenWording(*checked->second, byId)) {
-                failedTexts.insert(wording->text);
-            }
-        }
-    }
-    const bool needsMore = std::any_of(
-        decisions.begin(), decisions.end(), [&](const auto& item) {
-            return failedCheck(*item.first, item.second, byId, failedIds, failedTexts);
-        });
-    const int needed = needsMore ? std::max(policy.reviewers, policy.reviewersFlagged)
-                                 : policy.reviewers;
+    const ApprovalCount approvals = countApprovals(records, policy);
     if (flagged || texts.empty() ||
-        (!settled && static_cast<int>(people.size()) < needed)) {
+        (!settled && approvals.given < approvals.needed)) {
         return {VerseState::SecondReview, ""};
     }
     return {VerseState::Approved, *texts.begin()};
@@ -284,10 +303,13 @@ ReviewPolicy combinedPolicy(const std::vector<ProjectRecord>& livePolicies) {
     return out;
 }
 
-std::string currentWording(const VerseResult& result,
-                           const std::vector<ProjectRecord>& records,
-                           const std::function<bool(const ProjectRecord&)>& isMain) {
-    if (!result.text.empty()) return result.text;
+namespace {
+
+/// The newest wording that isn't rejected, those of people and the main model
+/// first. Records that somebody shouldn't see yet are passed over.
+std::string bestWording(const std::vector<ProjectRecord>& records,
+                        const std::function<bool(const ProjectRecord&)>& isMain,
+                        const std::function<bool(const ProjectRecord&)>& isHidden) {
     constexpr int kRejectedPlace = 1000;  // after all others
     const auto rejected = rejectedTexts(records);
     std::string best;
@@ -295,6 +317,7 @@ std::string currentWording(const VerseResult& result,
     for (auto record = records.rbegin(); record != records.rend(); ++record) {
         const bool draft = record->kind == RecordKind::Draft;
         if (!draft && !isDecision(*record)) continue;
+        if (isHidden && isHidden(*record)) continue;
         const std::string text = record->body.text("text");
         if (text.empty()) continue;
         int place = 1;
@@ -307,6 +330,34 @@ std::string currentWording(const VerseResult& result,
         }
     }
     return best;
+}
+
+} // namespace
+
+std::string currentWording(const VerseResult& result,
+                           const std::vector<ProjectRecord>& records,
+                           const std::function<bool(const ProjectRecord&)>& isMain) {
+    return !result.text.empty() ? result.text : bestWording(records, isMain, nullptr);
+}
+
+bool needsOwnOpinion(VerseState state,
+                     const std::vector<ProjectRecord>& records,
+                     const std::string& person) {
+    if (state != VerseState::SecondReview) return false;
+    // Whoever only rejected a draft can still decide about the others.
+    const auto decisions = liveDecisions(records);
+    return std::none_of(decisions.begin(), decisions.end(), [&](const ProjectRecord& record) {
+        return record.author == person && !hasAction(record, "reject");
+    });
+}
+
+std::string wordingSeenBy(const std::string& person,
+                          const VerseResult& result,
+                          const std::vector<ProjectRecord>& records) {
+    if (!needsOwnOpinion(result.state, records, person)) return currentWording(result, records);
+    return bestWording(records, nullptr, [&](const ProjectRecord& record) {
+        return isDecision(record) && record.author != person;
+    });
 }
 
 } // namespace verdad

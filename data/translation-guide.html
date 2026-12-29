@@ -242,8 +242,8 @@
   <p>If two people changed the same word on different computers, the list shows both wordings. Click the one that should stay and save it.</p>
 
   <h2 id="reviewers">Working with Several Reviewers</h2>
-  <p><b>Number of Reviewers...</b> in the Project menu sets how many people must approve each verse. It is the same for everybody. A verse is approved when enough people have approved the same wording, exactly to the letter.</p>
-  <p>When a verse needs a second person, that person sees that somebody has decided already, but not what. This way they form their own opinion. After their decision, they see everything.</p>
+  <p><b>Number of Reviewers...</b> in the Project menu sets how many people must approve each verse. It is the same for everybody. A verse is approved when enough people have approved the same wording, exactly to the letter. Until then, it shows how far it is, such as <b>1 of 2 approvals</b>.</p>
+  <p>When a verse needs a second person, that person sees that somebody has decided already, but not who or what. The list of the chapter shows them the wording from before that decision. This way they form their own opinion. After their decision, they see everything.</p>
   <h3>Settling a verse</h3>
   <p>A verse has to be settled when two people chose different wordings, or when somebody answered a question. Open it and read the wordings and notes. Then there are two ways:</p>
   <ul>
@@ -255,7 +255,8 @@
     <tr><th>State</th><th>Meaning</th><th>What comes next</th></tr>
     <tr><td><b>no draft</b></td><td>There is no wording yet</td><td>Draft it, or write it yourself</td></tr>
     <tr><td><b>to review</b></td><td>Nobody has decided yet</td><td>Review it</td></tr>
-    <tr><td><b>needs a second review</b></td><td>Another person has to look at it</td><td>Somebody who hasn't decided yet reviews it</td></tr>
+    <tr><td><b>1 of 2 approvals</b></td><td>Some people approved it, but not enough yet. The numbers can be others, depending on <b>Number of Reviewers...</b></td><td>Somebody who hasn't decided yet reviews it</td></tr>
+    <tr><td><b>needs a second review</b></td><td>Somebody asked a question about it</td><td>Another person answers it and reviews the verse</td></tr>
     <tr><td><b>to settle</b></td><td>There are different opinions, or an answered question</td><td>Agree, or make a final decision</td></tr>
     <tr><td><b>needs a new draft</b></td><td>Every draft was rejected</td><td>Draft its chapter again, or write it yourself</td></tr>
     <tr><td><b>the Greek has changed</b></td><td>The Greek text was corrected after the verse was approved</td><td>Compare them, and approve it again</td></tr>
@@ -341,7 +342,7 @@
   <table>
     <tr><th>Choice</th><th>Shows</th></tr>
     <tr><td><b>Waiting for me</b></td><td>Verses that you can decide about now</td></tr>
-    <tr><td><b>Needing a second look</b></td><td>Open questions, disagreements, and verses whose Greek has changed</td></tr>
+    <tr><td><b>Needing a second look</b></td><td>Open questions, verses that need more approvals, disagreements, and verses whose Greek has changed</td></tr>
     <tr><td><b>Not approved yet</b></td><td>Every verse that has wording but isn't approved</td></tr>
     <tr><td><b>Approved</b></td><td>Only approved verses</td></tr>
     <tr><td><b>Show all verses</b></td><td>Everything, also verses without a draft</td></tr>
@@ -377,7 +378,7 @@
     <tr><td>A verse is missing from the project's Bible</td><td>It isn't approved, or it has to be looked at again. The Review tab shows which. If the whole Bible is missing, look at <b>Bible Module...</b> in the Project menu.</td></tr>
     <tr><td>"The project needs the Greek text"</td><td>If the project is synced, wait until the file has arrived. Otherwise choose it with <b>Greek Text...</b> in the Project menu.</td></tr>
     <tr><td>"No verse of this chapter is in the list"</td><td>Nothing in this chapter fits the choice at the top right. Follow the link to the next verse that does, or choose <b>Show all verses</b>.</td></tr>
-    <tr><td>I approved a verse, but it says "needs a second review"</td><td>It needs another person, because of the number of reviewers, or because the draft had a serious problem. If you work alone, change <b>Number of Reviewers...</b> or make a final decision.</td></tr>
+    <tr><td>I approved a verse, but it says "1 of 2 approvals"</td><td>It needs another person, because of the number of reviewers, or because the draft had a serious problem. If you work alone, change <b>Number of Reviewers...</b> or make a final decision.</td></tr>
     <tr><td>I approved a verse, but it says "to settle"</td><td>Somebody chose another wording, or asked a question and hasn't agreed yet. See <a href="#reviewers">Settling a verse</a>.</td></tr>
     <tr><td>A draft doesn't use the agreed wording</td><td>The draft may be older than the entry, or the entry isn't marked as agreed. <b>Show What Will Be Sent...</b> shows what the AI gets. It can also happen that a model doesn't obey, so look at the green words while you review.</td></tr>
     <tr><td><b>Compare</b> shows only one model</td><td>Only one has drafted this chapter. See <a href="#compare-models">Comparing AI Models</a>.</td></tr>

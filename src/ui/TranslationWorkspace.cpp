@@ -384,7 +384,11 @@ std::string dollars(double amount) {
     return "$" + out.str();
 }
 
-const char* verseStateText(VerseState state) {
+std::string verseStateText(VerseState state, const ApprovalCount& approvals) {
+    if (state == VerseState::SecondReview && approvals.isPartial()) {
+        return std::to_string(approvals.given) + " of " + std::to_string(approvals.needed) +
+               " approvals";
+    }
     switch (state) {
     case VerseState::NoDraft: return "no draft";
     case VerseState::Recheck: return "the Greek has changed";

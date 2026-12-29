@@ -707,7 +707,7 @@ void DraftWindow::showDrafts(bool keepPosition) {
             verses << "<div class=\"draft-verse\"><a class=\"review-open\" href=\"verse:" << verse
                    << "\"><span class=\"draft-number\">" << verse % 1000 << "</span> "
                    << (wording ? htmlText(wording->text) : "") << " <span class=\"draft-state\">"
-                   << verseStateText(review.result.state)
+                   << verseStateText(review.result.state, review.approvals)
                    << (drafts > 1 ? ", " + std::to_string(drafts) + " drafts" : "")
                    << "</span></a></div>";
             if (wording) {

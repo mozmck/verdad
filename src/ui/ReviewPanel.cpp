@@ -73,10 +73,19 @@ std::string explanation(const VerseReview& review) {
     case VerseState::Redraft:
         return "This verse waits for a new draft. You can also write it here.";
     case VerseState::SecondReview:
-        if (review.decided) return "This verse waits for another person's review.";
+        if (review.decided) {
+            const int missing = review.approvals.needed - review.approvals.given;
+            return review.approvals.isPartial() && missing > 1
+                       ? "This verse waits for the reviews of " + std::to_string(missing) +
+                             " other people."
+                       : "This verse waits for another person's review.";
+        }
         if (review.hiddenDecisions > 0) {
-            return "Somebody has reviewed this verse already. To get your own opinion, their "
-                   "decision is shown only after yours.";
+            const bool several = review.approvals.given > 1;
+            return (several ? std::to_string(review.approvals.given) + " people have"
+                            : std::string("Somebody has")) +
+                   " reviewed this verse already. To get your own opinion, their " +
+                   (several ? "decisions are" : "decision is") + " shown only after yours.";
         }
         return "Somebody asks for your opinion about this verse.";
     case VerseState::ToReview:
@@ -624,7 +633,8 @@ std::string ReviewPanel::listPage() const {
     if (!workspace_->trouble().empty()) {
         html << "<div class=\"review-problem\">" << htmlText(workspace_->trouble()) << "</div>";
     }
-    const auto items = reviewer().items(chapter_ * 1000, chapter_ * 1000 + 999);
+    const Reviewer me = reviewer();
+    const auto items = me.items(chapter_ * 1000, chapter_ * 1000 + 999);
     int approved = 0;
     int waiting = 0;
     for (const auto& item : items) {
@@ -641,15 +651,13 @@ std::string ReviewPanel::listPage() const {
     for (const auto& item : items) {
         if (!matches(item)) continue;
         ++shown;
-        const auto records = workspace_->project().recordsForVerse(item.verse);
-        const std::string text =
-            currentWording(workspace_->project().verseResult(item.verse), records);
+        const std::string text = me.wordingNow(item.verse);
         const std::string number = std::to_string(item.verse % 1000);
         html << "<div id=\"v" << number << "\" class=\""
              << (item.verse == selected_ ? "review-line review-selected" : "review-line")
              << "\"><a class=\"review-open\" href=\"verse:" << item.verse
              << "\"><span class=\"review-number\">" << number << "</span> " << htmlText(text)
-             << " <span class=\"review-state\">" << verseStateText(item.state)
+             << " <span class=\"review-state\">" << verseStateText(item.state, item.approvals)
              << (unfinished_.count(item.verse) ? ", with your unfinished changes" : "")
              << "</span></a></div>";
     }
@@ -761,6 +769,10 @@ std::string ReviewPanel::comparisonPage() const {
     const auto verses = workspace_->greek().verses(chapter_ * 1000, chapter_ * 1000 + 999);
     const auto results =
         workspace_->project().verseResults(chapter_ * 1000, chapter_ * 1000 + 999);
+    std::map<int, ApprovalCount> approvals;
+    for (const auto& item : reviewer().items(chapter_ * 1000, chapter_ * 1000 + 999)) {
+        approvals[item.verse] = item.approvals;
+    }
     std::string head = "<tr><th class=\"comparison-number\"></th>";
     for (const auto& column : all) {
         head += "<th>" + htmlText(column.title);
@@ -805,7 +817,8 @@ std::string ReviewPanel::comparisonPage() const {
              << "><td id=\"v" << number << "\" class=\"comparison-number\"><a class=\"review-open\" href=\"verse:" << verse
              << "\"><span class=\"review-number\">" << number << "</span></a>";
         if (result.state != VerseState::NoDraft && result.state != VerseState::ToReview) {
-            html << "<div class=\"review-state\">" << verseStateText(result.state) << "</div>";
+            html << "<div class=\"review-state\">"
+                 << verseStateText(result.state, approvals[verse]) << "</div>";
         }
         html << "</td>";
         for (std::size_t i = 0; i < all.size(); ++i) {
@@ -850,8 +863,8 @@ std::string ReviewPanel::versePage() const {
         html << "<div class=\"review-problem\">" << htmlText(workspace_->trouble()) << "</div>";
     }
     html << "<h3 class=\"review-title\">" << htmlText(workspace_->reference(verse_))
-         << " <span class=\"review-state\">" << verseStateText(review_.result.state)
-         << "</span></h3>";
+         << " <span class=\"review-state\">"
+         << verseStateText(review_.result.state, review_.approvals) << "</span></h3>";
     const std::string about = explanation(review_);
     if (!about.empty()) html << "<div class=\"review-note\">" << htmlText(about) << "</div>";
 
@@ -893,8 +906,7 @@ std::string ReviewPanel::versePage() const {
     // The verses around it, for the flow of the text.
     std::string around;
     for (const int verse : {verse_ - 1, verse_ + 1}) {
-        const std::string text = currentWording(workspace_->project().verseResult(verse),
-                                                workspace_->project().recordsForVerse(verse));
+        const std::string text = reviewer().wordingNow(verse);
         if (text.empty()) continue;
         around += "<div class=\"review-bible\"><a class=\"review-open\" href=\"verse:" +
                   std::to_string(verse) + "\"><span class=\"review-number\">" +
@@ -1116,14 +1128,17 @@ void ReviewPanel::finish(bool saved, const std::string& error, const std::string
     verse_ = 0;  // what is in the editor is done with
     workspace_->workDone();
 
-    const VerseState state = workspace_->project().verseResult(verse).state;
+    const ReviewItem item = reviewer().items(verse, verse).at(0);
+    const VerseState state = item.state;
     std::string text = what;
-    if (state == VerseState::SecondReview) {
+    if (state == VerseState::SecondReview && item.approvals.isPartial()) {
+        text += ". It has " + verseStateText(state, item.approvals) + " now";
+    } else if (state == VerseState::SecondReview) {
         text += ". It waits for another person now";
     } else if (state == VerseState::ToSettle) {
         text += ". It still has to be settled with the others";
     } else if (state != VerseState::Approved && state != VerseState::Redraft) {
-        text += std::string(" (") + verseStateText(state) + ")";
+        text += " (" + verseStateText(state, item.approvals) + ")";
     }
     const int next = findVerse(verse, 1);
     if (!next) text += ". There are no more verses in this list after it";

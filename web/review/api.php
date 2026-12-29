@@ -748,22 +748,26 @@ function modelNames(PDO $db): array
 }
 
 /** A verse as this person may see it. */
-function verseFor(PDO $db, int $verse, string $person, array $models): array
+function verseFor(PDO $db, int $verse, string $person, array $models, array $policy): array
 {
     $row = query($db, 'SELECT state, text, deciders FROM states WHERE verse = ?', [$verse])
         ->fetch(PDO::FETCH_NUM) ?: ['no_draft', '', '[]'];
-    return ['verse' => $verse,
+    $records = recordsOf($db, $verse);
+    // The approvals so far, and how many are needed.
+    $approvals = $row[0] === 'second_review' ? countApprovals($records, $policy) : [0, 0];
+    return ['verse' => $verse, 'approvals' => $approvals,
             'waits' => waitsFor($person, $row[0], json_decode($row[2], true))] +
-           lookAt(recordsOf($db, $verse), [$row[0], $row[1]], $person, $models);
+           lookAt($records, [$row[0], $row[1]], $person, $models);
 }
 
 function showChapter(PDO $db, string $person): never
 {
     $chapter = (int)($_GET['chapter'] ?? 0);
     $models = modelNames($db);
+    $policy = combinedPolicy(liveRecords($db, 'policy'));
     $verses = [];
     foreach (chapterVerses($db, $chapter) as $verse => $beside) {
-        $verses[] = verseFor($db, $verse, $person, $models) +
+        $verses[] = verseFor($db, $verse, $person, $models, $policy) +
                     ['words' => $beside['words'] ?? [], 'bibles' => $beside['bibles'] ?? []];
     }
     if (!$verses) fail(404, 'This chapter isn\'t here yet.');
@@ -804,7 +808,8 @@ function decide(PDO $db, array $user): never
     keep($db, $record, toJson($record));
     updateStates($db, [$verse]);
     $db->exec('COMMIT');
-    answer(verseFor($db, $verse, $person, modelNames($db)));
+    answer(verseFor($db, $verse, $person, modelNames($db),
+                    combinedPolicy(liveRecords($db, 'policy'))));
 }
 
 // --- Which request is it? -----------------------------------------------------------

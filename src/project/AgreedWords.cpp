@@ -211,7 +211,8 @@ bool AgreedWords::remove(const std::string& person, const std::string& strong) {
     return put(person, std::move(body));
 }
 
-std::vector<WordUse> AgreedWords::uses(const std::string& strong) const {
+std::vector<WordUse> AgreedWords::uses(const std::string& strong,
+                                       const std::string& person) const {
     std::vector<WordUse> out;
     const auto verses = greek_.versesWith(strong);
     if (verses.empty()) return out;
@@ -222,7 +223,7 @@ std::vector<WordUse> AgreedWords::uses(const std::string& strong) const {
         WordUse use;
         use.verse = verse;
         use.state = result->second.state;
-        use.text = currentWording(result->second, project_.recordsForVerse(verse));
+        use.text = wordingSeenBy(person, result->second, project_.recordsForVerse(verse));
         if (!use.text.empty()) out.push_back(std::move(use));
     }
     return out;

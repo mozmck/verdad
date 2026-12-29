@@ -255,6 +255,16 @@ void testStates() {
     strict.reviewers = 2;
     expect(evaluateVerse({d1, acceptA}, strict, kGreek).state == VerseState::SecondReview,
            "a project can ask for two reviewers everywhere");
+    auto countOf = [&](const std::vector<ProjectRecord>& records, const ReviewPolicy& wanted) {
+        const ApprovalCount count = countApprovals(records, wanted);
+        return std::to_string(count.given) + "/" + std::to_string(count.needed);
+    };
+    expect(countOf({d1, acceptA}, strict) == "1/2" && countOf({d1, acceptA}, {}) == "1/1" &&
+               countOf({d1, check, acceptA}, {}) == "1/2",
+           "how many approvals there are, and how many are needed");
+    expect(countOf({d1, flagA, rejectOther}, strict) == "0/2" &&
+               countOf({d1, acceptA, edit("ana", d1, "better", {acceptA.id})}, strict) == "1/2",
+           "questions, rejections and replaced decisions don't count");
     const auto first = policy(1, 3);
     const auto second = policy(2, 2);
     for (const auto& both : {std::vector<ProjectRecord>{first, second},

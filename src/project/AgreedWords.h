@@ -60,8 +60,9 @@ public:
 
     bool remove(const std::string& person, const std::string& strong);
 
-    /// The verses with this word that have been translated.
-    std::vector<WordUse> uses(const std::string& strong) const;
+    /// The verses with this word that have been translated, with the wording
+    /// that this person may see.
+    std::vector<WordUse> uses(const std::string& strong, const std::string& person) const;
 
     /// Why the last change wasn't saved, in words for the user.
     const std::string& lastError() const { return error_; }

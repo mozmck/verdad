@@ -183,7 +183,8 @@ std::string countedText(int number, const char* one, const char* many);
 /// An amount of money, such as "$0.45".
 std::string dollars(double amount);
 
-const char* verseStateText(VerseState state);
+/// The state in words, or "1 of 2 approvals" if some of them are still missing.
+std::string verseStateText(VerseState state, const ApprovalCount& approvals);
 
 /// The text of a verse in one line, from a Bible module. This can be called
 /// from any thread.

@@ -83,6 +83,7 @@ bool Reviewer::fail(const std::string& message) {
 
 std::vector<ReviewItem> Reviewer::items(int first, int last) const {
     const auto results = project_.verseResults(first, last);
+    const ReviewPolicy policy = project_.reviewPolicy();
     std::vector<ReviewItem> out;
     for (const int verse : greek_.verses(first, last)) {
         ReviewItem item;
@@ -96,12 +97,9 @@ std::vector<ReviewItem> Reviewer::items(int first, int last) const {
             item.waitsForMe = true;
             break;
         case VerseState::SecondReview: {
-            // It waits for somebody who hasn't decided yet.
-            const auto decisions = liveDecisions(project_.recordsForVerse(verse));
-            item.waitsForMe = std::none_of(
-                decisions.begin(), decisions.end(), [&](const ProjectRecord& record) {
-                    return record.author == person_ && !isAction(record, "reject");
-                });
+            const auto records = project_.recordsForVerse(verse);
+            item.approvals = countApprovals(records, policy);
+            item.waitsForMe = needsOwnOpinion(item.state, records, person_);
             break;
         }
         case VerseState::NoDraft:
@@ -128,7 +126,10 @@ VerseReview Reviewer::look(int verse) const {
         out.decided = out.decided ||
                       (decision.author == person_ && !isAction(decision, "reject"));
     }
-    const bool hideOthers = out.result.state == VerseState::SecondReview && !out.decided;
+    const bool hideOthers = needsOwnOpinion(out.result.state, records, person_);
+    if (out.result.state == VerseState::SecondReview) {
+        out.approvals = countApprovals(records, project_.reviewPolicy());
+    }
 
     const auto rejected = rejectedTexts(records);
     auto isRejected = [&](const ProjectRecord& wording) {
@@ -222,6 +223,10 @@ VerseReview Reviewer::look(int verse) const {
     out.startId = !mine.empty() ? mine : !approved.empty() ? approved : mainDraft;
     if (out.startId.empty() && !out.wordings.empty()) out.startId = out.wordings.front().id;
     return out;
+}
+
+std::string Reviewer::wordingNow(int verse) const {
+    return wordingSeenBy(person_, project_.verseResult(verse), project_.recordsForVerse(verse));
 }
 
 std::vector<DraftColumn> Reviewer::draftColumns(int first, int last) const {
