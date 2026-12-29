@@ -21,6 +21,7 @@ public:
         Kind kind = Kind::Text;
         Fl_Align align = FL_ALIGN_LEFT;
         bool stretch = false;         ///< Takes the room that is left.
+        std::string tip;              ///< The tooltip of the heading.
     };
 
     ListTable(int X, int Y, int W, int H);

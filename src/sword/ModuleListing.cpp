@@ -210,6 +210,11 @@ FilteredModules filterModules(const ModuleListing& listing, const ModuleFilter& 
         return left.shown().foldedName.compare(right.shown().foldedName);
     };
     std::sort(result.rows.begin(), result.rows.end(), [&](size_t a, size_t b) {
+        if (sort == ModuleSort::Size) {
+            // Unknown isn't small: those come last in both directions.
+            const bool known = listing.modules[a].shown().installSize > 0;
+            if (known != (listing.modules[b].shown().installSize > 0)) return known;
+        }
         int order = compare(a, b);
         if (order != 0) return descending ? order > 0 : order < 0;
         order = listing.modules[a].shown().foldedName.compare(

@@ -167,8 +167,8 @@ technical design, and tells how to install the review page.
   language.
 - A built-in SWORD module manager for local and remote sources: search all
   sources at once by name, title, author, or subject; narrow by language, type,
-  or status; read about a module before installing it; and install, update,
-  repair, or uninstall several at a time. Each module is listed once, with the
+  or status; sort by size; read about a module before installing it; and
+  install, update, repair, or uninstall several at a time. Each module is listed once, with the
   newest version. Source lists are read and refreshed in the background, and
   sources can be added, edited, removed, and given a transfer timeout. Remote
   sources use HTTPS, HTTP, or FTP (HTTPS is preferred, and unencrypted HTTP/FTP

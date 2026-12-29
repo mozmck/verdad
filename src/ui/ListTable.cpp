@@ -382,11 +382,14 @@ void ListTable::showTip() {
     int R = 0;
     int C = 0;
     ResizeFlag border = RESIZE_NONE;
-    if (cursor2rowcol(R, C, border) != CONTEXT_CELL) {
+    const TableContext context = cursor2rowcol(R, C, border);
+    const bool heading = context == CONTEXT_COL_HEADER && C >= 0 && C < cols();
+    if (context != CONTEXT_CELL && !heading) {
         tipCell_ = {};
         Fl_Tooltip::exit(this);
         return;
     }
+    if (heading) R = -1;
     if (tipCell_ == Cell{R, C}) return;
     tipCell_ = {R, C};
 
@@ -394,9 +397,9 @@ void ListTable::showTip() {
     int Y = 0;
     int W = 0;
     int H = 0;
-    find_cell(CONTEXT_CELL, R, C, X, Y, W, H);
-    tipText_ = cellTip ? cellTip(R, C) : "";
-    if (tipText_.empty() && column(C).kind == Column::Kind::Text && cellText) {
+    find_cell(context, std::max(0, R), C, X, Y, W, H);
+    tipText_ = heading ? column(C).tip : cellTip ? cellTip(R, C) : "";
+    if (!heading && tipText_.empty() && column(C).kind == Column::Kind::Text && cellText) {
         const std::string text = cellText(R, C);
         fl_font(labelfont(), labelsize());
         if (fl_width(text.c_str()) > W - 2 * kPad) tipText_ = text;

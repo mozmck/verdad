@@ -448,6 +448,31 @@ void testListing() {
     require(names(filter, ModuleSort::Status) == "RV KJV", "updates and repairs");
     filter.show = ModuleShow::NotInstalled;
     require(names(filter) == "SME SpurgeonSermons", "new modules");
+
+    // Mine and RV don't tell their size.
+    ModuleListing sized = listing;
+    const std::map<std::string, long long> sizes = {
+        {"KJV", 5000}, {"Old", 200}, {"SME", 90000}, {"SpurgeonSermons", 200}};
+    std::map<std::string, CatalogModule> withSize;
+    for (ListedModule& module : sized.modules) {
+        CatalogModule& same = withSize[module.name];
+        same = module.shown();
+        const auto size = sizes.find(module.name);
+        same.installSize = size == sizes.end() ? 0 : size->second;
+        module.offers.clear();
+        module.installed = &same;
+    }
+    const auto bySize = [&](bool descending) {
+        std::string text;
+        for (const size_t at : filterModules(sized, {}, ModuleSort::Size, descending).rows) {
+            text += (text.empty() ? "" : " ") + sized.modules[at].name;
+        }
+        return text;
+    };
+    require(bySize(false) == "Old SpurgeonSermons KJV SME Mine RV",
+            "smallest first, unknown sizes last: " + bySize(false));
+    require(bySize(true) == "SME KJV Old SpurgeonSermons Mine RV",
+            "largest first, unknown sizes last: " + bySize(true));
     require(languageName("es") == "Spanish" && baseLanguageCode("pt-BR") == "pt", "languages");
 }
 

@@ -86,6 +86,8 @@ private:
     void rebuildListing();
     void updateLanguages();
     void updateList();
+    /// The same after another search, filter or order was chosen.
+    void showFromTop();
     void updateKinds();
     void updateDetails();
     void updateButtons();

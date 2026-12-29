@@ -456,9 +456,7 @@ void ModuleManagerDialog::buildUi() {
         // New words are about the best matches again.
         sort_ = ModuleSort::Best;
         list_->setSort(-1, false);
-        updateList();
-        // Not where the selected module went: the best matches are at the top.
-        list_->row_position(0);
+        showFromTop();
     };
     search_->onDown = [this] {
         if (list_->rows() == 0) return;
@@ -480,7 +478,7 @@ void ModuleManagerDialog::buildUi() {
             self->filter_.language = code->second;
             if (columnsChange) self->setColumns();
             self->saveSettings();
-            self->updateList();
+            self->showFromTop();
         },
         this);
 
@@ -492,7 +490,7 @@ void ModuleManagerDialog::buildUi() {
         [](Fl_Widget*, void* data) {
             auto* self = static_cast<ModuleManagerDialog*>(data);
             self->filter_.show = kShowChoices[std::max(0, self->show_->value())].show;
-            self->updateList();
+            self->showFromTop();
         },
         this);
 
@@ -536,7 +534,7 @@ void ModuleManagerDialog::buildUi() {
     };
     kinds_->onSelect = [this](int row) {
         filter_.kind = static_cast<ModuleKind>(row);
-        updateList();
+        showFromTop();
     };
 
     list_ = new ListTable(kKindsW, 0, 900 - kKindsW, 500 - kDetailsH);
@@ -553,6 +551,12 @@ void ModuleManagerDialog::buildUi() {
                : status == ModuleStatus::Update       ? palette.accent
                : status == ModuleStatus::NotInstalled ? palette.mutedForeground
                                                       : static_cast<Fl_Color>(FL_FOREGROUND_COLOR);
+    };
+    list_->cellTip = [this](int row, int column) -> std::string {
+        const ListedModule* module = rowModule(row);
+        const bool unknown = module && module->shown().installSize <= 0 &&
+                             columnSorts_[static_cast<size_t>(column)] == ModuleSort::Size;
+        return unknown ? "The source doesn't tell the size of this module." : "";
     };
     list_->isChecked = [this](int row) {
         const ListedModule* module = rowModule(row);
@@ -851,6 +855,12 @@ void ModuleManagerDialog::updateList() {
     updateStatus();
 }
 
+void ModuleManagerDialog::showFromTop() {
+    updateList();
+    // Not where the selected module went: what was asked for starts at the top.
+    list_->row_position(0);
+}
+
 std::string ModuleManagerDialog::emptyText() const {
     if (sources_->sources().empty()) {
         return "There are no sources yet.\nChoose \"Sources...\" to add one.";
@@ -904,19 +914,24 @@ void ModuleManagerDialog::setColumns() {
     ListTable::Column language;
     language.title = "Language";
     language.width = 120;
+    ListTable::Column size;
+    size.title = "Size";
+    size.width = 80;
+    size.align = FL_ALIGN_RIGHT;
+    size.tip = "What the module takes on this computer. The download is usually smaller.";
     ListTable::Column status;
     status.title = "Status";
     status.width = 90;
 
     // The language is the same in all rows when one is chosen.
     if (filter_.language.empty()) {
-        list_->setColumns({check, name, description, language, status});
-        columnSorts_ = {ModuleSort::Best, ModuleSort::Name, ModuleSort::Description,
-                        ModuleSort::Language, ModuleSort::Status};
+        list_->setColumns({check, name, description, language, size, status});
+        columnSorts_ = {ModuleSort::Best,     ModuleSort::Name, ModuleSort::Description,
+                        ModuleSort::Language, ModuleSort::Size, ModuleSort::Status};
     } else {
-        list_->setColumns({check, name, description, status});
+        list_->setColumns({check, name, description, size, status});
         columnSorts_ = {ModuleSort::Best, ModuleSort::Name, ModuleSort::Description,
-                        ModuleSort::Status};
+                        ModuleSort::Size, ModuleSort::Status};
         if (sort_ == ModuleSort::Language) sort_ = ModuleSort::Best;
     }
     const auto sorted = std::find(columnSorts_.begin() + 1, columnSorts_.end(), sort_);
@@ -930,8 +945,7 @@ void ModuleManagerDialog::changeSort(int column) {
     sortDescending_ = wanted == sort_ && !sortDescending_;
     sort_ = wanted;
     list_->setSort(column, sortDescending_);
-    updateList();
-    list_->row_position(0);
+    showFromTop();
 }
 
 const ListedModule* ModuleManagerDialog::rowModule(int row) const {
@@ -950,6 +964,7 @@ std::string ModuleManagerDialog::cellText(int row, int column) const {
     case ModuleSort::Name: return module->name;
     case ModuleSort::Description: return module->shown().description;
     case ModuleSort::Language: return module->languageLabel;
+    case ModuleSort::Size: return sizeText(module->shown().installSize);
     case ModuleSort::Status:
         switch (module->status()) {
         case ModuleStatus::NotInstalled: return "New";
