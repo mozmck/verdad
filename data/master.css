@@ -806,6 +806,15 @@ span.gloss-marker {
     white-space: normal;
 }
 
+/* Transliterations below the words, shown with the Translit button. */
+span.xlit-marker {
+    margin: 0 3px;
+    direction: ltr;
+    font-size: 0.8em;
+    font-style: italic;
+    line-height: 1.1;
+}
+
 /* Help content */
 div.help-doc h1 {
     color: #1a5276;

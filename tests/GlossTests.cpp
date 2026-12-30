@@ -58,6 +58,7 @@ void addModule(const fs::path& library, const std::string& name,
 }
 
 const std::string kGloss = R"(<span class="verdad-inline-marker gloss-marker">)";
+const std::string kXlit = R"(<span class="verdad-inline-marker xlit-marker">)";
 
 void testBibleText(verdad::SwordManager& sword) {
     const std::string html = sword.getChapterText("Glossed", "John", 1, false, 0, {});
@@ -86,6 +87,54 @@ void testBibleText(verdad::SwordManager& sword) {
     }
 }
 
+void testTransliterations(verdad::SwordManager& sword) {
+    const std::string html = sword.getChapterText("Transliterated", "John", 1, false, 0, {});
+
+    expectContains(html,
+                   R"(<span class="w glossed transliterated" data-strong="G3588" data-morph="T-NSM">)"
+                   R"(<span class="wt">ὁ</span>)" + kXlit + "ho</span>" + kGloss + "the</span>"
+                   R"(<span class="verdad-inline-marker strongs-marker">)",
+                   "the transliteration comes right below the word, above its gloss");
+    expectContains(html, R"(<span class="w glossed transliterated"><span class="wt">λόγος·</span>)" +
+                             kXlit + "logos</span>" + kGloss + "a word</span></span>",
+                   "a word with a gloss is whole, and punctuation stays with it");
+    expectContains(html, R"(<span class="w transliterated" data-strong="G2258">)"
+                         R"(<span class="wt">ἦν</span>)" + kXlit + "ēn</span>"
+                         R"(<span class="verdad-inline-marker strongs-marker">)",
+                   "the transliteration comes above the Strong's number");
+    expectContains(html, R"(<span class="w transliterated"><span class="wt">Θεὸς</span>)" + kXlit +
+                             "the&apos;os</span></span>",
+                   "a word with only a transliteration, without a script but with an "
+                   "entity, shows it");
+    expectContains(html, R"(<span class="wt">Κύριος</span>)" + kXlit + "kurios</span>",
+                   "a word with markup inside shows its transliteration");
+    expectContains(html, R"(<span class="wt">Θεοῦ</span>)" + kXlit + "theou</span>",
+                   "a tag broken over two lines is read");
+    expectMissing(html, "nothing", "a transliteration without a word is left out");
+    expectMissing(html, "Latn", "the name of the script is not shown");
+
+    for (const std::string& text :
+         {sword.getParallelText({"Transliterated", "Plain"}, "John", 1, false, 0, {}),
+          sword.getInterlinearText({"Transliterated", "Plain"}, "John", 1, 0, {}),
+          sword.getVerseText("Transliterated", "John 1:1")}) {
+        expectContains(text, kXlit + "ho</span>", "every view has the transliterations");
+    }
+
+    const std::string plain = sword.getVersePlainText("Transliterated", "John 1:1");
+    expectContains(plain, "λόγος", "copied text has the words");
+    expectMissing(plain, "logos", "copied text has no transliterations");
+    expectMissing(sword.getVerseInsertText("Transliterated", "John 1:1"), "logos",
+                  "text inserted in a studypad has no transliterations");
+    expect(sword.search("Transliterated", "logos", -2, "", {}).empty(),
+           "searching does not find transliterations");
+    expect(sword.search("Transliterated", "λόγος", -2, "", {}).size() == 1,
+           "searching finds the words");
+
+    sword.clearRenderCaches();
+    expectContains(sword.getVerseText("Transliterated", "John 1:1"), kXlit,
+                   "copying and searching leave the transliterations on for display");
+}
+
 void testCopiedText(verdad::SwordManager& sword) {
     const std::string plain = sword.getVersePlainText("Glossed", "John 1:1");
     expectContains(plain, "λόγος", "copied text has the words");
@@ -111,6 +160,10 @@ void testModules(const verdad::SwordManager& sword) {
     expect(sword.moduleHasGlosses("OldName"), "a module with OSISRuby has glosses");
     expect(!sword.moduleHasGlosses("Plain"), "a module without the filter has none");
     expect(!sword.moduleHasGlosses("Missing"), "a missing module has none");
+    expect(sword.moduleHasTransliterations("Transliterated"),
+           "a module with OSISXlit has transliterations");
+    expect(!sword.moduleHasTransliterations("Glossed"),
+           "a module without OSISXlit has no transliterations");
 }
 }
 
@@ -126,6 +179,17 @@ int main() {
          R"(<w gloss="was">ἦν</w> <w lemma="strong:G2316">Θεὸς</w>)"},
         {"John 1:2", R"(<w lemma="strong:G943" gloss=":a “bath”: a measure">βάτος</w>)"},
     });
+    addModule(library, "Transliterated",
+              strongs + "GlobalOptionFilter=OSISGlosses\nGlobalOptionFilter=OSISXlit\n", {
+        {"John 1:1",
+         R"(<w lemma="strong:G3588" morph="robinson:T-NSM" gloss="the" xlit="Latn:ho">ὁ</w> )"
+         R"(<w gloss="a word" xlit="Latn:logos">λόγος</w>· )"
+         R"(<w lemma="strong:G2258" xlit="Latn:ēn">ἦν</w> )"
+         R"(<w xlit="Latn:nothing"></w><w xlit="Latn:nothing"/>)"
+         R"(<w xlit="the&apos;os">Θεὸς</w>)"},
+        {"John 1:2", R"(<w xlit="Latn:kurios"><divineName>Κύριος</divineName></w> )"
+                     "<w\nxlit=\"Latn:theou\">Θεοῦ</w>"},
+    });
     addModule(library, "OldName", "GlobalOptionFilter=OSISRuby\n", {});
     addModule(library, "Plain", strongs, {{"John 1:1", R"(<w lemma="strong:G3588">ὁ</w>)"}});
 
@@ -138,6 +202,7 @@ int main() {
         expect(sword.initialize(), "the test library opens");
         testBibleText(sword);
         testCopiedText(sword);
+        testTransliterations(sword);
         testModules(sword);
     }
 

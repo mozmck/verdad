@@ -16,8 +16,10 @@
 #include <versekey.h>
 #include <listkey.h>
 #include <markupfiltmgr.h>
+#include <osisxhtml.h>
 #include <rtfhtml.h>
 #include <swbuf.h>
+#include <utilxml.h>
 
 #include <algorithm>
 #include <charconv>
@@ -510,6 +512,101 @@ void appendFeatureLabel(std::vector<std::string>& labels,
 
 // SWORD renamed OSISRuby to OSISGlosses; modules use either name.
 constexpr const char* kGlossFilters[] = {"OSISGlosses", "OSISRuby"};
+constexpr const char* kTransliterationFilters[] = {"OSISXlit"};
+
+constexpr const char* kTransliterationOpenTag =
+    "<span class=\"verdad-inline-marker xlit-marker\">";
+
+/// SWORD writes the transliteration of a word as plain text after the word, and
+/// cuts off the wrong text when the word has a gloss too. This writes it in a
+/// marker of its own, which postProcessHtml() puts below the word.
+class TransliterationFilter : public sword::OSISXHTML {
+public:
+    char processText(sword::SWBuf& text,
+                     const sword::SWKey* key = nullptr,
+                     const sword::SWModule* module = nullptr) override {
+        // SWORD breaks off a tag at an entity, as in xlit="Latn:ra&apos;ah", so
+        // the "&" is replaced by a control character while it reads the tags.
+        static constexpr char kAmpersand = '\x01';
+        std::string marked = text.c_str();
+        size_t pos = 0;
+        while ((pos = marked.find("xlit=", pos)) != std::string::npos) {
+            pos += 5;
+            if (pos >= marked.size()) break;
+            const size_t end = marked.find(marked[pos], pos + 1);
+            if (end == std::string::npos) break;
+            std::replace(marked.begin() + pos, marked.begin() + end, '&', kAmpersand);
+            pos = end;
+        }
+        if (marked.find(kAmpersand) == std::string::npos) {
+            return OSISXHTML::processText(text, key, module);
+        }
+
+        text = marked.c_str();
+        const char result = OSISXHTML::processText(text, key, module);
+        std::string rendered = text.c_str();
+        std::replace(rendered.begin(), rendered.end(), kAmpersand, '&');
+        text = rendered.c_str();
+        return result;
+    }
+
+protected:
+    class WordData : public MyUserData {
+    public:
+        using MyUserData::MyUserData;
+        std::string transliteration;
+        unsigned long wordStart = 0;
+    };
+
+    sword::BasicFilterUserData* createUserData(const sword::SWModule* module,
+                                               const sword::SWKey* key) override {
+        return new WordData(module, key);
+    }
+
+    bool handleToken(sword::SWBuf& buf,
+                     const char* token,
+                     sword::BasicFilterUserData* userData) override {
+        auto* data = static_cast<WordData*>(userData);
+        const std::string_view text(token);
+
+        if (text.size() > 1 && text[0] == 'w' &&
+            std::isspace(static_cast<unsigned char>(text[1])) &&
+            text.find("xlit") != std::string_view::npos) {
+            sword::XMLTag word(token);
+            if (const char* value = word.getAttribute("xlit")) {
+                if (!word.isEmpty()) {
+                    // The value starts with the script, as in "Latn:logos".
+                    const char* colon = std::strchr(value, ':');
+                    data->transliteration = colon ? colon + 1 : value;
+                    data->wordStart = buf.length();
+                }
+                word.setAttribute("xlit", nullptr);
+                return OSISXHTML::handleToken(buf, word.toString(), userData);
+            }
+        }
+
+        if (text != "/w") return OSISXHTML::handleToken(buf, token, userData);
+
+        const bool hasText =
+            !data->suspendTextPassThru && buf.length() > data->wordStart;
+        const bool handled = OSISXHTML::handleToken(buf, token, userData);
+        if (hasText && !data->transliteration.empty()) {
+            buf.append(kTransliterationOpenTag);
+            buf.append(data->transliteration.c_str());
+            buf.append("</span>");
+        }
+        data->transliteration.clear();
+        return handled;
+    }
+};
+
+class BibleFilterMgr : public sword::MarkupFilterMgr {
+public:
+    BibleFilterMgr() : MarkupFilterMgr(sword::FMT_XHTML) {
+        delete fromosis;
+        fromosis = new TransliterationFilter();
+    }
+};
 
 std::vector<std::string> moduleFeatureLabels(sword::SWModule* mod) {
     std::vector<std::string> labels;
@@ -525,7 +622,6 @@ std::vector<std::string> moduleFeatureLabels(sword::SWModule* mod) {
     static const char* kHebrewPoints[] = {"UTF8HebrewPoints"};
     static const char* kCantillation[] = {"UTF8Cantillation"};
     static const char* kVariants[] = {"ThMLVariants", "OSISVariants"};
-    static const char* kXlit[] = {"OSISXlit"};
     static const char* kEnum[] = {"OSISEnum"};
     static const char* kMorphemeSeg[] = {"OSISMorphSegmentation"};
 
@@ -565,7 +661,7 @@ std::vector<std::string> moduleFeatureLabels(sword::SWModule* mod) {
     if (moduleHasAnyGlobalOption(mod, kVariants)) {
         appendFeatureLabel(labels, "Variant readings");
     }
-    if (moduleHasAnyGlobalOption(mod, kXlit)) {
+    if (moduleHasAnyGlobalOption(mod, kTransliterationFilters)) {
         appendFeatureLabel(labels, "Transliteration forms");
     }
     if (moduleHasAnyGlobalOption(mod, kEnum)) {
@@ -2965,6 +3061,14 @@ void mergeMeta(HoverMeta& base, const HoverMeta& update) {
     if (!update.morph.empty()) appendUniqueTokens(base.morph, update.morph, ' ');
 }
 
+/// Whether the target is a word in a wrapper made by buildWordSpanOpenTag().
+bool isWrappedWord(const std::string& out, const OutputTarget& target) {
+    static const std::string prefix = R"(<span class="w")";
+    return target.end - target.start >= prefix.size() + 7 &&
+           out.compare(target.start, prefix.size(), prefix) == 0 &&
+           out.compare(target.end - 7, 7, "</span>") == 0;
+}
+
 void applyMetaToTarget(std::string& out,
                        OutputTarget& target,
                        const HoverMeta& meta) {
@@ -2974,13 +3078,7 @@ void applyMetaToTarget(std::string& out,
         return;
     }
 
-    const std::string prefix = R"(<span class="w")";
-    bool looksWrapped =
-        target.end - target.start >= prefix.size() + 7 &&
-        out.compare(target.start, prefix.size(), prefix) == 0 &&
-        out.compare(target.end - 7, 7, "</span>") == 0;
-
-    if (looksWrapped) {
+    if (isWrappedWord(out, target)) {
         size_t openEnd = out.find('>', target.start);
         if (openEnd != std::string::npos && openEnd < target.end) {
             std::string openTag = out.substr(target.start, openEnd - target.start + 1);
@@ -3023,12 +3121,7 @@ bool appendInlineMarkerToTarget(std::string& out,
         return false;
     }
 
-    const std::string prefix = R"(<span class="w")";
-    const bool looksWrapped =
-        target.end - target.start >= prefix.size() + 7 &&
-        out.compare(target.start, prefix.size(), prefix) == 0 &&
-        out.compare(target.end - 7, 7, "</span>") == 0;
-    if (!looksWrapped) return false;
+    if (!isWrappedWord(out, target)) return false;
 
     const size_t closePos = target.end - 7;
     out.insert(closePos, markerHtml);
@@ -3043,12 +3136,7 @@ HoverMeta extractMetaFromTarget(const std::string& out,
         return meta;
     }
 
-    const std::string prefix = R"(<span class="w")";
-    const bool looksWrapped =
-        target.end - target.start >= prefix.size() + 7 &&
-        out.compare(target.start, prefix.size(), prefix) == 0 &&
-        out.compare(target.end - 7, 7, "</span>") == 0;
-    if (!looksWrapped) return meta;
+    if (!isWrappedWord(out, target)) return meta;
 
     const size_t openEnd = out.find('>', target.start);
     if (openEnd == std::string::npos || openEnd >= target.end) return meta;
@@ -3146,6 +3234,28 @@ size_t findFirstTopLevelMarkerSpan(const std::string& inner) {
     return std::string::npos;
 }
 
+/// Put a transliteration right below its word, above any other markers.
+void addTransliterationToTarget(std::string& out,
+                                OutputTarget& target,
+                                const std::string& markerHtml) {
+    if (!target.valid || target.end <= target.start || target.end > out.size()) return;
+
+    if (!isWrappedWord(out, target)) {
+        const std::string openTag = buildWordSpanOpenTag(HoverMeta{});
+        out.insert(target.end, "</span>");
+        out.insert(target.start, openTag);
+        target.end += openTag.size() + 7;
+    }
+
+    const size_t innerStart = out.find('>', target.start) + 1;
+    const size_t innerEnd = target.end - 7;
+    const size_t markerPos =
+        findFirstTopLevelMarkerSpan(out.substr(innerStart, innerEnd - innerStart));
+    out.insert(markerPos == std::string::npos ? innerEnd : innerStart + markerPos,
+               markerHtml);
+    target.end += markerHtml.size();
+}
+
 std::string wrapWordWrapperTextForMarkerLayout(const std::string& html) {
     if (html.empty()) return html;
 
@@ -3211,9 +3321,15 @@ std::string wrapWordWrapperTextForMarkerLayout(const std::string& html) {
         }
 
         static const std::string kPlainWord = R"(<span class="w")";
-        if (inner.find("gloss-marker", markerPos) != std::string::npos &&
-            openTag.compare(0, kPlainWord.size(), kPlainWord) == 0) {
-            out += R"(<span class="w glossed")";
+        std::string classes = "w";
+        if (inner.find("gloss-marker", markerPos) != std::string::npos) {
+            classes += " glossed";
+        }
+        if (inner.find("xlit-marker", markerPos) != std::string::npos) {
+            classes += " transliterated";
+        }
+        if (openTag.compare(0, kPlainWord.size(), kPlainWord) == 0) {
+            out += "<span class=\"" + classes + "\"";
             out.append(openTag, kPlainWord.size(), std::string::npos);
         } else {
             out += openTag;
@@ -3441,6 +3557,7 @@ bool mayContainMorphOrStrongsMarkup(const std::string& html) {
         html.find("<w") != std::string::npos ||
         html.find("<W") != std::string::npos ||
         html.find("<ruby>") != std::string::npos ||
+        html.find(kTransliterationOpenTag) != std::string::npos ||
         html.find("strongs:") != std::string::npos ||
         html.find("STRONGS:") != std::string::npos ||
         html.find("morph:") != std::string::npos ||
@@ -4383,7 +4500,7 @@ bool SwordManager::initialize() {
         dictionaryKeyCache_.clear();
 
         // Create SWORD manager with XHTML markup filter
-        auto* filterMgr = new sword::MarkupFilterMgr(sword::FMT_XHTML);
+        auto* filterMgr = new BibleFilterMgr();
         const std::string bundlePath = bundledSwordDataPath();
         if (!bundlePath.empty()) {
             bundledSysConfig_ = std::make_unique<sword::SWConfig>();
@@ -4424,11 +4541,12 @@ bool SwordManager::initialize() {
             mgr_->augmentModules(path.c_str());
         }
 
-        // Enable global options for Strong's numbers, morphology and glosses
+        // Enable global options for the markers that can be shown with the words
         mgr_->setGlobalOption("Strong's Numbers", "On");
         mgr_->setGlobalOption("Morphological Tags", "On");
         mgr_->setGlobalOption("Lemmas", "On");
         mgr_->setGlobalOption("Glosses", "On");
+        mgr_->setGlobalOption("Transliterated Forms", "On");
         mgr_->setGlobalOption("Headings", "On");
         mgr_->setGlobalOption("Footnotes", "On");
         mgr_->setGlobalOption("Cross-references", "On");
@@ -4693,6 +4811,7 @@ std::string SwordManager::getVersePlainText(const std::string& moduleName,
         {"Morphological Tags", "Off"},
         {"Lemmas", "Off"},
         {"Glosses", "Off"},
+        {"Transliterated Forms", "Off"},
         {"Footnotes", "Off"},
         {"Cross-references", "Off"},
         {"Headings", "Off"},
@@ -4715,6 +4834,7 @@ std::string SwordManager::getVerseInsertText(const std::string& moduleName,
         {"Morphological Tags", "Off"},
         {"Lemmas", "Off"},
         {"Glosses", "Off"},
+        {"Transliterated Forms", "Off"},
         {"Footnotes", "Off"},
         {"Cross-references", "Off"},
         {"Headings", "Off"},
@@ -6084,7 +6204,10 @@ std::vector<SearchResult> SwordManager::search(
     sword::SWModule* mod = getModule(moduleName);
     if (!mod) return results;
 
-    ScopedGlobalOptionOverride options(mgr_.get(), {{"Glosses", "Off"}});
+    ScopedGlobalOptionOverride options(mgr_.get(), {
+        {"Glosses", "Off"},
+        {"Transliterated Forms", "Off"},
+    });
 
     // Set up scope key if provided
     sword::ListKey scopeKey;
@@ -6146,7 +6269,10 @@ std::vector<SearchResult> SwordManager::searchStrongs(
     sword::SWModule* mod = getModule(moduleName);
     if (!mod) return results;
 
-    ScopedGlobalOptionOverride options(mgr_.get(), {{"Glosses", "Off"}});
+    ScopedGlobalOptionOverride options(mgr_.get(), {
+        {"Glosses", "Off"},
+        {"Transliterated Forms", "Off"},
+    });
     std::string query = "Word//Lemma./" + normalizedStrong;
     sword::ListKey& resultKeys = mod->search(query.c_str(), -2);
 
@@ -6467,6 +6593,11 @@ bool SwordManager::moduleHasMorph(const std::string& moduleName) const {
 bool SwordManager::moduleHasGlosses(const std::string& moduleName) const {
     std::lock_guard<std::mutex> lock(mutex_);
     return moduleHasAnyGlobalOption(getModule(moduleName), kGlossFilters);
+}
+
+bool SwordManager::moduleHasTransliterations(const std::string& moduleName) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return moduleHasAnyGlobalOption(getModule(moduleName), kTransliterationFilters);
 }
 
 bool SwordManager::moduleIsDailyDevotion(const std::string& moduleName) const {
@@ -6804,6 +6935,17 @@ std::string SwordManager::postProcessHtml(const std::string& html) const {
         if (!isClosing && isInlineStrongMarkerTag(rawTag, tagName)) {
             pos = tagEnd + 1;
             continue;
+        }
+
+        if (!isClosing && rawTag == kTransliterationOpenTag) {
+            const size_t closePos = html.find("</span>", tagEnd + 1);
+            if (closePos != std::string::npos) {
+                const size_t blockEnd = closePos + 7; // strlen("</span>")
+                addTransliterationToTarget(out, lastTarget,
+                                           html.substr(pos, blockEnd - pos));
+                pos = blockEnd;
+                continue;
+            }
         }
 
         if (!isClosing && tagName == "ruby") {

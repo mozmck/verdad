@@ -33,6 +33,8 @@ AI assistance.
   markers does not disable hover lookups or context actions.
 - Glosses, the short meanings some Bible modules give for each word, shown in
   small type below the words with the Gloss button.
+- Transliterations, which some Bible modules have for Hebrew or Greek words,
+  shown below the words with the Translit button.
 - A daily reading-plan bar under the Bible text showing the selected day's
   readings, with clickable readings, a Completed checkbox, and a button to open
   the Daily workspace.
@@ -301,12 +303,13 @@ ctest --test-dir build -C Release --output-on-failure
 
 When `BUILD_TESTING` is enabled (the default), `ctest` runs the C++ test
 executables and, when Python3 is found, the Python test scripts. The C++ tests
-cover SWORD text compatibility (`sword-text-compatibility`), glosses
-(`bible-glosses`), commentary and dictionary markup (`entry-markup`), module
-source parsing and install-manager behavior (`module-manager`), module lists,
-searching, and installing (`module-list`), HTTP/HTTPS
-transport and transport integration (`http-transport`, `transport-integration`,
-built on non-Windows when OpenSSL is found), litehtml layout (`html-layout`),
+cover SWORD text compatibility (`sword-text-compatibility`), glosses and
+transliterations (`bible-glosses`), commentary and dictionary markup
+(`entry-markup`), module source parsing and install-manager behavior
+(`module-manager`), module lists, searching, and installing (`module-list`),
+HTTP/HTTPS transport and transport integration (`http-transport`,
+`transport-integration`, built on non-Windows when OpenSSL is found), litehtml
+layout (`html-layout`),
 search, Smart search, semantic search, and topic regressions
 (`search-regressions`), scripture reference parsing (`scripture-references`),
 morphology and WikDict fallback (`morphology-provider`), accents and

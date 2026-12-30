@@ -113,6 +113,8 @@ public:
         bool showMorphMarkers = false;
         /// Short meanings below the words of Bibles that have them.
         bool showGlosses = false;
+        /// Transliterations below the words of Bibles that have them.
+        bool showTransliterations = false;
         bool showFootnoteMarkers = true;
         bool showCrossReferenceMarkers = true;
         /// Highlight tagged verses with their tag's highlight color.

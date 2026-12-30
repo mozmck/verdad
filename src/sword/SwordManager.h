@@ -385,6 +385,9 @@ public:
     /// Check if module gives a short meaning (gloss) for its words
     bool moduleHasGlosses(const std::string& moduleName) const;
 
+    /// Check if module gives the words in other letters (transliterations)
+    bool moduleHasTransliterations(const std::string& moduleName) const;
+
     /// Check if module is a daily devotional / reading-plan style resource.
     bool moduleIsDailyDevotion(const std::string& moduleName) const;
 

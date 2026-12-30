@@ -308,6 +308,35 @@ int main() {
         }
     }
 
+    // Transliterations, in text from right to left: a row between the word and
+    // its gloss, and the first word stays on the right.
+    {
+        LayoutContainer container;
+        container.layout(
+            "<style>.w { display: inline-table; vertical-align: top; text-align: center;"
+            " white-space: nowrap } .wt { display: table-row }"
+            " .x { display: block; margin: 0 3px; direction: ltr }"
+            " .g { display: block; max-width: 100px; white-space: normal }</style>"
+            "<div style='direction: rtl'><span class='w'><span class='wt'>one</span>"
+            "<span class='x'>first</span><span class='g'>gloss</span></span> "
+            "<span class='w'><span class='wt'>two</span><span class='x'>second</span></span></div>",
+            400);
+        const auto at = [&](const std::string& word) {
+            for (const auto& run : container.runs) {
+                if (run.text.rfind(word, 0) == 0) return run.pos;
+            }
+            std::cerr << "Missing transliterated text: " << word << '\n';
+            ++failures;
+            return litehtml::position();
+        };
+        if (at("one").y != at("two").y || at("first").y <= at("one").y ||
+            at("second").y != at("first").y || at("gloss").y <= at("first").y ||
+            at("two").x >= at("one").x) {
+            std::cerr << "Transliterations are not laid out below their words\n";
+            ++failures;
+        }
+    }
+
     // Lengths in em follow the font size of the element, 20 px here and then 10 px.
     startsAt("<div>a</div><div style='margin: 1em 0 0 2em'>b</div>", {{0, 5}, {40, 55}});
     startsAt("<div>a</div><div style='font-size: 10px; padding: 1em 0 0 2em'>b</div>",

@@ -677,13 +677,20 @@ bool elementHasClass(const std::shared_ptr<litehtml::element>& element,
     return false;
 }
 
-/// For the text of a gloss, the Bible word it stands under; otherwise "".
-std::string wordAboveGloss(const std::shared_ptr<litehtml::element>& element) {
-    auto gloss = element;
-    if (gloss && gloss->is_text()) gloss = gloss->parent();
-    if (!elementHasClass(gloss, "gloss-marker") || !gloss->parent()) return "";
+/// Whether this is a gloss or a transliteration, shown below a Bible word.
+bool isGlossOrTransliteration(const std::shared_ptr<litehtml::element>& element) {
+    return elementHasClass(element, "gloss-marker") ||
+           elementHasClass(element, "xlit-marker");
+}
 
-    for (const auto& sibling : gloss->parent()->children()) {
+/// For the text of a gloss or a transliteration, the Bible word it stands under;
+/// otherwise "".
+std::string wordAboveMarker(const std::shared_ptr<litehtml::element>& element) {
+    auto marker = element;
+    if (marker && marker->is_text()) marker = marker->parent();
+    if (!isGlossOrTransliteration(marker) || !marker->parent()) return "";
+
+    for (const auto& sibling : marker->parent()->children()) {
         if (!elementHasClass(sibling, "wt")) continue;
         std::string text;
         sibling->get_text(text);
@@ -1188,8 +1195,8 @@ void HtmlWidget::rebuildTextFragments() {
         auto parent = el->parent();
         if (!font && parent) font = parent->css().get_font();
         if (!font) continue;
-        // Glosses are not part of the text, so they are never selected or copied.
-        if (elementHasClass(parent, "gloss-marker")) continue;
+        // These are not part of the text, so they are never selected or copied.
+        if (isGlossOrTransliteration(parent)) continue;
 
         auto fontIt = fonts_.find(font);
         if (el->is_white_space() &&
@@ -2487,7 +2494,7 @@ int HtmlWidget::handle(int event) {
                     word = wordAtScreenPoint(Fl::event_x(), Fl::event_y());
                     HitElement hit = findDeepestElementAtPoint(el, docX, docY);
                     if (hit.element) el = hit.element;
-                    if (word.empty()) word = wordAboveGloss(el);
+                    if (word.empty()) word = wordAboveMarker(el);
 
                     if (word.empty()) {
                         auto fontIt = fonts_.find(el->css().get_font());
@@ -2661,7 +2668,7 @@ int HtmlWidget::handle(int event) {
                 bool hasTitlePlacement = false;
                 if (el) {
                     word = wordAtScreenPoint(Fl::event_x(), Fl::event_y());
-                    if (word.empty()) word = wordAboveGloss(el);
+                    if (word.empty()) word = wordAboveMarker(el);
                     if (word.empty()) {
                         // Get text content of the element under the cursor.
                         std::string elText;
