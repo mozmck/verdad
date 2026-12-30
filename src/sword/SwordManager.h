@@ -1,6 +1,8 @@
 #ifndef VERDAD_SWORD_MANAGER_H
 #define VERDAD_SWORD_MANAGER_H
 
+#include "app/Translations.h"
+
 #include <string>
 #include <vector>
 #include <memory>
@@ -75,11 +77,11 @@ inline bool isBibleSearchResourceTypeToken(const std::string& token) {
 }
 
 inline std::string searchResourceTypeLabel(const std::string& token) {
-    if (token == "bible") return "Bible";
-    if (token == "commentary") return "Commentary";
-    if (token == "dictionary") return "Dictionary";
-    if (token == "general_book") return "General Book";
-    return "Resource";
+    if (token == "bible") return tr("Bible");
+    if (token == "commentary") return tr("Commentary");
+    if (token == "dictionary") return tr("Dictionary");
+    if (token == "general_book") return tr("General Book");
+    return tr("Resource");
 }
 
 /// A single search result
@@ -407,6 +409,11 @@ public:
     /// chapter/verse in the requested versification (KJV by default).
     static bool isValidVerseRef(const std::string& ref,
                                 const std::string& versificationName = "");
+
+    /// The name of the book that SWORD opens for a short name, also for one that several
+    /// books begin with, such as "Jo". "" if there is none.
+    std::string bookFromAbbreviation(const std::string& moduleName,
+                                     const std::string& name) const;
 
     /// Convert a verse reference into SWORD short form (e.g. "Genesis 1:1" -> "Gen 1:1").
     /// Uses module versification when available.

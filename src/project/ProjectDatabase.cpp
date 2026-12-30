@@ -1,5 +1,6 @@
 #include "project/ProjectDatabase.h"
 
+#include "app/Translations.h"
 #include "project/SqliteStatement.h"
 #include "project/UnicodeText.h"
 
@@ -128,20 +129,20 @@ bool mayReplace(const ProjectRecord& record, const ProjectRecord& old, std::stri
     const bool sameKind = record.kind == old.kind ||
                           (isDecision(record.kind) && isDecision(old.kind));
     if (!sameKind || record.verse != old.verse) {
-        error = "a record can only replace one of the same kind and verse";
+        error = tr("a record can only replace one of the same kind and verse");
         return false;
     }
     switch (record.kind) {
     case RecordKind::Run:
         if (record.body.text("run") != old.body.text("run")) {
-            error = "a run can only be replaced under the same name";
+            error = tr("a run can only be replaced under the same name");
             return false;
         }
         [[fallthrough]];
     case RecordKind::Review:
     case RecordKind::Comment:
         if (record.author != old.author) {
-            error = "only a final decision can replace another person's work";
+            error = tr("only a final decision can replace another person's work");
             return false;
         }
         return true;
@@ -153,9 +154,12 @@ bool mayReplace(const ProjectRecord& record, const ProjectRecord& old, std::stri
 }
 
 std::string shortMessage(const ProjectRecord& record, const std::string& message) {
-    std::string where = recordKindName(record.kind);
-    if (record.verse) where += " for verse " + std::to_string(record.verse);
-    return where + " by " + record.author + ": " + message;
+    const TextValues values{{"kind", recordKindName(record.kind)},
+                            {"verse", std::to_string(record.verse)},
+                            {"author", record.author},
+                            {"problem", message}};
+    return record.verse ? tr("{kind} for verse {verse} by {author}: {problem}", values)
+                        : tr("{kind} by {author}: {problem}", values);
 }
 
 } // namespace
@@ -206,12 +210,12 @@ bool ProjectDatabase::fail(const std::string& message) {
 }
 
 bool ProjectDatabase::failFromDatabase(const std::string& what) {
-    return fail(what + ": " + (db_ ? sqlite3_errmsg(db_) : "no project is open"));
+    return fail(what + ": " + (db_ ? sqlite3_errmsg(db_) : tr("no project is open")));
 }
 
 bool ProjectDatabase::execute(const char* sql) {
     if (db_ && sqlite3_exec(db_, sql, nullptr, nullptr, nullptr) == SQLITE_OK) return true;
-    return failFromDatabase("The project could not be changed");
+    return failFromDatabase(tr("The project could not be changed"));
 }
 
 bool ProjectDatabase::create(const std::filesystem::path& path,
@@ -220,11 +224,11 @@ bool ProjectDatabase::create(const std::filesystem::path& path,
     close();
     std::error_code ignored;
     if (std::filesystem::exists(path, ignored)) {
-        return fail("A file with this name already exists.");
+        return fail(tr("A file with this name already exists."));
     }
     if (sqlite3_open_v2(path.u8string().c_str(), &db_,
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK) {
-        failFromDatabase("The project could not be created");
+        failFromDatabase(tr("The project could not be created"));
         close();
         return false;
     }
@@ -253,7 +257,7 @@ bool ProjectDatabase::open(const std::filesystem::path& path) {
     close();
     if (sqlite3_open_v2(path.u8string().c_str(), &db_, SQLITE_OPEN_READWRITE, nullptr) !=
         SQLITE_OK) {
-        failFromDatabase("The project could not be opened");
+        failFromDatabase(tr("The project could not be opened"));
         close();
         return false;
     }
@@ -270,14 +274,14 @@ bool ProjectDatabase::open(const std::filesystem::path& path) {
 bool ProjectDatabase::readFormat() {
     SqliteStatement id(db_, "PRAGMA application_id");
     if (!id.row() || id.integer(0) != kApplicationId) {
-        return fail("This file isn't a Verdad translation project.");
+        return fail(tr("This file isn't a Verdad translation project."));
     }
     SqliteStatement version(db_, "PRAGMA user_version");
     if (!version.row() || version.integer(0) < 1) {
-        return fail("This translation project is damaged.");
+        return fail(tr("This translation project is damaged."));
     }
     if (version.integer(0) != kFormatVersion) {
-        return fail("This project was made by another version of Verdad.");
+        return fail(tr("This project was made by another version of Verdad."));
     }
     return true;
 }
@@ -296,12 +300,12 @@ std::string ProjectDatabase::setting(const std::string& key) const {
 bool ProjectDatabase::setSetting(const std::string& key, const std::string& value) {
     SqliteStatement update(db_, "INSERT OR REPLACE INTO project(key, value) VALUES(?, ?)");
     return update.bind(key).bind(value).run() ||
-           failFromDatabase("The project could not be changed");
+           failFromDatabase(tr("The project could not be changed"));
 }
 
 bool ProjectDatabase::setSource(const std::string& version,
                                 std::function<std::string(int)> fingerprint) {
-    if (!db_) return fail("No project is open.");
+    if (!db_) return fail(tr("No project is open."));
     fingerprint_ = std::move(fingerprint);
     return setting("source") == version || (rebuildStates() && setSetting("source", version));
 }
@@ -362,7 +366,7 @@ ProjectDatabase::AddResult ProjectDatabase::checkReferences(const ProjectRecord&
         return AddResult::Refused;
     };
     auto missing = [&] {
-        fail(shortMessage(record, "it refers to a record that this project doesn't have"));
+        fail(shortMessage(record, tr("it refers to a record that this project doesn't have")));
         return AddResult::MissingReference;
     };
 
@@ -375,10 +379,10 @@ ProjectDatabase::AddResult ProjectDatabase::checkReferences(const ProjectRecord&
         ProjectRecord subject;
         if (!find(record.about(), subject)) return missing();
         if (subject.verse != record.verse) {
-            return refuse("it is about a record of another verse");
+            return refuse(tr("it is about a record of another verse"));
         }
         if ((hasWording(record) || record.kind == RecordKind::Check) && !hasWording(subject)) {
-            return refuse("it is about a record that has no wording");
+            return refuse(tr("it is about a record that has no wording"));
         }
     }
     if (record.kind == RecordKind::Draft) {
@@ -391,7 +395,7 @@ ProjectDatabase::AddResult ProjectDatabase::checkReferences(const ProjectRecord&
                 if (rejection.verse != record.verse ||
                     rejection.kind != RecordKind::Review ||
                     rejection.body.text("action") != "reject") {
-                    return refuse("it answers something that isn't a rejection of this verse");
+                    return refuse(tr("it answers something that isn't a rejection of this verse"));
                 }
             }
         }
@@ -409,7 +413,7 @@ ProjectDatabase::AddResult ProjectDatabase::insert(const ProjectRecord& record,
     ProjectRecord existing;
     if (find(record.id, existing)) {
         if (existing == record) return AddResult::AlreadyHere;
-        fail(shortMessage(record, "this project has a different record with the same ID"));
+        fail(shortMessage(record, tr("this project has a different record with the same ID")));
         return AddResult::Refused;
     }
     const AddResult references = checkReferences(record);
@@ -433,7 +437,7 @@ ProjectDatabase::AddResult ProjectDatabase::insert(const ProjectRecord& record,
     }
     if (!ok) {
         insertFailed_ = true;
-        failFromDatabase("The project could not be changed");
+        failFromDatabase(tr("The project could not be changed"));
         return AddResult::Refused;
     }
     noteChange(record);
@@ -451,7 +455,7 @@ bool ProjectDatabase::updateChangedStates() {
             db_, "SELECT DISTINCT verse FROM records "
                  "WHERE verse IS NOT NULL AND kind <> 'comment'");
         while (query.row()) changedVerses_.insert(static_cast<int>(query.integer(0)));
-        if (!query.finished()) return failFromDatabase("The project could not be read");
+        if (!query.finished()) return failFromDatabase(tr("The project could not be read"));
     }
     // States worked out without the Greek text have to be checked again once
     // it is available.
@@ -470,11 +474,11 @@ bool ProjectDatabase::updateState(int verse, const ReviewPolicy& policy) {
     SqliteStatement update(
         db_, "INSERT OR REPLACE INTO verse_state(verse, state, text) VALUES(?, ?, ?)");
     update.bind(std::int64_t{verse}).bind(verseStateName(result.state)).bind(result.text);
-    return update.run() || failFromDatabase("The project could not be changed");
+    return update.run() || failFromDatabase(tr("The project could not be changed"));
 }
 
 bool ProjectDatabase::rebuildStates() {
-    if (!db_) return fail("No project is open.");
+    if (!db_) return fail(tr("No project is open."));
     Transaction transaction(*this);
     if (!transaction.started() || !execute("DELETE FROM verse_state")) return false;
     policyChanged_ = true;  // look at every verse
@@ -502,7 +506,7 @@ std::map<int, VerseResult> ProjectDatabase::verseResults(int first, int last) co
 
 ProjectDatabase::AddResult ProjectDatabase::add(const ProjectRecord& record) {
     if (!db_) {
-        fail("No project is open.");
+        fail(tr("No project is open."));
         return AddResult::Refused;
     }
     Transaction transaction(*this);
@@ -560,7 +564,7 @@ ProjectDatabase::ImportResult ProjectDatabase::addAll(
         fail(message);
         return out;
     };
-    if (!db_) return failed("No project is open.");
+    if (!db_) return failed(tr("No project is open."));
     Transaction transaction(*this);
     if (!transaction.started()) return failed(error_);
 
@@ -617,7 +621,7 @@ ProjectDatabase::PartialResult ProjectDatabase::addPossible(
         fail(message);
         return out;
     };
-    if (!db_) return failed("No project is open.");
+    if (!db_) return failed(tr("No project is open."));
     Transaction transaction(*this);
     if (!transaction.started()) return failed(error_);
 
@@ -662,7 +666,7 @@ bool ProjectDatabase::setFilePosition(const std::string& file, const FilePositio
     SqliteStatement update(
         db_, "INSERT OR REPLACE INTO files(name, position, mark) VALUES(?, ?, ?)");
     return update.bind(file).bind(position.position).bind(position.mark).run() ||
-           failFromDatabase("The project could not be changed");
+           failFromDatabase(tr("The project could not be changed"));
 }
 
 ProjectDatabase::ImportResult ProjectDatabase::importRecords(std::istream& in,
@@ -680,7 +684,8 @@ ProjectDatabase::ImportResult ProjectDatabase::importRecords(std::istream& in,
         std::string message;
         if (!Json::parse(line, json, message) || !recordFromJson(json, record, message)) {
             ImportResult result;
-            result.error = "Line " + std::to_string(number) + ": " + message;
+            result.error = tr("Line {n}: {problem}",
+                              {{"n", std::to_string(number)}, {"problem", message}});
             fail(result.error);
             return result;
         }
@@ -688,7 +693,7 @@ ProjectDatabase::ImportResult ProjectDatabase::importRecords(std::istream& in,
     }
     if (in.bad()) {
         ImportResult result;
-        result.error = "The file could not be read.";
+        result.error = tr("The file could not be read.");
         fail(result.error);
         return result;
     }
@@ -700,7 +705,7 @@ bool ProjectDatabase::recordsAfter(std::int64_t position,
                                    std::vector<StoredRecord>& out,
                                    std::int64_t limit) {
     out.clear();
-    if (!db_) return fail("No project is open.");
+    if (!db_) return fail(tr("No project is open."));
     SqliteStatement query(
         db_, selectRecords("WHERE r.seq > ?1 AND (?2 = '' OR r.peer <> ?2) "
                            "ORDER BY r.seq LIMIT ?3").c_str());
@@ -708,11 +713,11 @@ bool ProjectDatabase::recordsAfter(std::int64_t position,
     while (query.row()) {
         StoredRecord stored;
         if (!readRecord(query, stored)) {
-            return fail("The project has a damaged record: " + query.text(1));
+            return fail(tr("The project has a damaged record: {id}", {{"id", query.text(1)}}));
         }
         out.push_back(std::move(stored));
     }
-    return query.finished() || failFromDatabase("The project could not be read");
+    return query.finished() || failFromDatabase(tr("The project could not be read"));
 }
 
 std::int64_t ProjectDatabase::lastPosition() const {
@@ -727,7 +732,7 @@ bool ProjectDatabase::exportRecords(std::ostream& out, std::int64_t afterPositio
         out << recordToJson(stored.record).dump() << '\n';
     }
     out.flush();
-    return out.good() || fail("The file could not be written.");
+    return out.good() || fail(tr("The file could not be written."));
 }
 
 ProjectDatabase::PeerPosition ProjectDatabase::peerPosition(const std::string& peer) const {
@@ -742,14 +747,14 @@ ProjectDatabase::PeerPosition ProjectDatabase::peerPosition(const std::string& p
 }
 
 bool ProjectDatabase::setPeerPosition(const std::string& peer, const PeerPosition& position) {
-    if (!db_) return fail("No project is open.");
+    if (!db_) return fail(tr("No project is open."));
     const PeerPosition old = peerPosition(peer);
     SqliteStatement update(
         db_, "INSERT OR REPLACE INTO peers(name, received, sent) VALUES(?, ?, ?)");
     update.bind(peer)
         .bind(std::max(old.received, position.received))
         .bind(std::max(old.sent, position.sent));
-    return update.run() || failFromDatabase("The project could not be changed");
+    return update.run() || failFromDatabase(tr("The project could not be changed"));
 }
 
 } // namespace verdad

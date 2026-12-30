@@ -15,11 +15,13 @@ struct GreekWord {
     /// A few words to show under it, in this language if there is a gloss in
     /// it, or else in English.
     const std::string& shortGloss(const std::string& language) const;
+    /// The parsing in the language of the program.
+    std::string parsingText() const;
 
     std::string text;     // with accents, without punctuation
     std::string lemma;    // dictionary form
     std::string strong;   // Strong's number, such as "G191"
-    std::string parsing;  // such as "Article Nominative Singular Masculine"
+    std::string parsing;  // in English, such as "Article Nominative Singular Masculine"
     std::string gloss;    // English definition of the dictionary form
     std::map<std::string, std::string> shortGlosses;  // by language; none in older files
     bool hasContent = false;  // a noun, verb, adjective, adverb or foreign word
@@ -27,9 +29,14 @@ struct GreekWord {
 
 /// An entry in the word list of the source text.
 struct GreekLexeme {
+    /// What it means: the short gloss in this language if it isn't English and
+    /// there is one, or else the English definition.
+    const std::string& meaning(const std::string& language) const;
+
     std::string strong;
     std::string lemma;
-    std::string gloss;
+    std::string gloss;  // English definition
+    std::map<std::string, std::string> shortGlosses;  // by language, as in GreekWord
     int verses = 0;  // how many verses it occurs in
 };
 

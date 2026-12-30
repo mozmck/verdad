@@ -22,6 +22,10 @@ struct DraftProblem {
     std::string message;
 };
 
+/// The message in the language of the program. In the project it is in English,
+/// as the people who work on it may use different languages.
+std::string draftProblemText(const std::string& message);
+
 /// The form a model has to answer in, as a JSON schema.
 Json draftAnswerSchema();
 

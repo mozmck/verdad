@@ -196,6 +196,7 @@ private:
     Fl_Button* dailyReadingPlanButton_;
     std::vector<std::string> bibleChoiceModules_;
     std::vector<std::string> bibleChoiceLabels_;
+    std::vector<std::string> books_;  // in the order of bookChoice_, with SWORD's names
     std::string populatedBookModule_;
     int populatedChapterCount_ = 0;
     bool toolbarIconsInitialized_ = false;
@@ -269,6 +270,9 @@ private:
 
     /// Populate book choices for current module
     void populateBooks(bool force = false);
+
+    /// Show the current book in the book choice. False if the module doesn't have it.
+    bool selectCurrentBook();
 
     /// Populate chapter choices for current book
     void populateChapters(bool force = false);

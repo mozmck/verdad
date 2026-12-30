@@ -1,4 +1,6 @@
 #include "sword/SwordManager.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "import/ImportedModuleManager.h"
 #include "sword/ScriptureLink.h"
 #include "sword/ScriptureReference.h"
@@ -37,6 +39,23 @@ namespace {
 
 std::string htmlEscapeAttr(const std::string& s);
 
+/// A line that takes the place of a text.
+std::string notice(const std::string& text) {
+    return "<p><i>" + htmlEscapeAttr(text) + "</i></p>";
+}
+
+std::string moduleNotFound(const std::string& name) {
+    return notice(tr("Module not found: {name}", {{"name", name}}));
+}
+
+std::string noEntryFound(const std::string& key) {
+    return notice(tr("No entry found for: {name}", {{"name", key}}));
+}
+
+std::string noCommentary(const std::string& key) {
+    return notice(tr("No commentary available for {place}", {{"place", referenceText(key)}}));
+}
+
 std::string trimCopy(const std::string& s) {
     size_t start = 0;
     while (start < s.size() &&
@@ -74,6 +93,12 @@ void appendInt(std::string& out, int value) {
         return;
     }
     out += std::to_string(value);
+}
+
+/// The heading of a chapter for which the module has none.
+std::string plainChapterHeading(int chapter) {
+    return "<div class=\"chapter-heading\">" +
+           tr("CHAPTER {number}.", {{"number", std::to_string(chapter)}}) + "</div>\n";
 }
 
 size_t countCharOccurrences(const std::string& text, char needle) {
@@ -626,61 +651,61 @@ std::vector<std::string> moduleFeatureLabels(sword::SWModule* mod) {
     static const char* kMorphemeSeg[] = {"OSISMorphSegmentation"};
 
     if (moduleHasAnyGlobalOption(mod, kHeadings)) {
-        appendFeatureLabel(labels, "Headings");
+        appendFeatureLabel(labels, trLater("Headings"));
     }
     if (moduleHasAnyGlobalOption(mod, kFootnotes)) {
-        appendFeatureLabel(labels, "Footnotes");
+        appendFeatureLabel(labels, trLater("Footnotes"));
     }
     if (moduleHasAnyGlobalOption(mod, kCrossRefs)) {
-        appendFeatureLabel(labels, "Cross references");
+        appendFeatureLabel(labels, trLater("Cross references"));
     }
     if (moduleHasFeature(mod, "StrongsNumbers") ||
         moduleHasAnyGlobalOption(mod, kStrongs)) {
-        appendFeatureLabel(labels, "Strong's numbers");
+        appendFeatureLabel(labels, trLater("Strong's numbers"));
     }
     if (moduleHasAnyGlobalOption(mod, kMorph) ||
         moduleHasFeature(mod, "GreekParse") ||
         moduleHasFeature(mod, "HebrewParse")) {
-        appendFeatureLabel(labels, "Morphological tags");
+        appendFeatureLabel(labels, trLater("Morphological tags"));
     }
     if (moduleHasAnyGlobalOption(mod, kLemmas)) {
-        appendFeatureLabel(labels, "Lemmas");
+        appendFeatureLabel(labels, trLater("Lemmas"));
     }
     if (moduleHasAnyGlobalOption(mod, kRedLetter)) {
-        appendFeatureLabel(labels, "Words of Christ in red");
+        appendFeatureLabel(labels, trLater("Words of Christ in red"));
     }
     if (moduleHasAnyGlobalOption(mod, kGreekAccents)) {
-        appendFeatureLabel(labels, "Greek accents");
+        appendFeatureLabel(labels, trLater("Greek accents"));
     }
     if (moduleHasAnyGlobalOption(mod, kHebrewPoints)) {
-        appendFeatureLabel(labels, "Hebrew vowel points");
+        appendFeatureLabel(labels, trLater("Hebrew vowel points"));
     }
     if (moduleHasAnyGlobalOption(mod, kCantillation)) {
-        appendFeatureLabel(labels, "Hebrew cantillation");
+        appendFeatureLabel(labels, trLater("Hebrew cantillation"));
     }
     if (moduleHasAnyGlobalOption(mod, kVariants)) {
-        appendFeatureLabel(labels, "Variant readings");
+        appendFeatureLabel(labels, trLater("Variant readings"));
     }
     if (moduleHasAnyGlobalOption(mod, kTransliterationFilters)) {
-        appendFeatureLabel(labels, "Transliteration forms");
+        appendFeatureLabel(labels, trLater("Transliteration forms"));
     }
     if (moduleHasAnyGlobalOption(mod, kEnum)) {
-        appendFeatureLabel(labels, "Enumerations");
+        appendFeatureLabel(labels, trLater("Enumerations"));
     }
     if (moduleHasAnyGlobalOption(mod, kGlossFilters)) {
-        appendFeatureLabel(labels, "Glosses");
+        appendFeatureLabel(labels, trLater("Glosses"));
     }
     if (moduleHasAnyGlobalOption(mod, kMorphemeSeg)) {
-        appendFeatureLabel(labels, "Morpheme segmentation");
+        appendFeatureLabel(labels, trLater("Morpheme segmentation"));
     }
     if (moduleHasFeature(mod, "GreekDef")) {
-        appendFeatureLabel(labels, "Greek definitions");
+        appendFeatureLabel(labels, trLater("Greek definitions"));
     }
     if (moduleHasFeature(mod, "HebrewDef")) {
-        appendFeatureLabel(labels, "Hebrew definitions");
+        appendFeatureLabel(labels, trLater("Hebrew definitions"));
     }
     if (isDailyDevotionModule(mod)) {
-        appendFeatureLabel(labels, "Daily devotion");
+        appendFeatureLabel(labels, trLater("Daily devotion"));
     }
 
     return labels;
@@ -4425,8 +4450,7 @@ std::string SwordManager::renderPreparedChapterTextLocked(
     const VerseDecorationCallback& verseDecorator) const {
     sword::SWModule* mod = getModule(prepared.moduleName);
     if (!mod) {
-        return "<p><i>Module not found: " +
-               htmlEscapeAttr(prepared.moduleName) + "</i></p>";
+        return moduleNotFound(prepared.moduleName);
     }
 
     const char* verseTag = paragraphMode ? "span" : "div";
@@ -4438,9 +4462,7 @@ std::string SwordManager::renderPreparedChapterTextLocked(
     html += "\">\n";
 
     if (prepared.chapterHeadingHtml.empty()) {
-        html += "<div class=\"chapter-heading\">CHAPTER ";
-        appendInt(html, prepared.chapter);
-        html += ".</div>\n";
+        html += plainChapterHeading(prepared.chapter);
     } else {
         html += prepared.chapterHeadingHtml;
     }
@@ -4753,14 +4775,14 @@ std::string SwordManager::getVerseText(const std::string& moduleName,
                                         const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
     sword::SWModule* mod = getModule(moduleName);
-    if (!mod) return "<p><i>Module not found: " + htmlEscapeAttr(moduleName) + "</i></p>";
+    if (!mod) return moduleNotFound(moduleName);
 
     mod->setKey(key.c_str());
     std::string text = std::string(mod->renderText().c_str());
     std::vector<std::string> rawPreverseHeadings = collectPreverseHeadingMarkup(mod);
 
     if (text.empty() && rawPreverseHeadings.empty()) {
-        return "<p><i>No text available for " + htmlEscapeAttr(key) + "</i></p>";
+        return notice(tr("No text available for {place}", {{"place", referenceText(key)}}));
     }
 
     if (!text.empty()) {
@@ -4868,13 +4890,13 @@ std::string SwordManager::getChapterText(const std::string& moduleName,
     perf::ScopeTimer timer("SwordManager::getChapterText");
     std::lock_guard<std::mutex> lock(mutex_);
     sword::SWModule* mod = getModule(moduleName);
-    if (!mod) return "<p><i>Module not found: " + htmlEscapeAttr(moduleName) + "</i></p>";
+    if (!mod) return moduleNotFound(moduleName);
 
     perf::StepTimer step;
     auto prepared = prepareChapterTextLocked(mod, moduleName, book, chapter);
     perf::logf("SwordManager::getChapterText prepare %s %s %d: %.3f ms",
                moduleName.c_str(), book.c_str(), chapter, step.elapsedMs());
-    if (!prepared) return "<p><i>Cannot create verse key</i></p>";
+    if (!prepared) return notice(tr("Cannot create verse key"));
 
     step.reset();
     std::string html = renderPreparedChapterTextLocked(*prepared,
@@ -4968,9 +4990,7 @@ std::string SwordManager::getParallelText(
         if (!chapterHeadingHtml.empty()) break;
     }
     if (chapterHeadingHtml.empty()) {
-        html += "<div class=\"chapter-heading\">CHAPTER ";
-        appendInt(html, chapter);
-        html += ".</div>\n";
+        html += plainChapterHeading(chapter);
     } else {
         html += chapterHeadingHtml;
     }
@@ -5157,9 +5177,7 @@ std::string SwordManager::getInterlinearText(
         if (!chapterHeadingHtml.empty()) break;
     }
     if (chapterHeadingHtml.empty()) {
-        html += "<div class=\"chapter-heading\">CHAPTER ";
-        appendInt(html, chapter);
-        html += ".</div>\n";
+        html += plainChapterHeading(chapter);
     } else {
         html += chapterHeadingHtml;
     }
@@ -5215,7 +5233,7 @@ std::string SwordManager::getInterlinearText(
             html += "<span class=\"interlinear-module\">"
                     "<a class=\"interlinear-module-link\" href=\"interlinear-module:";
             html += module.columnAttr;
-            html += "\" title=\"Choose a different Bible\">";
+            html += "\" title=\"" + htmlEscapeAttr(tr("Choose a different Bible")) + "\">";
             html += module.nameAttr;
             html += "</a></span> <span class=\"interlinear-text";
             html += directionClass(module.module);
@@ -5224,7 +5242,8 @@ std::string SwordManager::getInterlinearText(
             std::string verseText = getOrRenderVerseHtmlLocked(
                 module.module, module.name, verseRef);
             if (verseText.empty()) {
-                html += "<i class=\"interlinear-missing\">No text</i>";
+                html += "<i class=\"interlinear-missing\">" +
+                        htmlEscapeAttr(tr("No text")) + "</i>";
             } else {
                 appendSanitizedParallelVerseHtml(html, verseText);
             }
@@ -5244,7 +5263,7 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
                                              const std::string& key) {
     std::lock_guard<std::mutex> lock(mutex_);
     sword::SWModule* mod = getModule(moduleName);
-    if (!mod) return "<p><i>Commentary module not found: " + htmlEscapeAttr(moduleName) + "</i></p>";
+    if (!mod) return moduleNotFound(moduleName);
 
     VerseRef ref;
     bool hasChapterContext = false;
@@ -5271,7 +5290,7 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
 
         if (text.empty()) {
             perfStats.emptyEntries = 1;
-            return finalizeHtml("<p><i>No commentary available for " + key + "</i></p>", 0.0);
+            return finalizeHtml(noCommentary(key), 0.0);
         }
         perfStats.entryBytes += text.size();
 
@@ -5282,7 +5301,7 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
         html += directionClass(mod);
         html += "\">\n";
         html += "<h3>";
-        html += key;
+        html += referenceText(key);
         html += "</h3>\n";
         html += text;
         html += "</div>\n";
@@ -5304,12 +5323,12 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
         perfStats.verses = 1;
         if (text.empty()) {
             perfStats.emptyEntries = 1;
-            return finalizeHtml("<p><i>No commentary available for " + key + "</i></p>", 0.0);
+            return finalizeHtml(noCommentary(key), 0.0);
         }
         perfStats.entryBytes += text.size();
         perf::StepTimer assembleTimer;
         std::string html;
-        std::string escapedKey = htmlEscapeAttr(key);
+        std::string escapedKey = htmlEscapeAttr(referenceText(key));
         html.reserve(text.size() + escapedKey.size() + 96);
         html += "<div class=\"commentary-heading\"><h3>";
         html += escapedKey;
@@ -5325,7 +5344,7 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
     std::string startRef = ref.book + " " + std::to_string(ref.chapter) + ":1";
     vk->setText(startRef.c_str());
     if (mod->popError()) {
-        return finalizeHtml("<p><i>No commentary available for " + key + "</i></p>", 0.0);
+        return finalizeHtml(noCommentary(key), 0.0);
     }
 
     auto tryGetCommentaryVerseHtmlCache =
@@ -5368,7 +5387,7 @@ std::string SwordManager::getCommentaryText(const std::string& moduleName,
     const char book = vk->getBook();
     const int chapter = vk->getChapter();
     std::string html;
-    std::string escapedBook = htmlEscapeAttr(ref.book);
+    std::string escapedBook = htmlEscapeAttr(referenceText(ref.book));
     html.reserve(4096);
     html += "<div class=\"commentary-heading\"><h3>";
     html += escapedBook;
@@ -5563,7 +5582,7 @@ std::string SwordManager::getDictionaryEntry(const std::string& moduleName,
                                              std::string* resolvedKeyOut) {
     std::lock_guard<std::mutex> lock(mutex_);
     sword::SWModule* mod = getModule(moduleName);
-    if (!mod) return "<p><i>Dictionary module not found: " + htmlEscapeAttr(moduleName) + "</i></p>";
+    if (!mod) return moduleNotFound(moduleName);
     if (resolvedKeyOut) resolvedKeyOut->clear();
 
     if (isDailyDevotionModule(mod)) {
@@ -5572,7 +5591,7 @@ std::string SwordManager::getDictionaryEntry(const std::string& moduleName,
         const std::string displayKey =
             requestedKey.empty() ? todayDailyDevotionKey() : normalizeDailyDevotionKey(requestedKey);
         if (html.empty()) {
-            return "<p><i>No entry found for: " + htmlEscapeAttr(displayKey) + "</i></p>";
+            return noEntryFound(displayKey);
         }
         return html;
     }
@@ -5606,7 +5625,7 @@ std::string SwordManager::getDictionaryEntry(const std::string& moduleName,
     }
 
     if (text.empty()) {
-        return "<p><i>No entry found for: " + htmlEscapeAttr(requestedKey) + "</i></p>";
+        return noEntryFound(requestedKey);
     }
     if (resolvedKeyOut) {
         *resolvedKeyOut = resolvedKey.empty() ? displayKey : resolvedKey;
@@ -5629,12 +5648,10 @@ std::string SwordManager::getDailyDevotionEntry(const std::string& moduleName,
     std::lock_guard<std::mutex> lock(mutex_);
     sword::SWModule* mod = getModule(moduleName);
     if (!mod) {
-        return "<p><i>Daily devotion module not found: " +
-               htmlEscapeAttr(moduleName) + "</i></p>";
+        return moduleNotFound(moduleName);
     }
     if (!isDailyDevotionModule(mod)) {
-        return "<p><i>Module is not a daily devotion: " +
-               htmlEscapeAttr(moduleName) + "</i></p>";
+        return notice(tr("Module is not a daily devotion: {name}", {{"name", moduleName}}));
     }
 
     std::string lookupKey = dailyDevotionLookupKey(key);
@@ -5642,7 +5659,7 @@ std::string SwordManager::getDailyDevotionEntry(const std::string& moduleName,
     if (!html.empty()) return html;
 
     const std::string displayKey = lookupKey.empty() ? todayDailyDevotionKey() : lookupKey;
-    return "<p><i>No entry found for: " + htmlEscapeAttr(displayKey) + "</i></p>";
+    return noEntryFound(displayKey);
 }
 
 std::unordered_map<std::string, std::string>
@@ -5733,7 +5750,7 @@ std::string SwordManager::getGeneralBookEntry(const std::string& moduleName,
 
     std::lock_guard<std::mutex> lock(mutex_);
     sword::SWModule* mod = getModule(moduleName);
-    if (!mod) return "<p><i>General book module not found: " + htmlEscapeAttr(moduleName) + "</i></p>";
+    if (!mod) return moduleNotFound(moduleName);
 
     std::vector<GeneralBookTocEntry> toc;
     {
@@ -5760,7 +5777,7 @@ std::string SwordManager::getGeneralBookEntry(const std::string& moduleName,
         if (desc && *desc) {
             html << "<p>" << desc << "</p>\n";
         }
-        html << "<p><i>Select a table-of-contents item to open a section.</i></p>\n";
+        html << notice(tr("Select a table-of-contents item to open a section.")) << "\n";
         html << "</div>\n";
         return html.str();
     }
@@ -5770,7 +5787,7 @@ std::string SwordManager::getGeneralBookEntry(const std::string& moduleName,
         const GeneralBookTocEntry& entry = toc[static_cast<size_t>(tocIndex)];
         mod->setKey(entry.key.c_str());
         if (mod->popError()) {
-            return "<p><i>No entry found for: " + htmlEscapeAttr(lookupKey) + "</i></p>";
+            return noEntryFound(lookupKey);
         }
         std::string text = std::string(mod->renderText().c_str());
         text = this->postProcessHtml(text);
@@ -5783,12 +5800,13 @@ std::string SwordManager::getGeneralBookEntry(const std::string& moduleName,
             placeholder << "<div class=\"general-book\">\n";
             placeholder << "<div class=\"entry-key\">"
                         << htmlEscapeAttr(entry.label) << "</div>\n";
-            placeholder << "<p><i>No direct text for this heading. "
-                        << "Subsections appear below or can be opened from Contents.</i></p>\n";
+            placeholder << notice(tr("No direct text for this heading. Subsections appear below "
+                                     "or can be opened from Contents."))
+                        << "\n";
             placeholder << "</div>\n";
             return placeholder.str();
         }
-        return "<p><i>No entry found for: " + htmlEscapeAttr(lookupKey) + "</i></p>";
+        return noEntryFound(lookupKey);
     }
 
     mod->setKey(lookupKey.c_str());
@@ -5804,7 +5822,7 @@ std::string SwordManager::getGeneralBookEntry(const std::string& moduleName,
             return html.str();
         }
     }
-    return "<p><i>No entry found for: " + htmlEscapeAttr(lookupKey) + "</i></p>";
+    return noEntryFound(lookupKey);
 }
 
 bool SwordManager::dictionaryEntryFromLink(const std::string& url,
@@ -6148,12 +6166,13 @@ std::string SwordManager::buildLinkPreviewHtml(const std::string& sourceModule,
 
         std::ostringstream html;
         html << "<div class=\"link-preview crossref-preview\">\n";
-        html << "<div class=\"entry-key\">Cross references";
-        if (!noteOsisRef.empty()) {
-            html << " for "
-                 << htmlEscapeAttr(scripture::normalizeLinkedVerseRef(noteOsisRef));
-        }
-        html << "</div>\n";
+        const std::string place =
+            referenceText(scripture::normalizeLinkedVerseRef(noteOsisRef));
+        html << "<div class=\"entry-key\">"
+             << htmlEscapeAttr(noteOsisRef.empty()
+                                   ? std::string(tr("Cross references"))
+                                   : tr("Cross references for {place}", {{"place", place}}))
+             << "</div>\n";
         for (size_t i = 0; i < shown; ++i) {
             std::string ref = scripture::normalizeLinkedVerseRef(refs[i]);
             if (ref.empty()) continue;
@@ -6162,8 +6181,10 @@ std::string SwordManager::buildLinkPreviewHtml(const std::string& sourceModule,
             html << "</div>\n";
         }
         if (refs.size() > shown) {
-            html << "<p><i>Showing " << shown << " of " << refs.size()
-                 << " cross references.</i></p>\n";
+            html << notice(tr("Showing {number} of {all} cross references.",
+                              {{"number", std::to_string(shown)},
+                               {"all", std::to_string(refs.size())}}))
+                 << "\n";
         }
         html << "</div>\n";
         return html.str();
@@ -6172,15 +6193,16 @@ std::string SwordManager::buildLinkPreviewHtml(const std::string& sourceModule,
     if (!renderedBody.empty()) {
         std::ostringstream html;
         html << "<div class=\"link-preview note-preview\">\n";
-        html << "<div class=\"entry-key\">Footnote";
-        if (!noteLabel.empty()) {
-            html << " " << htmlEscapeAttr(noteLabel);
-        }
-        if (!noteOsisRef.empty()) {
-            html << " on "
-                 << htmlEscapeAttr(scripture::normalizeLinkedVerseRef(noteOsisRef));
-        }
-        html << "</div>\n";
+        const std::string place =
+            referenceText(scripture::normalizeLinkedVerseRef(noteOsisRef));
+        const TextValues values{{"label", noteLabel}, {"place", place}};
+        const std::string title =
+            noteOsisRef.empty()
+                ? (noteLabel.empty() ? std::string(tr("Footnote"))
+                                     : tr("Footnote {label}", values))
+                : (noteLabel.empty() ? tr("Footnote on {place}", values)
+                                     : tr("Footnote {label} on {place}", values));
+        html << "<div class=\"entry-key\">" << htmlEscapeAttr(title) << "</div>\n";
         html << renderedBody << "\n";
         html << "</div>\n";
         return html.str();
@@ -6723,6 +6745,25 @@ std::vector<std::string> SwordManager::expandVerseReferences(
         if (text && *text) refs.emplace_back(text);
     }
     return refs;
+}
+
+std::string SwordManager::bookFromAbbreviation(const std::string& moduleName,
+                                               const std::string& name) const {
+    // SWORD would read other numbers as a chapter or a verse of any book.
+    if (name.find_first_of("0123456789:;,", 1) != std::string::npos ||
+        std::none_of(name.begin(), name.end(),
+                     [](unsigned char c) { return std::isalpha(c); })) {
+        return "";
+    }
+
+    std::lock_guard<std::mutex> lock(mutex_);
+
+    sword::VerseKey key;
+    sword::SWModule* mod = moduleName.empty() ? nullptr : getModule(moduleName);
+    const char* versification = mod ? mod->getConfigEntry("Versification") : nullptr;
+    if (versification && *versification) key.setVersificationSystem(versification);
+    key.setText((name + " 1:1").c_str());
+    return key.popError() ? "" : key.getBookName();
 }
 
 std::string SwordManager::getShortReference(const std::string& moduleName,

@@ -1,5 +1,7 @@
 #include "project/AgreedWords.h"
 
+#include "app/Translations.h"
+
 #include "project/DraftText.h"
 #include "project/ProjectDatabase.h"
 #include "project/UnicodeText.h"
@@ -90,7 +92,10 @@ AgreedWords::AgreedWords(ProjectDatabase& project, const GreekSource& greek)
     , lexemes_(greek.lexemes()) {
     folded_.reserve(lexemes_.size());
     for (const auto& lexeme : lexemes_) {
-        folded_.push_back(foldLetters(lexeme.lemma + " " + lexeme.gloss));
+        std::string text = lexeme.lemma + " " + lexeme.gloss;
+        const std::string& meaning = lexeme.meaning(uiLanguage());
+        if (meaning != lexeme.gloss) text += " " + meaning;
+        folded_.push_back(foldLetters(text));
     }
 }
 
@@ -110,7 +115,9 @@ std::vector<AgreedWord> AgreedWords::list() const {
     }
     // Words that another Greek text has.
     for (auto& [strong, entries] : wordings) {
-        out.push_back({GreekLexeme{strong, "", "", 0}, std::move(entries)});
+        GreekLexeme lexeme;
+        lexeme.strong = strong;
+        out.push_back({std::move(lexeme), std::move(entries)});
     }
     return out;
 }
@@ -171,7 +178,7 @@ std::vector<AgreedWord> AgreedWords::find(const std::string& query) const {
 }
 
 bool AgreedWords::put(const std::string& person, Json body) {
-    if (person.empty()) return fail("Enter your name first.");
+    if (person.empty()) return fail(tr("Enter your name first."));
     std::vector<ProjectRecord> before;
     for (auto& record : project_.liveRecords(RecordKind::Term)) {
         if (record.body.text("strong") == body.text("strong")) before.push_back(std::move(record));
@@ -191,7 +198,7 @@ bool AgreedWords::save(const std::string& person,
                        bool agreed) {
     const std::string cleanWording = cleanDraftText(wording, project_.language());
     const std::string cleanNote = cleanDraftText(note, project_.language());
-    if (cleanWording.empty()) return fail("Write the wording first.");
+    if (cleanWording.empty()) return fail(tr("Write the wording first."));
     Json body = Json::object();
     body.set("strong", strong);
     body.set("wording", cleanWording);

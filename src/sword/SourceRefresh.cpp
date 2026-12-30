@@ -1,5 +1,6 @@
 #include "sword/SourceRefresh.h"
 
+#include "app/Translations.h"
 #include "sword/ModuleInstallManager.h"
 #include "sword/TransferErrors.h"
 
@@ -117,7 +118,7 @@ void SourceRefresh::run(Job& job) {
         job.status.state = State::Cancelled;
     } else {
         job.status.state = State::Failed;
-        job.status.problem = !job.source      ? "it has no address"
+        job.status.problem = !job.source      ? tr("it has no address")
                              : !crash.empty() ? crash
                                               : refreshFailureBrief(result, job.manager);
         job.status.details = describeRefreshFailure(job.status.source, result, job.manager);

@@ -177,6 +177,9 @@ technical design, and tells how to install the review page.
   sources show a warning); local sources work offline. Verdad ships its own master source list with
   HTTPS-first repositories and FTP fallbacks; CrossWire and Xiphos are enabled
   by default, and the other listed repositories can be enabled in Sources.
+- Verdad's own windows in English or Spanish, in the language of the system or the
+  one chosen in Settings. [doc/translating-verdad.md](doc/translating-verdad.md)
+  tells how to add a language.
 - Configurable Greek and Hebrew Strong's dictionaries and language-specific word
   dictionaries.
 - Optional local-only English hover glosses from user-supplied WikDict SQLite
@@ -321,8 +324,10 @@ pretend service, so they need no key and cost nothing. The test of the review pa
 the Spanish and German Apertium morphology importers
 (`spanish-morphology-importer`, `german-morphology-importer`), the Greek source
 text importer (`greek-source-importer`), the translations of the review page
-(`review-page-texts`), the semantic pack builder (`semantic-pack-builder`), and the
-semantic worker protocol (`semantic-worker-protocol`). UI and SWORD integration changes still require a
+(`review-page-texts`), of Verdad's own windows (`ui-translations`, with the C++
+test `translations`), and of the help pages (`help-pages`), the semantic pack
+builder (`semantic-pack-builder`), and the semantic worker protocol
+(`semantic-worker-protocol`). UI and SWORD integration changes still require a
 manual application smoke test.
 
 For a debug build:
@@ -360,9 +365,9 @@ used automatically when installed.
 
 FLTK 1.4.4 is built statically from `libs/fltk` with its bundled PNG, JPEG, and
 zlib support, litehtml is built from `libs/litehtml`, and SWORD is built
-statically from `libs/sword`. `data/master.css`, `data/help.html`,
-`data/translation-guide.html`, `data/masterRepoList.conf`, and the icon files
-are copied into the build tree automatically.
+statically from `libs/sword`. `data/master.css`, the help pages (`data/help.html`,
+`data/translation-guide.html`, and their translations), `data/masterRepoList.conf`,
+and the icon files are copied into the build tree automatically.
 
 Optional runtime tools:
 

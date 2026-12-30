@@ -1,4 +1,7 @@
 #include "ui/AiSettingsDialog.h"
+#include "ui/LabelFit.h"
+
+#include "app/Translations.h"
 
 #include "project/AiServices.h"
 #include "project/ChatClient.h"
@@ -38,7 +41,7 @@ constexpr int kWidth = 700;
 constexpr int kHeight = 700;
 constexpr int kRowH = 26;
 constexpr int kTop = 48 + 4 * kRowH;  // where the fields for one model begin
-constexpr const char* kEfforts[] = {"", "low", "medium", "high"};
+constexpr const char* kEfforts[] = {"", trLater("low"), trLater("medium"), trLater("high")};
 
 std::string lowerCase(std::string text) {
     std::transform(text.begin(), text.end(), text.begin(),
@@ -81,12 +84,13 @@ class Controller {
 public:
     explicit Controller(const std::filesystem::path& file)
         : file_(file)
-        , dialog_(kWidth, kHeight, "AI Settings") {
+        , dialog_(kWidth, kHeight, tr("AI Settings")) {
         std::string error;
         if (!loadAiSettings(file_, settings_, error)) fl_alert("%s", error.c_str());
         dialog_.set_modal();
         build();
         ui_font::applyCurrentAppUiFont(&dialog_);
+        fitButtons(dialog_);
         showModel(0);
     }
 
@@ -120,14 +124,14 @@ private:
         form_ = new Fl_Group(0, 0, kWidth, kHeight - 50);
 
         auto* about = new Fl_Box(16, 8, right - 16, 26,
-                                 "Every model that is checked makes a draft of each verse. Click "
-                                 "a model to change it.");
+                                 tr("Every model that is checked makes a draft of each verse. "
+                                    "Click a model to change it."));
         about->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         for (std::size_t i = 0; i < rows_.size(); ++i) {
             const int y = 36 + static_cast<int>(i) * kRowH;
             Row& row = rows_[i];
             row.on = new Fl_Check_Button(16, y, 24, kRowH - 2);
-            row.on->tooltip("Draft with this model");
+            row.on->tooltip(tr("Draft with this model"));
             on<&Controller::changeOn>(row.on);
             row.name = new Fl_Button(42, y, right - 42, kRowH - 2);
             row.name->type(FL_TOGGLE_BUTTON);
@@ -136,61 +140,62 @@ private:
             on<&Controller::chooseRow>(row.name);
         }
 
-        label(0, "Service");
+        label(0, tr("Service"));
         service_ = new Fl_Choice(130, kTop, 300, 26);
         for (const auto& service : settings_.services) service_->add(service.name.c_str());
         on<&Controller::changeService>(service_);
 
-        label(34, "Address");
+        label(34, tr("Address"));
         url_ = new Fl_Input(130, kTop + 34, right - 130, 26);
         url_->when(FL_WHEN_CHANGED);
         on<&Controller::showRows>(url_);
 
-        label(68, "API key");
+        label(68, tr("API key"));
         key_ = new Fl_Secret_Input(130, kTop + 68, 300, 26);
-        key_->tooltip("Paste the key here. It is saved on this computer only, and used for every "
-                      "model of this service.");
+        key_->tooltip(tr("Paste the key here. It is saved on this computer only, and used for "
+                         "every model of this service."));
         key_->when(FL_WHEN_CHANGED);
         on<&Controller::showRows>(key_);
-        keyPage_ = new Fl_Button(440, kTop + 68, 116, 26, "Get a Key...");
+        keyPage_ = new Fl_Button(440, kTop + 68, 116, 26, tr("Get a Key..."));
         on<&Controller::openKeyPage>(keyPage_);
-        removeKey_ = new Fl_Button(564, kTop + 68, right - 564, 26, "Remove Key");
+        removeKey_ = new Fl_Button(564, kTop + 68, right - 564, 26, tr("Remove Key"));
         on<&Controller::removeKey>(removeKey_);
         keyNote_ = note(98, 24);
 
-        label(130, "Model");
+        label(130, tr("Model"));
         model_ = new Fl_Input(130, kTop + 130, 426, 26);
         model_->when(FL_WHEN_CHANGED);
         on<&Controller::typeModel>(model_);
-        auto* list = new Fl_Button(564, kTop + 130, right - 564, 26, "Get Models");
-        list->tooltip("Ask the service which models it has. This is free.");
+        auto* list = new Fl_Button(564, kTop + 130, right - 564, 26, tr("Get Models"));
+        list->tooltip(tr("Ask the service which models it has. This is free."));
         on<&Controller::getModels>(list);
         models_ = new Fl_Hold_Browser(130, kTop + 162, right - 130, 124);
         on<&Controller::pickModel>(models_);
 
-        label(296, "Price");
+        label(296, tr("Price"));
         inputPrice_ = new Fl_Input(130, kTop + 296, 80, 26);
-        auto* perInput = new Fl_Box(216, kTop + 296, 90, 26, "in and");
+        auto* perInput = new Fl_Box(216, kTop + 296, 90, 26, tr("in and"));
         perInput->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         outputPrice_ = new Fl_Input(276, kTop + 296, 80, 26);
         auto* perOutput = new Fl_Box(362, kTop + 296, right - 362, 26,
-                                     "out, in dollars per million tokens");
+                                     tr("out, in dollars per million tokens"));
         perOutput->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         for (Fl_Input* price : {inputPrice_, outputPrice_}) {
             price->when(FL_WHEN_CHANGED);
             on<&Controller::typePrice>(price);
         }
-        note(324, 40, "Used for the estimate and the spending limit. Check it against the "
-                      "service's own price list now and then.");
+        note(324, 40, tr("Used for the estimate and the spending limit. Check it against the "
+                         "service's own price list now and then."));
 
-        label(368, "Thinking");
+        label(368, tr("Thinking"));
         effort_ = new Fl_Choice(130, kTop + 368, 200, 26);
-        effort_->add("Up to the model");
-        effort_->add("Low");
-        effort_->add("Medium");
-        effort_->add("High");
+        effort_->add(tr("Up to the model"));
+        effort_->add(tr("Low"));
+        effort_->add(tr("Medium"));
+        effort_->add(tr("High"));
         on<&Controller::showRows>(effort_);
-        note(396, 24, "High can cost several times as much, and may leave no room for the drafts.");
+        note(396, 24, tr("High can cost several times as much, and may leave no room for the "
+                         "drafts."));
         form_->end();
 
         message_ = new Fl_Box(16, kTop + 428, kWidth - 32, 60);
@@ -198,12 +203,12 @@ private:
         message_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
 
         const int y = kHeight - 42;
-        test_ = new Fl_Button(16, y, 130, 28, "Test");
-        test_->tooltip("Send a very short question, to see whether the key and model work.");
+        test_ = new Fl_Button(16, y, 130, 28, tr("Test"));
+        test_->tooltip(tr("Send a very short question, to see whether the key and model work."));
         on<&Controller::test>(test_);
-        auto* cancel = new Fl_Button(kWidth - 200, y, 86, 28, "Cancel");
+        auto* cancel = new Fl_Button(kWidth - 200, y, 86, 28, tr("Cancel"));
         on<&Controller::cancel>(cancel);
-        save_ = new Fl_Return_Button(kWidth - 106, y, 90, 28, "Save");
+        save_ = new Fl_Return_Button(kWidth - 106, y, 90, 28, tr("Save"));
         on<&Controller::save>(save_);
         dialog_.end();
         dialog_.callback(
@@ -270,10 +275,10 @@ private:
             const DraftingModel& model = now.models[i];
             std::string text = std::to_string(i + 1) + ".  ";
             if (model.model.empty() && !model.on) {
-                text += "Not used";
+                text += tr("Not used");
             } else {
                 text += now.serviceOf(model).name + ":  " +
-                        (model.model.empty() ? "no model chosen yet"
+                        (model.model.empty() ? tr("no model chosen yet")
                                              : draftingModelName(model.model, model.effort));
                 const std::string problem = now.problemWith(i);
                 if (!problem.empty() && !model.model.empty()) text += "  (" + problem + ")";
@@ -311,13 +316,15 @@ private:
         const AiService& shown = service();
         std::string text;
         if (!shown.key.empty()) {
-            text = "The key is " + keyHint(shown.key) + "  To replace it, paste another one.";
+            text = tr("The key is {key}  To replace it, paste another one.",
+                      {{"key", keyHint(shown.key)}});
         } else if (!shown.activeKey().empty()) {
-            text = "Using the key in " + shown.keyVariable + ": " + keyHint(shown.activeKey());
+            text = tr("Using the key in {place}: {key}",
+                      {{"place", shown.keyVariable}, {"key", keyHint(shown.activeKey())}});
         } else if (shown.keyPage.empty()) {
-            text = "Leave this empty if the service doesn't need a key.";
+            text = tr("Leave this empty if the service doesn't need a key.");
         } else {
-            text = "No key yet. What you send is charged to the account that the key is from.";
+            text = tr("No key yet. What you send is charged to the account that the key is from.");
         }
         shown.key.empty() ? removeKey_->deactivate() : removeKey_->activate();
         keyNote_->copy_label(text.c_str());
@@ -328,7 +335,7 @@ private:
     bool readFields() {
         double price = -1.0;
         if (!readPrice(inputPrice_->value(), price) || !readPrice(outputPrice_->value(), price)) {
-            say("The price must be a number, such as 1.50.");
+            say(tr("The price must be a number, such as 1.50."));
             return false;
         }
         takeFields(settings_);
@@ -343,7 +350,7 @@ private:
         const auto chosen = static_cast<std::size_t>(std::max(0, service_->value()));
         if (!readFields()) {
             showModel(shown_);
-            say("The price must be a number, such as 1.50.");
+            say(tr("The price must be a number, such as 1.50."));
             return;
         }
         // Models have other names at other services. Keep this one in case the
@@ -359,7 +366,9 @@ private:
 
     void openKeyPage() {
         const std::string page = service().keyPage;
-        if (!page.empty() && !fl_open_uri(page.c_str())) say("The page for keys is " + page);
+        if (!page.empty() && !fl_open_uri(page.c_str())) {
+            say(tr("The page for keys is {address}", {{"address", page}}));
+        }
     }
 
     void removeKey() {
@@ -367,7 +376,7 @@ private:
         key_->value("");
         showKeyNote();
         showRows();
-        say("The key is removed when you choose Save.");
+        say(tr("The key is removed when you choose Save."));
     }
 
     void listModels(const std::string& filter) {
@@ -442,7 +451,7 @@ private:
         showRows();
         say(inputPrice_->size() > 0
                 ? ""
-                : "The price of this model isn't known. Look it up and enter it.");
+                : tr("The price of this model isn't known. Look it up and enter it."));
     }
 
     bool readyToConnect(bool needsKey) {
@@ -453,7 +462,7 @@ private:
             return false;
         }
         if (needsKey && service().activeKey().empty() && !service().keyPage.empty()) {
-            say("Paste your API key first.");
+            say(tr("Paste your API key first."));
             return false;
         }
         return true;
@@ -489,7 +498,7 @@ private:
         std::string error;
         bool ok = false;
         ChatClient first(shown.url, shown.activeKey());  // prepares the connection library
-        inBackground("Asking for the list of models...", [&](const auto& stopped) {
+        inBackground(tr("Asking for the list of models..."), [&](const auto& stopped) {
             ok = ChatClient(shown.url, shown.activeKey(), stopped).listModels(list, error);
         });
         if (!ok) {
@@ -498,8 +507,9 @@ private:
         }
         known_[service().id] = std::move(list);
         listModels("");
-        say(std::to_string(found_.size()) +
-            " models. Click one, or type part of a name to find it.");
+        say(trn("{n} model. Click it to use it.",
+                "{n} models. Click one, or type part of a name to find it.",
+                static_cast<long long>(found_.size())));
     }
 
     void test() {
@@ -507,7 +517,7 @@ private:
         const AiService shown = service();
         const DraftingModel model = choice();
         if (model.model.empty()) {
-            say("Choose a model first.");
+            say(tr("Choose a model first."));
             return;
         }
         ChatRequest request;
@@ -517,13 +527,13 @@ private:
         request.maxTokens = 1000;
         ChatReply reply;
         ChatClient first(shown.url, shown.activeKey());
-        inBackground("Waiting for the model...", [&](const auto& stopped) {
+        inBackground(tr("Waiting for the model..."), [&](const auto& stopped) {
             reply = ChatClient(shown.url, shown.activeKey(), stopped).send(request);
         });
         // An answer that only ran out of room shows that everything works.
         const bool works =
             reply.outcome == ChatOutcome::Answered || reply.outcome == ChatOutcome::CutOff;
-        say(works ? "It works: " + model.model + " answered." : reply.message);
+        say(works ? tr("It works: {model} answered.", {{"model", model.model}}) : reply.message);
     }
 
     void cancel() {

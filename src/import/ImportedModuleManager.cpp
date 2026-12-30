@@ -1,5 +1,7 @@
 #include "import/ImportedModuleManager.h"
 
+#include "app/Translations.h"
+
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -201,7 +203,7 @@ bool supportedImportExtension(const std::string& ext) {
 std::string makeModuleName(const std::string& displayName,
                            const std::unordered_set<std::string>& usedNames) {
     std::string base = trimCopy(displayName);
-    if (base.empty()) base = "Imported Document";
+    if (base.empty()) base = tr("Imported Document");
     if (usedNames.count(base) == 0) return base;
 
     for (int suffix = 2; suffix < 10000; ++suffix) {
@@ -292,7 +294,7 @@ MarkdownParseResult parseMarkdownDocument(const std::string& text) {
 
     std::vector<SectionBuilder> sections;
     SectionBuilder current;
-    current.title = "Document";
+    current.title = tr("Document");
     current.depth = 0;
     current.orderIndex = 0;
 
@@ -426,7 +428,7 @@ MarkdownParseResult parseMarkdownDocument(const std::string& text) {
     for (size_t i = 0; i < sections.size(); ++i) {
         ImportedModuleManager::Entry entry;
         entry.title = trimCopy(sections[i].title);
-        if (entry.title.empty()) entry.title = "Document";
+        if (entry.title.empty()) entry.title = tr("Document");
         entry.depth = std::max(0, sections[i].depth);
         entry.orderIndex = static_cast<int>(i);
         entry.key = std::to_string(i + 1) + "-" + sanitizeKeyComponent(entry.title);
@@ -467,7 +469,7 @@ bool runPdftotext(const std::string& path,
 #endif
     FILE* pipe = openPipe(command.c_str());
     if (!pipe) {
-        errorText = "Failed to start pdftotext.";
+        errorText = tr("Failed to start pdftotext.");
         return false;
     }
 
@@ -482,7 +484,7 @@ bool runPdftotext(const std::string& path,
     int rc = closePipe(pipe);
     outText = out.str();
     if (rc != 0 || trimCopy(outText).empty()) {
-        errorText = "pdftotext is unavailable or produced no text.";
+        errorText = tr("pdftotext is unavailable or produced no text.");
         return false;
     }
     return true;
@@ -501,7 +503,7 @@ std::vector<ImportedModuleManager::Entry> parsePdfDocument(const std::string& te
         if (!page.empty()) {
             ImportedModuleManager::Entry entry;
             entry.key = "page-" + std::to_string(pageNumber);
-            entry.title = "Page " + std::to_string(pageNumber);
+            entry.title = tr("Page {n}", {{"n", std::to_string(pageNumber)}});
             entry.depth = 0;
             entry.orderIndex = static_cast<int>(entries.size());
             entry.plainText = collapseWhitespace(page);
@@ -516,7 +518,7 @@ std::vector<ImportedModuleManager::Entry> parsePdfDocument(const std::string& te
     if (entries.empty()) {
         ImportedModuleManager::Entry entry;
         entry.key = "document";
-        entry.title = "Document";
+        entry.title = tr("Document");
         entry.depth = 0;
         entry.orderIndex = 0;
         entry.plainText = collapseWhitespace(text);
@@ -530,7 +532,7 @@ std::vector<ImportedModuleManager::Entry> parsePdfDocument(const std::string& te
 std::vector<ImportedModuleManager::Entry> parsePlainTextDocument(const std::string& text) {
     ImportedModuleManager::Entry entry;
     entry.key = "document";
-    entry.title = "Document";
+    entry.title = tr("Document");
     entry.depth = 0;
     entry.orderIndex = 0;
     entry.plainText = collapseWhitespace(text);
@@ -566,19 +568,20 @@ ModuleInfo buildImportedModuleInfo(const ImportedModuleManager::ModuleRecord& re
     info.type = "General Books";
     info.language = "en";
     info.markup = record.fileType;
-    info.category = "Imported Files";
+    info.category = trLater("Imported Files");
     info.version = record.contentHash.substr(0, std::min<size_t>(record.contentHash.size(), 12));
     std::ostringstream about;
     about << "<div class=\"module-preview-about\">";
-    about << "<p><b>Source:</b> " << htmlEscape(record.sourcePath) << "</p>";
+    about << "<p><b>" << tr("Source:") << "</b> " << htmlEscape(record.sourcePath) << "</p>";
     if (record.copiedToLibrary && !record.storedPath.empty()) {
-        about << "<p><b>Library copy:</b> " << htmlEscape(record.storedPath) << "</p>";
+        about << "<p><b>" << tr("Library copy:") << "</b> "
+              << htmlEscape(record.storedPath) << "</p>";
     }
     if (!trimCopy(record.tags).empty()) {
-        about << "<p><b>Tags:</b> " << htmlEscape(record.tags) << "</p>";
+        about << "<p><b>" << tr("Tags:") << "</b> " << htmlEscape(record.tags) << "</p>";
     }
     if (!trimCopy(record.notes).empty()) {
-        about << "<p><b>Notes:</b> " << htmlEscape(record.notes) << "</p>";
+        about << "<p><b>" << tr("Notes:") << "</b> " << htmlEscape(record.notes) << "</p>";
     }
     about << "</div>";
     info.aboutHtml = about.str();
@@ -586,7 +589,7 @@ ModuleInfo buildImportedModuleInfo(const ImportedModuleManager::ModuleRecord& re
         info.featureLabels.push_back("Tags: " + trimCopy(record.tags));
     }
     if (!trimCopy(record.notes).empty()) {
-        info.featureLabels.push_back("Has notes");
+        info.featureLabels.push_back(trLater("Has notes"));
     }
     return info;
 }
@@ -873,12 +876,12 @@ ImportedModuleManager::BatchImportResult ImportedModuleManager::importPaths(
         std::string ext = detectExtension(normalizedPath);
 
         if (!supportedImportExtension(ext)) {
-            result.message = "Unsupported file type.";
+            result.message = tr("Unsupported file type.");
             batch.files.push_back(std::move(result));
             continue;
         }
         if (!fs::exists(fsPath, ec) || ec) {
-            result.message = "File not found.";
+            result.message = tr("File not found.");
             batch.files.push_back(std::move(result));
             continue;
         }
@@ -894,7 +897,7 @@ ImportedModuleManager::BatchImportResult ImportedModuleManager::importPaths(
         } else {
             sourceText = readFileText(normalizedPath);
             if (sourceText.empty() && fileSizeOrZero(normalizedPath) > 0) {
-                result.message = "Failed to read file contents.";
+                result.message = tr("Failed to read file contents.");
                 batch.files.push_back(std::move(result));
                 continue;
             }
@@ -911,7 +914,7 @@ ImportedModuleManager::BatchImportResult ImportedModuleManager::importPaths(
         }
 
         if (entries.empty()) {
-            result.message = "No importable text was extracted.";
+            result.message = tr("No importable text was extracted.");
             batch.files.push_back(std::move(result));
             continue;
         }
@@ -937,7 +940,7 @@ ImportedModuleManager::BatchImportResult ImportedModuleManager::importPaths(
 
         if (existingModule.empty() && duplicateHash) {
             result.skipped = true;
-            result.message = "Duplicate content already imported.";
+            result.message = tr("Duplicate content already imported.");
             batch.files.push_back(std::move(result));
             continue;
         }
@@ -957,7 +960,7 @@ ImportedModuleManager::BatchImportResult ImportedModuleManager::importPaths(
             fs::copy_file(fs::path(normalizedPath), fs::path(storedPath),
                           fs::copy_options::overwrite_existing, copyEc);
             if (copyEc) {
-                result.message = "Failed to copy file into imports directory.";
+                result.message = tr("Failed to copy file into imports directory.");
                 batch.files.push_back(std::move(result));
                 continue;
             }
@@ -1039,11 +1042,11 @@ ImportedModuleManager::BatchImportResult ImportedModuleManager::importPaths(
             result.imported = existingModule.empty();
             result.updated = !existingModule.empty();
             result.message = existingModule.empty()
-                ? "Imported successfully."
-                : "Updated existing import.";
+                ? tr("Imported successfully.")
+                : tr("Updated existing import.");
         } else {
             sqlite3_exec(db_, "ROLLBACK;", nullptr, nullptr, nullptr);
-            result.message = "Failed to persist imported content.";
+            result.message = tr("Failed to persist imported content.");
         }
 
         batch.files.push_back(std::move(result));
@@ -1057,13 +1060,13 @@ bool ImportedModuleManager::removeModule(const std::string& moduleName,
                                          std::string* errorMessage) {
     if (errorMessage) errorMessage->clear();
     if (!db_) {
-        if (errorMessage) *errorMessage = "Import database is not open.";
+        if (errorMessage) *errorMessage = tr("Import database is not open.");
         return false;
     }
 
     auto it = modulesByName_.find(moduleName);
     if (it == modulesByName_.end()) {
-        if (errorMessage) *errorMessage = "Imported module not found.";
+        if (errorMessage) *errorMessage = tr("Imported module not found.");
         return false;
     }
 
@@ -1078,7 +1081,7 @@ bool ImportedModuleManager::removeModule(const std::string& moduleName,
     }
     if (stmt) sqlite3_finalize(stmt);
     if (!ok) {
-        if (errorMessage) *errorMessage = "Failed to remove imported module metadata.";
+        if (errorMessage) *errorMessage = tr("Failed to remove imported module metadata.");
         return false;
     }
 

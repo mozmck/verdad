@@ -1,10 +1,13 @@
 #include "ui/ReadingPlanEditorDialog.h"
 
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "reading/ReadingPlanGenerator.h"
 #include "reading/ReadingPlanUtils.h"
 #include "sword/SwordManager.h"
 #include "ui/BiblePane.h"
+#include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 
 #include <FL/Fl.H>
@@ -79,15 +82,15 @@ std::string resolvePreferredBibleModule(VerdadApp* app) {
 std::string timeframeLabel(ReadingPlanTimeframeKind kind, int value) {
     switch (kind) {
     case ReadingPlanTimeframeKind::Days:
-        return std::to_string(value) + " day" + (value == 1 ? "" : "s");
+        return trn("{n} day", "{n} days", value);
     case ReadingPlanTimeframeKind::Weeks:
-        return std::to_string(value) + " week" + (value == 1 ? "" : "s");
+        return trn("{n} week", "{n} weeks", value);
     case ReadingPlanTimeframeKind::Months:
-        return std::to_string(value) + " month" + (value == 1 ? "" : "s");
+        return trn("{n} month", "{n} months", value);
     case ReadingPlanTimeframeKind::OneYear:
-        return "1 year";
+        return tr("1 year");
     case ReadingPlanTimeframeKind::TwoYears:
-        return "2 years";
+        return tr("2 years");
     }
     return "";
 }
@@ -102,7 +105,7 @@ class ReadingPlanCreationController {
 public:
     ReadingPlanCreationController(VerdadApp* app, ReadingPlan& plan)
         : app_(app)
-        , dialog_(780, 640, "New Reading Plan")
+        , dialog_(780, 640, tr("New Reading Plan"))
         , workingPlan_(plan) {
         dialog_.set_modal();
         moduleName_ = resolvePreferredBibleModule(app_);
@@ -146,89 +149,94 @@ private:
         const int labelW = 90;
         const int rowH = 26;
 
-        auto* nameLabel = new Fl_Box(margin, 16, labelW, 24, "Name");
+        auto* nameLabel = new Fl_Box(margin, 16, labelW, 24, tr("Name"));
         nameLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         nameInput_ = new Fl_Input(margin + labelW, 14, 662, rowH);
 
-        auto* notesLabel = new Fl_Box(margin, 52, labelW, 24, "Notes");
+        auto* notesLabel = new Fl_Box(margin, 52, labelW, 24, tr("Notes"));
         notesLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         descriptionInput_ = new Fl_Multiline_Input(margin + labelW, 50, 662, 68);
 
-        auto* timeframeLabelBox = new Fl_Box(margin, 132, 110, 24, "Time frame");
+        auto* timeframeLabelBox = new Fl_Box(margin, 132, 110, 24, tr("Time frame"));
         timeframeLabelBox->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         timeframeChoice_ = new Fl_Choice(126, 130, 168, rowH);
-        timeframeChoice_->add("Days");
-        timeframeChoice_->add("Weeks");
-        timeframeChoice_->add("Months");
-        timeframeChoice_->add("One year");
-        timeframeChoice_->add("Two years");
+        timeframeChoice_->add(tr("Days"));
+        timeframeChoice_->add(tr("Weeks"));
+        timeframeChoice_->add(tr("Months"));
+        timeframeChoice_->add(tr("One year"));
+        timeframeChoice_->add(tr("Two years"));
         timeframeChoice_->callback(onControlChanged, this);
 
-        auto* amountLabel = new Fl_Box(306, 132, 42, 24, "Days");
+        auto* amountLabel = new Fl_Box(306, 132, 42, 24, tr("Days"));
         amountLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         timeframeValueInput_ = new Fl_Input(352, 130, 80, rowH);
         timeframeValueInput_->callback(onControlChanged, this);
         timeframeValueInput_->when(FL_WHEN_CHANGED);
 
-        auto* splitLabel = new Fl_Box(458, 132, 40, 24, "Split");
+        auto* splitLabel = new Fl_Box(458, 132, 84, 24, tr("Split"));
         splitLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        splitChoice_ = new Fl_Choice(502, 130, 110, rowH);
-        splitChoice_->add("Chapter");
-        splitChoice_->add("Verse");
+        splitChoice_ = new Fl_Choice(546, 130, 110, rowH);
+        splitChoice_->add(tr("Chapter"));
+        splitChoice_->add(tr("Verse"));
         splitChoice_->callback(onControlChanged, this);
 
-        auto* sourceLabel = new Fl_Box(margin, 166, 100, 24, "Bible source");
+        auto* sourceLabel = new Fl_Box(margin, 166, 100, 24, tr("Bible source"));
         sourceLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         sourceModuleBox_ = new Fl_Box(126, 166, 640, 24, "");
         sourceModuleBox_->box(FL_DOWN_FRAME);
-        sourceModuleBox_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        sourceModuleBox_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
 
-        auto* rangeHelp = new Fl_Box(margin, 200, 752, 32,
-                                     "Use repeat counts to combine ranges. "
-                                     "For example, OT=1 and NT=2 will schedule the Old Testament once and the New Testament twice.");
+        auto* rangeHelp = new Fl_Box(margin, 197, 752, 36,
+                                     tr("Use repeat counts to combine ranges. For example, OT=1 "
+                                        "and NT=2 will schedule the Old Testament once and the "
+                                        "New Testament twice."));
         rangeHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
 
-        auto* wholeLabel = new Fl_Box(margin, 240, 110, 24, "Whole Bible");
+        auto* wholeLabel = new Fl_Box(margin, 240, 110, 24, tr("Whole Bible"));
         wholeLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         wholeBibleCountInput_ = new Fl_Input(126, 238, 54, rowH);
         wholeBibleCountInput_->callback(onControlChanged, this);
         wholeBibleCountInput_->when(FL_WHEN_CHANGED);
 
-        auto* otLabel = new Fl_Box(202, 240, 100, 24, "Old Testament");
+        auto* otLabel = new Fl_Box(202, 240, 148, 24, tr("Old Testament"));
         otLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        oldTestamentCountInput_ = new Fl_Input(304, 238, 54, rowH);
+        oldTestamentCountInput_ = new Fl_Input(352, 238, 54, rowH);
         oldTestamentCountInput_->callback(onControlChanged, this);
         oldTestamentCountInput_->when(FL_WHEN_CHANGED);
 
-        auto* ntLabel = new Fl_Box(382, 240, 104, 24, "New Testament");
+        auto* ntLabel = new Fl_Box(430, 240, 148, 24, tr("New Testament"));
         ntLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        newTestamentCountInput_ = new Fl_Input(488, 238, 54, rowH);
+        newTestamentCountInput_ = new Fl_Input(580, 238, 54, rowH);
         newTestamentCountInput_->callback(onControlChanged, this);
         newTestamentCountInput_->when(FL_WHEN_CHANGED);
 
-        auto* customLabel = new Fl_Box(margin, 278, 160, 24, "Custom books");
+        auto* customLabel = new Fl_Box(margin, 278, 160, 24, tr("Custom books"));
         customLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         customBooksInput_ = new Fl_Multiline_Input(margin, 304, 466, 272);
-        customBooksInput_->tooltip("One book per line. Optional repeat suffix: John x5");
+        customBooksInput_->tooltip(tr("One book per line. Optional repeat suffix: John x5"));
         customBooksInput_->callback(onControlChanged, this);
         customBooksInput_->when(FL_WHEN_CHANGED);
 
         auto* customHelp = new Fl_Box(margin, 580, 466, 38,
-                                      "Custom book lines can use plain book names or a repeat suffix.\nExamples: John   or   Romans x3");
+                                      tr("Custom book lines can use plain book names or a repeat "
+                                         "suffix.\nExamples: John   or   Romans x3"));
         customHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
 
         summaryBox_ = new Fl_Box(500, 304, 266, 282, "");
         summaryBox_->box(FL_DOWN_FRAME);
         summaryBox_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
 
-        auto* cancelButton = new Fl_Button(dialog_.w() - 270, dialog_.h() - 42, 76, 28, "Cancel");
-        auto* blankButton = new Fl_Button(dialog_.w() - 182, dialog_.h() - 42, 80, 28, "Blank");
-        auto* okButton = new Fl_Return_Button(dialog_.w() - 96, dialog_.h() - 42, 76, 28, "Create");
+        auto* cancelButton =
+            new Fl_Button(dialog_.w() - 270, dialog_.h() - 42, 76, 28, tr("Cancel"));
+        auto* blankButton = new Fl_Button(dialog_.w() - 182, dialog_.h() - 42, 80, 28, tr("Blank"));
+        auto* okButton =
+            new Fl_Return_Button(dialog_.w() - 96, dialog_.h() - 42, 76, 28, tr("Create"));
         cancelButton->callback(onCancel, this);
         blankButton->callback(onAcceptBlank, this);
         okButton->callback(onAccept, this);
 
         dialog_.end();
+        fitButtons(dialog_);
         dialog_.hotspot(okButton);
     }
 
@@ -245,7 +253,7 @@ private:
         customBooksInput_->value("");
 
         if (moduleName_.empty()) {
-            sourceModuleBox_->copy_label("No Bible module available.");
+            sourceModuleBox_->copy_label(tr("No Bible module available."));
         } else {
             std::string sourceLabel = moduleName_;
             const std::string description =
@@ -303,21 +311,25 @@ private:
             }
         }
 
-        std::ostringstream summary;
-        summary << "Generator summary\n\n";
-        summary << "Time frame: " << timeframeLabel(timeframeKindFromChoice(),
-                                                    parsePreviewAmount())
-                << "\n";
-        summary << "Split by: " << ((splitChoice_ && splitChoice_->value() == 1) ? "Verse" : "Chapter") << "\n";
-        summary << "Whole Bible: " << wholeBibleCount << "\n";
-        summary << "Old Testament: " << oldTestamentCount << "\n";
-        summary << "New Testament: " << newTestamentCount << "\n";
-        summary << "Custom book lines: " << customRuleCount << "\n\n";
-        summary << "Custom book examples:\n";
-        summary << "John\n";
-        summary << "Romans x2\n";
-        summary << "1 Samuel x3";
-        summaryBox_->copy_label(summary.str().c_str());
+        const bool byVerse = splitChoice_ && splitChoice_->value() == 1;
+        const std::string summary =
+            tr("Generator summary\n\n"
+               "Time frame: {time}\n"
+               "Split by: {part}\n"
+               "Whole Bible: {whole}\n"
+               "Old Testament: {old}\n"
+               "New Testament: {new}\n"
+               "Custom book lines: {custom}\n\n"
+               "Custom book examples:",
+               {{"time", timeframeLabel(timeframeKindFromChoice(), parsePreviewAmount())},
+                {"part", byVerse ? tr("Verse") : tr("Chapter")},
+                {"whole", std::to_string(wholeBibleCount)},
+                {"old", std::to_string(oldTestamentCount)},
+                {"new", std::to_string(newTestamentCount)},
+                {"custom", std::to_string(customRuleCount)}});
+        summaryBox_->copy_label((summary + "\n" + referenceText("John") +
+                                 "\n" + referenceText("Romans") + " x2" +
+                                 "\n" + referenceText("1 Samuel") + " x3").c_str());
     }
 
     int parsePreviewAmount() const {
@@ -333,7 +345,7 @@ private:
         plan.summary.description =
             reading::trimCopy(descriptionInput_->value() ? descriptionInput_->value() : "");
         if (plan.summary.name.empty()) {
-            errorMessage = "Enter a plan name.";
+            errorMessage = tr("Enter a plan name.");
             return false;
         }
         return true;
@@ -355,7 +367,7 @@ private:
             if (!parseNonNegativeInt(
                     timeframeValueInput_->value() ? timeframeValueInput_->value() : "",
                     request.timeframeValue)) {
-                errorMessage = "Enter a whole-number value for the selected time frame.";
+                errorMessage = tr("Enter a whole-number value for the selected time frame.");
                 return false;
             }
         } else {
@@ -371,7 +383,7 @@ private:
                                  oldTestamentCount) ||
             !parseNonNegativeInt(newTestamentCountInput_->value() ? newTestamentCountInput_->value() : "",
                                  newTestamentCount)) {
-            errorMessage = "Range counts must be whole numbers.";
+            errorMessage = tr("Range counts must be whole numbers.");
             return false;
         }
 
@@ -394,15 +406,16 @@ private:
             int repeatCount = 0;
             if (!parseCustomBookRuleLine(line, book, repeatCount)) {
                 errorMessage =
-                    "Custom book lines must be a book name with an optional xN suffix.";
+                    tr("Custom book lines must be a book name with an optional xN suffix.");
                 return false;
             }
             request.scopeRules.push_back(
-                ReadingPlanScopeRule{ReadingPlanScopeKind::Books, repeatCount, {book}});
+                ReadingPlanScopeRule{ReadingPlanScopeKind::Books, repeatCount,
+                                     {englishReference(book)}});
         }
 
         if (request.scopeRules.empty()) {
-            errorMessage = "Select at least one range to generate.";
+            errorMessage = tr("Select at least one range to generate.");
             return false;
         }
 
@@ -444,7 +457,7 @@ private:
 
     bool validateAndGenerate() {
         if (moduleName_.empty()) {
-            fl_alert("No Bible module is available for reading-plan generation.");
+            fl_alert("%s", tr("No Bible module is available for reading-plan generation."));
             return false;
         }
 

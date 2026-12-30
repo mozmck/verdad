@@ -1,5 +1,6 @@
 #include "ui/MonthCalendarWidget.h"
 
+#include "app/Translations.h"
 #include "app/VerdadApp.h"
 
 #include <FL/Fl.H>
@@ -15,7 +16,8 @@ namespace {
 constexpr int kWeekdayHeaderH = 20;
 constexpr int kCellPadding = 4;
 
-const char* kWeekdayLabels[7] = {"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"};
+const char* kWeekdayLabels[7] = {trLater("Sun"), trLater("Mon"), trLater("Tue"), trLater("Wed"),
+                                 trLater("Thu"), trLater("Fri"), trLater("Sat")};
 
 const VerdadApp::ThemePalette& currentThemePalette() {
     static const VerdadApp::ThemePalette fallback;
@@ -146,7 +148,7 @@ void MonthCalendarWidget::draw() {
     for (int col = 0; col < 7; ++col) {
         int cellX = x() + (col * cellW);
         fl_color(palette.calendarHeaderText);
-        fl_draw(kWeekdayLabels[col], cellX, y(), cellW, kWeekdayHeaderH, FL_ALIGN_CENTER);
+        fl_draw(tr(kWeekdayLabels[col]), cellX, y(), cellW, kWeekdayHeaderH, FL_ALIGN_CENTER);
     }
 
     Cell cells[42];

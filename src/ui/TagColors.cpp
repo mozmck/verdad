@@ -1,4 +1,7 @@
 #include "ui/TagColors.h"
+#include "ui/LabelFit.h"
+
+#include "app/Translations.h"
 
 #include "ui/UiFontUtils.h"
 
@@ -22,9 +25,9 @@ namespace {
 
 std::string colorName(const std::string& hex) {
     for (const auto& entry : palette()) {
-        if (hex == entry.hex) return entry.name;
+        if (hex == entry.hex) return tr(entry.name);
     }
-    return "Custom";
+    return tr("Custom");
 }
 
 Rgb clampRgb(double r, double g, double b) {
@@ -125,7 +128,7 @@ public:
             auto* swatch = new SwatchButton(kMargin + col * (kSwatchW + kGap),
                                             kMargin + row * (kSwatchH + kGap),
                                             kSwatchW, kSwatchH, entries[i].hex);
-            swatch->tooltip(entries[i].name);
+            swatch->tooltip(tr(entries[i].name));
             swatch->callback(onSwatch, this);
             swatches_.push_back(swatch);
         }
@@ -147,27 +150,28 @@ public:
         }
 
         customSwatch_ = new SwatchButton(x, y, kSwatchH + 6, kSwatchH, "");
-        customSwatch_->tooltip("Custom color");
+        customSwatch_->tooltip(tr("Custom color"));
         customSwatch_->callback(onCustomSwatch, this);
         x += customSwatch_->w() + 2;
-        auto* customButton = new Fl_Button(x, y + 2, 84, kSwatchH - 4, "Custom...");
+        auto* customButton = new Fl_Button(x, y + 2, 84, kSwatchH - 4, tr("Custom..."));
         customButton->callback(onCustom, this);
         y += kSwatchH + 10;
 
         selectionLabel_ = new Fl_Box(kMargin, y, kDialogW - 2 * kMargin, 24);
         selectionLabel_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
-        auto* cancel = new Fl_Button(kDialogW - 180, kDialogH - 40, 80, 28, "Cancel");
+        auto* cancel = new Fl_Button(kDialogW - 180, kDialogH - 40, 80, 28, tr("Cancel"));
         cancel->callback(onCancel, this);
-        okButton_ = new Fl_Return_Button(kDialogW - 92, kDialogH - 40, 76, 28, "OK");
+        okButton_ = new Fl_Return_Button(kDialogW - 92, kDialogH - 40, 76, 28, tr("OK"));
         okButton_->callback(onOk, this);
 
         dialog_.end();
-        if (!selected_.empty() && colorName(selected_) == "Custom") {
+        if (!selected_.empty() && colorName(selected_) == tr("Custom")) {
             customSwatch_->setHex(selected_);
         }
         syncSelection();
         ui_font::applyCurrentAppUiFont(&dialog_);
+        fitButtons(dialog_);
     }
 
     bool open(std::string& color) {
@@ -212,11 +216,12 @@ private:
 
         std::string text;
         if (selected_.empty()) {
-            text = "Selected: " + (options_.emptyChoiceLabel.empty()
-                                       ? std::string("None")
-                                       : options_.emptyChoiceLabel);
+            text = tr("Selected: {color}",
+                      {{"color", options_.emptyChoiceLabel.empty() ? tr("None")
+                                                                   : options_.emptyChoiceLabel}});
         } else {
-            text = "Selected: " + colorName(selected_) + " (" + selected_ + ")";
+            text = tr("Selected: {color}",
+                      {{"color", colorName(selected_) + " (" + selected_ + ")"}});
         }
         selectionLabel_->copy_label(text.c_str());
     }
@@ -251,7 +256,7 @@ private:
         uchar r = static_cast<uchar>(start.r);
         uchar g = static_cast<uchar>(start.g);
         uchar b = static_cast<uchar>(start.b);
-        if (!fl_color_chooser("Custom Color", r, g, b, 2)) return;
+        if (!fl_color_chooser(tr("Custom Color"), r, g, b, 2)) return;
 
         const std::string hex = toHex(Rgb{r, g, b});
         self->customSwatch_->setHex(hex);
@@ -287,16 +292,16 @@ private:
 
 const std::vector<PaletteEntry>& palette() {
     static const std::vector<PaletteEntry> entries = {
-        {"Red", "#e53935"},        {"Pink", "#d81b60"},
-        {"Purple", "#8e24aa"},     {"Deep Purple", "#5e35b1"},
-        {"Indigo", "#3949ab"},     {"Blue", "#1e88e5"},
-        {"Light Blue", "#039be5"}, {"Cyan", "#00acc1"},
-        {"Teal", "#00897b"},       {"Green", "#43a047"},
-        {"Light Green", "#7cb342"},{"Lime", "#c0ca33"},
-        {"Yellow", "#fdd835"},     {"Amber", "#ffb300"},
-        {"Orange", "#fb8c00"},     {"Deep Orange", "#f4511e"},
-        {"Brown", "#6d4c41"},      {"Gray", "#757575"},
-        {"Blue Gray", "#546e7a"},  {"Black", "#212121"},
+        {trLater("Red"), "#e53935"},        {trLater("Pink"), "#d81b60"},
+        {trLater("Purple"), "#8e24aa"},     {trLater("Deep Purple"), "#5e35b1"},
+        {trLater("Indigo"), "#3949ab"},     {trLater("Blue"), "#1e88e5"},
+        {trLater("Light Blue"), "#039be5"}, {trLater("Cyan"), "#00acc1"},
+        {trLater("Teal"), "#00897b"},       {trLater("Green"), "#43a047"},
+        {trLater("Light Green"), "#7cb342"},{trLater("Lime"), "#c0ca33"},
+        {trLater("Yellow"), "#fdd835"},     {trLater("Amber"), "#ffb300"},
+        {trLater("Orange"), "#fb8c00"},     {trLater("Deep Orange"), "#f4511e"},
+        {trLater("Brown"), "#6d4c41"},      {trLater("Gray"), "#757575"},
+        {trLater("Blue Gray"), "#546e7a"},  {trLater("Black"), "#212121"},
     };
     return entries;
 }

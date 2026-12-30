@@ -1,5 +1,7 @@
 #include "sword/ModuleSourceConfig.h"
 
+#include "app/Translations.h"
+
 #include <zlib.h>
 
 #include <algorithm>
@@ -645,29 +647,27 @@ std::string transferErrorSummary(int rc, const std::string& protocol) {
     std::string message;
     switch (rc) {
     case -1:
-        message =
-            "The download failed. The server could not be reached, the "
-            "requested file was missing, or the server returned an error.";
+        message = tr("The download failed. The server could not be reached, the requested file "
+                     "was missing, or the server returned an error.");
         break;
     case -2:
-        message =
-            "A timeout occurred while contacting the remote source.";
+        message = tr("A timeout occurred while contacting the remote source.");
         break;
     case -3:
-        message = "The download was cancelled.";
+        message = tr("The download was cancelled.");
         break;
     case kTransferErrorInvalidMetadata:
-        message = "The downloaded source metadata was invalid or empty.";
+        message = tr("The downloaded source metadata was invalid or empty.");
         break;
     default:
-        message = "The remote transfer failed with error code " +
-                  std::to_string(rc) + ".";
+        message = tr("The remote transfer failed with error code {number}.",
+                     {{"number", std::to_string(rc)}});
         break;
     }
     if ((rc == -1 || rc == -2) && isFtpProtocol(protocol)) {
-        message +=
-            " FTP data connections may be blocked on this network; try an "
-            "HTTPS source instead.";
+        message += " ";
+        message += tr("FTP data connections may be blocked on this network; try an HTTPS source "
+                      "instead.");
     }
     return message;
 }
@@ -675,15 +675,15 @@ std::string transferErrorSummary(int rc, const std::string& protocol) {
 std::string transferErrorBrief(int rc) {
     switch (rc) {
     case kTransferErrorInvalidMetadata:
-        return "invalid source metadata";
+        return tr("invalid source metadata");
     case -3:
-        return "cancelled";
+        return tr("cancelled");
     case -2:
-        return "timeout";
+        return tr("timeout");
     case -1:
-        return "download failed";
+        return tr("download failed");
     default:
-        return "error " + std::to_string(rc);
+        return tr("error {number}", {{"number", std::to_string(rc)}});
     }
 }
 

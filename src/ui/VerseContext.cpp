@@ -1,5 +1,7 @@
 #include "ui/VerseContext.h"
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/BiblePane.h"
@@ -345,9 +347,9 @@ void VerseContext::show(const std::string& word, const std::string& href,
         const int startVerse = currentSelection_.startVerse;
         const int endVerse = currentSelection_.endVerse;
         if (startVerse != endVerse) {
-            addCopyMenuItem(menu, "Copy Verses: Ref first",
+            addCopyMenuItem(menu, tr("Copy Verses: Ref first"),
                             CopyActionKind::Verses, true, startVerse, endVerse);
-            addCopyMenuItem(menu, "Copy Verses: Ref last",
+            addCopyMenuItem(menu, tr("Copy Verses: Ref last"),
                             CopyActionKind::Verses, false, startVerse, endVerse);
         } else {
             const std::string fullVerse =
@@ -364,39 +366,39 @@ void VerseContext::show(const std::string& word, const std::string& href,
                 comparableSelection == collapseWhitespace(fullVerse);
 
             if (!wholeVerseSelected && !selectionWords.empty()) {
-                addCopyMenuItem(menu, "Copy Selection: Ref first",
+                addCopyMenuItem(menu, tr("Copy Selection: Ref first"),
                                 CopyActionKind::Selection, true,
                                 startVerse, endVerse);
-                addCopyMenuItem(menu, "Copy Selection: Ref last",
+                addCopyMenuItem(menu, tr("Copy Selection: Ref last"),
                                 CopyActionKind::Selection, false,
                                 startVerse, endVerse);
             }
 
-            addCopyMenuItem(menu, "Copy Verse: Ref first",
+            addCopyMenuItem(menu, tr("Copy Verse: Ref first"),
                             CopyActionKind::Verse, true, startVerse, endVerse);
-            addCopyMenuItem(menu, "Copy Verse: Ref last",
+            addCopyMenuItem(menu, tr("Copy Verse: Ref last"),
                             CopyActionKind::Verse, false, startVerse, endVerse);
         }
-        menu.add(startVerse != endVerse ? "Tag Verses..." : "Add Tag...",
+        menu.add(startVerse != endVerse ? tr("Tag Verses...") : tr("Add Tag..."),
                  0, onAddTag, this);
     } else {
-        addCopyMenuItem(menu, "Copy Verse: Ref first",
+        addCopyMenuItem(menu, tr("Copy Verse: Ref first"),
                         CopyActionKind::Verse, true, currentVerse_, currentVerse_);
-        addCopyMenuItem(menu, "Copy Verse: Ref last",
+        addCopyMenuItem(menu, tr("Copy Verse: Ref last"),
                         CopyActionKind::Verse, false, currentVerse_, currentVerse_);
 
         if (!currentWord_.empty()) {
             std::string searchLabel = module_choice::previewMenuLabel(
-                "Search for word: ", currentWord_);
+                tr("Search for word:"), currentWord_);
             menu.add(searchLabel.c_str(), 0, onSearchWord, this);
             if (!currentDictionaryLookupKey_.empty()) {
                 std::string dictLabel = module_choice::previewMenuLabel(
-                    "Look up in Dictionary: ", currentWord_);
+                    tr("Look up in Dictionary:"), currentWord_);
                 menu.add(dictLabel.c_str(), 0, onLookupDictionary, this);
             }
         } else if (!currentDictionaryLookupKey_.empty()) {
             std::string dictLabel = module_choice::previewMenuLabel(
-                "Look up in Dictionary: ", currentDictionaryLookupKey_);
+                tr("Look up in Dictionary:"), currentDictionaryLookupKey_);
             menu.add(dictLabel.c_str(), 0, onLookupDictionary, this);
         }
 
@@ -417,7 +419,8 @@ void VerseContext::show(const std::string& word, const std::string& href,
                 strongActions_.push_back(StrongsMenuAction{
                     this, item.first, false
                 });
-                std::string searchLabel = "Search Strong's: " + item.second;
+                std::string searchLabel =
+                    tr("Search Strong's: {number}", {{"number", item.second}});
                 menu.add(searchLabel.c_str(), 0,
                          onStrongsAction, &strongActions_.back());
             }
@@ -427,13 +430,13 @@ void VerseContext::show(const std::string& word, const std::string& href,
                     this, item.first, true
                 });
                 std::string dictLabel =
-                    "Look up Strong's in Dictionary: " + item.second;
+                    tr("Look up Strong's in Dictionary: {number}", {{"number", item.second}});
                 menu.add(dictLabel.c_str(), 0,
                          onStrongsAction, &strongActions_.back());
             }
         }
 
-        menu.add("Add Tag...", 0, onAddTag, this);
+        menu.add(tr("Add Tag..."), 0, onAddTag, this);
     }
 
     menu.popup();
@@ -473,7 +476,7 @@ std::string VerseContext::referenceLabel(int startVerse, int endVerse) const {
     if (endVerse < startVerse) std::swap(startVerse, endVerse);
 
     std::ostringstream ref;
-    ref << '(' << currentBook_ << ' ' << currentChapter_ << ':'
+    ref << '(' << referenceText(currentBook_) << ' ' << currentChapter_ << ':'
         << startVerse;
     if (endVerse != startVerse) {
         ref << '-' << endVerse;

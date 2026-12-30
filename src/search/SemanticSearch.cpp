@@ -1,4 +1,6 @@
 #include "search/SemanticSearch.h"
+
+#include "app/Translations.h"
 #include "app/PerfTrace.h"
 
 #include <algorithm>
@@ -228,7 +230,7 @@ bool loadManifest(const fs::path& path,
                   std::string& errorOut) {
     std::ifstream input(path);
     if (!input) {
-        errorOut = "The semantic pack does not contain manifest.conf.";
+        errorOut = tr("The semantic pack does not contain manifest.conf.");
         return false;
     }
     std::string line;
@@ -253,7 +255,7 @@ bool loadManifest(const fs::path& path,
                 size_t first = value.find('|');
                 size_t second = first == std::string::npos ? std::string::npos : value.find('|', first + 1);
                 if (first == std::string::npos || second == std::string::npos) {
-                    errorOut = "The semantic pack manifest has an invalid file entry.";
+                    errorOut = tr("The semantic pack manifest has an invalid file entry.");
                     return false;
                 }
                 ManifestFile file;
@@ -266,13 +268,13 @@ bool loadManifest(const fs::path& path,
                         [](unsigned char c) { return std::isxdigit(c) != 0; });
                 if (normalizedPath.empty() || !validHash ||
                     !manifestPaths.insert(normalizedPath).second) {
-                    errorOut = "The semantic pack manifest has an invalid file entry.";
+                    errorOut = tr("The semantic pack manifest has an invalid file entry.");
                     return false;
                 }
                 files.push_back(std::move(file));
             }
         } catch (const std::exception&) {
-            errorOut = "The semantic pack manifest contains an invalid number.";
+            errorOut = tr("The semantic pack manifest contains an invalid number.");
             return false;
         }
     }
@@ -280,13 +282,13 @@ bool loadManifest(const fs::path& path,
         manifest.dimensions != kRequiredModelDimensions ||
         manifest.modelRevision.empty() || manifest.workerPath.empty() ||
         manifest.modelPath.empty() || manifest.tokenizerPath.empty() || files.empty()) {
-        errorOut = "The semantic pack manifest is incomplete or incompatible.";
+        errorOut = tr("The semantic pack manifest is incomplete or incompatible.");
         return false;
     }
     if (!safeRelativePath(manifest.workerPath) ||
         !safeRelativePath(manifest.modelPath) ||
         !safeRelativePath(manifest.tokenizerPath)) {
-        errorOut = "The semantic pack contains an unsafe runtime path.";
+        errorOut = tr("The semantic pack contains an unsafe runtime path.");
         return false;
     }
     auto listed = [&](const std::string& path) {
@@ -296,7 +298,7 @@ bool loadManifest(const fs::path& path,
     };
     if (!listed(manifest.workerPath) || !listed(manifest.modelPath) ||
         !listed(manifest.tokenizerPath)) {
-        errorOut = "The semantic runtime paths are not covered by the pack manifest.";
+        errorOut = tr("The semantic runtime paths are not covered by the pack manifest.");
         return false;
     }
     return true;
@@ -311,7 +313,7 @@ bool verifyManifestFiles(const fs::path& root,
                          std::string& errorOut) {
     for (const auto& file : files) {
         if (!safeRelativePath(file.path)) {
-            errorOut = "The semantic pack contains an unsafe file path.";
+            errorOut = tr("The semantic pack contains an unsafe file path.");
             return false;
         }
         std::error_code ec;
@@ -329,7 +331,8 @@ bool verifyManifestFiles(const fs::path& root,
             !fs::is_regular_file(candidate, ec) || ec ||
             fs::file_size(candidate, ec) != file.bytes || ec ||
             (verifyContents && sha256File(candidate) != file.sha256)) {
-            errorOut = "Semantic pack verification failed for " + file.path.string() + ".";
+            errorOut = tr("Semantic pack verification failed for {file}.",
+                          {{"file", file.path.string()}});
             return false;
         }
     }
@@ -366,12 +369,12 @@ bool readString(std::ifstream& in, std::string& value, size_t maxSize = 1024 * 1
 
 const char* semanticPackStateLabel(SemanticPackState state) {
     switch (state) {
-    case SemanticPackState::Ready: return "Ready";
-    case SemanticPackState::UpdateAvailable: return "Update available";
-    case SemanticPackState::BuildingIndex: return "Building index";
-    case SemanticPackState::Error: return "Error";
+    case SemanticPackState::Ready: return tr("Ready");
+    case SemanticPackState::UpdateAvailable: return tr("Update available");
+    case SemanticPackState::BuildingIndex: return tr("Building index");
+    case SemanticPackState::Error: return tr("Error");
     case SemanticPackState::NotInstalled:
-    default: return "Not installed";
+    default: return tr("Not installed");
     }
 }
 
@@ -481,13 +484,13 @@ public:
         startIfNeededUnlocked();
         if (!ready_) {
             errorOut = startupError_.empty()
-                           ? "The semantic worker is not running."
+                           ? tr("The semantic worker is not running.")
                            : startupError_;
             return false;
         }
         if (!exchange(operation, texts, vectorsOut, errorOut)) {
             ready_ = false;
-            if (errorOut.empty()) errorOut = "The semantic worker stopped responding.";
+            if (errorOut.empty()) errorOut = tr("The semantic worker stopped responding.");
             return false;
         }
         return true;
@@ -586,36 +589,36 @@ private:
         std::vector<unsigned char> request(kWorkerMagic.begin(), kWorkerMagic.end());
         request.push_back(static_cast<unsigned char>(operation));
         if (texts.size() > 4096) {
-            errorOut = "The semantic worker request is too large.";
+            errorOut = tr("The semantic worker request is too large.");
             return false;
         }
         appendUint32(request, static_cast<std::uint32_t>(texts.size()));
         for (const auto& text : texts) {
             if (!appendProtocolString(request, text)) {
-                errorOut = "The semantic worker request is too large.";
+                errorOut = tr("The semantic worker request is too large.");
                 return false;
             }
         }
         if (!writeFrame(request)) {
-            errorOut = "Unable to write to the semantic worker.";
+            errorOut = tr("Unable to write to the semantic worker.");
             return false;
         }
 
         std::vector<unsigned char> response;
         if (!readFrame(response)) {
-            errorOut = "The semantic worker exited or timed out.";
+            errorOut = tr("The semantic worker exited or timed out.");
             return false;
         }
         if (response.size() < kWorkerMagic.size() + 1 ||
             !std::equal(kWorkerMagic.begin(), kWorkerMagic.end(), response.begin())) {
-            errorOut = "The semantic worker returned an incompatible response.";
+            errorOut = tr("The semantic worker returned an incompatible response.");
             return false;
         }
         size_t offset = kWorkerMagic.size();
         const unsigned char status = response[offset++];
         if (status != 0) {
             if (!takeProtocolString(response, offset, errorOut) || errorOut.empty()) {
-                errorOut = "The semantic worker reported an unspecified error.";
+                errorOut = tr("The semantic worker reported an unspecified error.");
             }
             return false;
         }
@@ -623,7 +626,7 @@ private:
         std::uint32_t dimensions = 0;
         if (!takeUint32(response, offset, dimensions) || dimensions == 0 ||
             dimensions > 4096) {
-            errorOut = "The semantic worker returned invalid dimensions.";
+            errorOut = tr("The semantic worker returned invalid dimensions.");
             return false;
         }
         if (operation == WorkerOperation::Hello) {
@@ -632,13 +635,13 @@ private:
             if (!takeProtocolString(response, offset, modelId) ||
                 !takeProtocolString(response, offset, revision) ||
                 offset != response.size()) {
-                errorOut = "The semantic worker handshake is malformed.";
+                errorOut = tr("The semantic worker handshake is malformed.");
                 return false;
             }
             if (modelId != manifest_.modelId ||
                 revision != manifest_.modelRevision ||
                 static_cast<int>(dimensions) != manifest_.dimensions) {
-                errorOut = "The semantic worker does not match the installed pack.";
+                errorOut = tr("The semantic worker does not match the installed pack.");
                 return false;
             }
             modelId_ = std::move(modelId);
@@ -648,18 +651,18 @@ private:
         }
 
         if (static_cast<int>(dimensions) != dimensions_) {
-            errorOut = "The semantic worker changed vector dimensions.";
+            errorOut = tr("The semantic worker changed vector dimensions.");
             return false;
         }
 
         std::uint32_t count = 0;
         if (!takeUint32(response, offset, count) || count != texts.size()) {
-            errorOut = "The semantic worker returned the wrong vector count.";
+            errorOut = tr("The semantic worker returned the wrong vector count.");
             return false;
         }
         const size_t vectorBytes = static_cast<size_t>(dimensions) * count;
         if (offset + vectorBytes != response.size()) {
-            errorOut = "The semantic worker vector response is truncated.";
+            errorOut = tr("The semantic worker vector response is truncated.");
             return false;
         }
         vectorsOut.reserve(count);
@@ -680,7 +683,7 @@ private:
         if (!fs::is_regular_file(worker, ec) || ec ||
             !fs::is_regular_file(model, ec) || ec ||
             !fs::is_regular_file(tokenizer, ec) || ec) {
-            startupError_ = "The semantic pack runtime files are missing.";
+            startupError_ = tr("The semantic pack runtime files are missing.");
             return;
         }
 
@@ -691,7 +694,7 @@ private:
             if (requestPipe[1] >= 0) ::close(requestPipe[1]);
             if (responsePipe[0] >= 0) ::close(responsePipe[0]);
             if (responsePipe[1] >= 0) ::close(responsePipe[1]);
-            startupError_ = "Unable to create semantic worker pipes.";
+            startupError_ = tr("Unable to create semantic worker pipes.");
             return;
         }
 
@@ -722,7 +725,7 @@ private:
         if (pid_ < 0) {
             ::close(requestPipe[1]);
             ::close(responsePipe[0]);
-            startupError_ = "Unable to start the semantic worker process.";
+            startupError_ = tr("Unable to start the semantic worker process.");
             return;
         }
         writeFd_ = requestPipe[1];
@@ -811,7 +814,7 @@ bool WorkerSemanticEncoder::encodeQuery(
     std::vector<std::vector<std::int8_t>> vectors;
     if (!impl_->encode(WorkerOperation::EncodeQuery, {text}, vectors, errorOut) ||
         vectors.size() != 1) {
-        if (errorOut.empty()) errorOut = "The semantic worker returned no query vector.";
+        if (errorOut.empty()) errorOut = tr("The semantic worker returned no query vector.");
         return false;
     }
     vectorOut = std::move(vectors.front());
@@ -862,7 +865,7 @@ bool RestartingSemanticEncoder::restartLocked(std::string& errorOut) {
     if (restartAttempted_ || !restartFactory_) {
         disabled_ = true;
         if (errorOut.empty()) {
-            errorOut = "The semantic worker failed twice and was disabled for this session.";
+            errorOut = tr("The semantic worker failed twice and was disabled for this session.");
         }
         return false;
     }
@@ -872,7 +875,7 @@ bool RestartingSemanticEncoder::restartLocked(std::string& errorOut) {
         backend_->modelRevision() != modelRevision_ ||
         backend_->dimensions() != dimensions_) {
         disabled_ = true;
-        errorOut = "The semantic worker could not be restarted safely.";
+        errorOut = tr("The semantic worker could not be restarted safely.");
         return false;
     }
     return true;
@@ -884,7 +887,7 @@ bool RestartingSemanticEncoder::encodeQuery(
     std::string& errorOut) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (disabled_ || !backend_ || !backend_->available()) {
-        errorOut = "The semantic worker is unavailable for this session.";
+        errorOut = tr("The semantic worker is unavailable for this session.");
         return false;
     }
     if (backend_->encodeQuery(text, vectorOut, errorOut)) return true;
@@ -892,7 +895,7 @@ bool RestartingSemanticEncoder::encodeQuery(
     if (backend_->encodeQuery(text, vectorOut, errorOut)) return true;
     disabled_ = true;
     if (errorOut.empty()) {
-        errorOut = "The restarted semantic worker failed and was disabled for this session.";
+        errorOut = tr("The restarted semantic worker failed and was disabled for this session.");
     }
     return false;
 }
@@ -903,7 +906,7 @@ bool RestartingSemanticEncoder::encodePassages(
     std::string& errorOut) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (disabled_ || !backend_ || !backend_->available()) {
-        errorOut = "The semantic worker is unavailable for this session.";
+        errorOut = tr("The semantic worker is unavailable for this session.");
         return false;
     }
     if (backend_->encodePassages(texts, vectorsOut, errorOut)) return true;
@@ -911,7 +914,7 @@ bool RestartingSemanticEncoder::encodePassages(
     if (backend_->encodePassages(texts, vectorsOut, errorOut)) return true;
     disabled_ = true;
     if (errorOut.empty()) {
-        errorOut = "The restarted semantic worker failed and was disabled for this session.";
+        errorOut = tr("The restarted semantic worker failed and was disabled for this session.");
     }
     return false;
 }
@@ -923,19 +926,19 @@ bool SemanticVectorIndex::write(
     const std::vector<std::vector<std::int8_t>>& vectors,
     std::string& errorOut) const {
     if (metadata.dimensions <= 0 || references.size() != vectors.size()) {
-        errorOut = "Semantic index metadata and vectors do not agree.";
+        errorOut = tr("Semantic index metadata and vectors do not agree.");
         return false;
     }
     std::uint64_t estimated = 256;
     for (size_t i = 0; i < vectors.size(); ++i) {
         if (vectors[i].size() != static_cast<size_t>(metadata.dimensions)) {
-            errorOut = "A semantic vector has the wrong number of dimensions.";
+            errorOut = tr("A semantic vector has the wrong number of dimensions.");
             return false;
         }
         estimated += references[i].size() + vectors[i].size() + sizeof(std::uint32_t);
     }
     if (estimated > kMaxVectorIndexBytes) {
-        errorOut = "The generated semantic index would exceed 25 MiB.";
+        errorOut = tr("The generated semantic index would exceed 25 MiB.");
         return false;
     }
 
@@ -943,14 +946,14 @@ bool SemanticVectorIndex::write(
     std::error_code ec;
     fs::create_directories(target.parent_path(), ec);
     if (ec) {
-        errorOut = "Unable to create the semantic index directory.";
+        errorOut = tr("Unable to create the semantic index directory.");
         return false;
     }
     fs::path partial = target;
     partial += ".part";
     std::ofstream out(partial, std::ios::binary | std::ios::trunc);
     if (!out) {
-        errorOut = "Unable to create the semantic index.";
+        errorOut = tr("Unable to create the semantic index.");
         return false;
     }
     out.write("VSI1", 4);
@@ -969,7 +972,7 @@ bool SemanticVectorIndex::write(
     out.close();
     if (!ok || !out) {
         fs::remove(partial, ec);
-        errorOut = "Writing the semantic index failed.";
+        errorOut = tr("Writing the semantic index failed.");
         return false;
     }
     fs::path backup = target;
@@ -981,7 +984,7 @@ bool SemanticVectorIndex::write(
         fs::rename(target, backup, ec);
         if (ec) {
             fs::remove(partial, ec);
-            errorOut = "Unable to stage the existing semantic index.";
+            errorOut = tr("Unable to stage the existing semantic index.");
             return false;
         }
     }
@@ -991,7 +994,7 @@ bool SemanticVectorIndex::write(
         std::error_code restoreError;
         if (hadActiveIndex) fs::rename(backup, target, restoreError);
         fs::remove(partial, restoreError);
-        errorOut = "Unable to activate the generated semantic index.";
+        errorOut = tr("Unable to activate the generated semantic index.");
         return false;
     }
     fs::remove(backup, ec);
@@ -1012,7 +1015,7 @@ bool SemanticVectorIndex::load(const std::string& path, std::string& errorOut) {
         !readString(in, metadata.language) || !readString(in, metadata.moduleName) ||
         !readString(in, metadata.moduleSignature) ||
         !readString(in, metadata.normalizationVersion)) {
-        errorOut = "The semantic index header is invalid.";
+        errorOut = tr("The semantic index header is invalid.");
         return false;
     }
     metadata.dimensions = static_cast<int>(dimensions);
@@ -1025,7 +1028,7 @@ bool SemanticVectorIndex::load(const std::string& path, std::string& errorOut) {
         if (!readString(in, reference, 4096) ||
             !in.read(reinterpret_cast<char*>(vectors.data() + static_cast<size_t>(i) * dimensions),
                      dimensions)) {
-            errorOut = "The semantic index is truncated.";
+            errorOut = tr("The semantic index is truncated.");
             return false;
         }
         references.push_back(std::move(reference));
@@ -1119,7 +1122,7 @@ void SemanticPackManager::refresh(bool verifyContents) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!present) {
         state_ = SemanticPackState::NotInstalled;
-        statusMessage_ = "Semantic search is optional; enhanced lexical search is active.";
+        statusMessage_ = tr("Semantic search is optional; enhanced lexical search is active.");
         manifest_ = {};
     } else if (!ok) {
         state_ = SemanticPackState::Error;
@@ -1127,7 +1130,7 @@ void SemanticPackManager::refresh(bool verifyContents) {
         manifest_ = {};
     } else {
         state_ = SemanticPackState::Ready;
-        statusMessage_ = "The semantic pack is installed.";
+        statusMessage_ = tr("The semantic pack is installed.");
         manifest_ = std::move(manifest);
     }
 }
@@ -1151,13 +1154,13 @@ bool SemanticPackManager::installFromDirectory(
     ec.clear();
     fs::create_directories(staging, ec);
     if (ec) {
-        errorOut = "Unable to create semantic pack staging storage.";
+        errorOut = tr("Unable to create semantic pack staging storage.");
         return false;
     }
     fs::copy_file(source / "manifest.conf", staging / "manifest.conf",
                   fs::copy_options::overwrite_existing, ec);
     if (ec) {
-        errorOut = "Unable to stage the semantic pack manifest.";
+        errorOut = tr("Unable to stage the semantic pack manifest.");
         return false;
     }
     bool stagedOk = true;
@@ -1178,7 +1181,7 @@ bool SemanticPackManager::installFromDirectory(
     }
     if (ec || !stagedOk) {
         fs::remove_all(staging, ec);
-        errorOut = "Copying the semantic pack into staging failed.";
+        errorOut = tr("Copying the semantic pack into staging failed.");
         return false;
     }
 
@@ -1186,14 +1189,14 @@ bool SemanticPackManager::installFromDirectory(
     ec.clear();
     if (fs::exists(active, ec)) fs::rename(active, backup, ec);
     if (ec) {
-        errorOut = "Unable to prepare the existing semantic pack for replacement.";
+        errorOut = tr("Unable to prepare the existing semantic pack for replacement.");
         return false;
     }
     fs::rename(staging, active, ec);
     if (ec) {
         std::error_code restoreError;
         if (fs::exists(backup, restoreError)) fs::rename(backup, active, restoreError);
-        errorOut = "Unable to activate the staged semantic pack.";
+        errorOut = tr("Unable to activate the staged semantic pack.");
         return false;
     }
     fs::remove_all(backup, ec);
@@ -1205,7 +1208,7 @@ bool SemanticPackManager::remove(std::string& errorOut) {
     std::error_code ec;
     fs::remove_all(fs::path(rootDirectory_) / "pack", ec);
     if (ec) {
-        errorOut = "Unable to remove the semantic pack.";
+        errorOut = tr("Unable to remove the semantic pack.");
         return false;
     }
     refresh();
@@ -1310,7 +1313,7 @@ bool SemanticSearchService::activatePack(bool startWorker, std::string& errorOut
         packDirectory, manifest, startWorker);
     if (!initial->available()) {
         errorOut = initial->startupError();
-        if (errorOut.empty()) errorOut = "The semantic worker failed to start.";
+        if (errorOut.empty()) errorOut = tr("The semantic worker failed to start.");
         std::lock_guard<std::mutex> lock(mutex_);
         encoder_.reset();
         indexes_.clear();
@@ -1380,10 +1383,10 @@ bool SemanticSearchService::buildIndex(
         return false;
     };
     if (!encoder || !encoder->available()) {
-        return fail("The semantic model pack is not installed.", true);
+        return fail(tr("The semantic model pack is not installed."), true);
     }
     if (language.empty() || moduleName.empty() || passages.empty()) {
-        return fail("A language, reference Bible, and passages are required.");
+        return fail(tr("A language, reference Bible, and passages are required."));
     }
 
     SemanticVectorIndex::Metadata metadata;
@@ -1430,7 +1433,7 @@ bool SemanticSearchService::buildIndex(
         std::lock_guard<std::mutex> lock(mutex_);
         transientState_ = SemanticPackState::Ready;
         transientError_.clear();
-        errorOut = "Semantic index build cancelled.";
+        errorOut = tr("Semantic index build cancelled.");
         return false;
     };
     auto referenceBook = [](const std::string& reference) {
@@ -1480,8 +1483,9 @@ bool SemanticSearchService::buildIndex(
             std::string encodeError;
             if (!encoder->encodePassages(texts, batch, encodeError) ||
                 batch.size() != texts.size()) {
-                return fail(encodeError.empty() ? "Encoding Bible passages failed."
-                                                : encodeError,
+                return fail(encodeError.empty()
+                                ? std::string(tr("Encoding Bible passages failed."))
+                                : encodeError,
                             true);
             }
             vectors.insert(vectors.end(),
@@ -1572,7 +1576,8 @@ std::vector<SemanticHit> SemanticSearchService::search(
         std::lock_guard<std::mutex> lock(mutex_);
         runtimeHealthy_ = false;
         transientState_ = SemanticPackState::Error;
-        transientError_ = error.empty() ? "Semantic query encoding failed." : error;
+        transientError_ =
+            error.empty() ? std::string(tr("Semantic query encoding failed.")) : error;
         return {};
     }
     return index->search(queryVector, maxResults);
@@ -1582,7 +1587,7 @@ bool SemanticSearchService::removeIndexes(std::string& errorOut) {
     std::error_code ec;
     fs::remove_all(fs::path(rootDirectory_) / "indexes", ec);
     if (ec) {
-        errorOut = "Unable to remove generated semantic indexes.";
+        errorOut = tr("Unable to remove generated semantic indexes.");
         return false;
     }
     std::lock_guard<std::mutex> lock(mutex_);

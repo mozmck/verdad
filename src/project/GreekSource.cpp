@@ -1,5 +1,6 @@
 #include "project/GreekSource.h"
 
+#include "app/Translations.h"
 #include "project/Digest.h"
 #include "project/SqliteStatement.h"
 #include "project/UnicodeText.h"
@@ -67,6 +68,73 @@ std::string describeParsing(const std::string& code, const std::string& publishe
     return std::string(kind) + " " + rest;
 }
 
+/// What the descriptions are made of. Longer ones come first.
+constexpr const char* kGrammarTerms[] = {
+    trLater("Correlative or Interrogative Pronoun"),
+    trLater("Middle or Passive Deponent"),
+    trLater("Demonstrative Pronoun"),
+    trLater("Interrogative Pronoun"),
+    trLater("Correlative Pronoun"),
+    trLater("Possessive Pronoun"),
+    trLater("Indefinite Pronoun"),
+    trLater("Reciprocal Pronoun"),
+    trLater("Reflexive Pronoun"),
+    trLater("Middle or Passive"),
+    trLater("Personal Pronoun"),
+    trLater("Second Pluperfect"),
+    trLater("Middle Deponent"),
+    trLater("Passive Deponent"),
+    trLater("Second Perfect"),
+    trLater("Second Aorist"),
+    trLater("Second Future"),
+    trLater("Second Person"),
+    trLater("First Person"),
+    trLater("Third Person"),
+    trLater("Proper name"),
+    trLater("Conjunction"),
+    trLater("Conditional"),
+    trLater("Indeclinable"),
+    trLater("Interjection"),
+    trLater("Preposition"),
+    trLater("Subjunctive"),
+    trLater("Accusative"),
+    trLater("Imperative"),
+    trLater("Indicative"),
+    trLater("Infinitive"),
+    trLater("Nominative"),
+    trLater("Participle"),
+    trLater("Pluperfect"),
+    trLater("Adjective"),
+    trLater("Imperfect"),
+    trLater("Masculine"),
+    trLater("Deponent"),
+    trLater("Feminine"),
+    trLater("Genitive"),
+    trLater("Optative"),
+    trLater("Particle"),
+    trLater("Singular"),
+    trLater("Aramaic"),
+    trLater("Article"),
+    trLater("Numeral"),
+    trLater("Passive"),
+    trLater("Perfect"),
+    trLater("Present"),
+    trLater("Pronoun"),
+    trLater("Active"),
+    trLater("Adverb"),
+    trLater("Aorist"),
+    trLater("Dative"),
+    trLater("Future"),
+    trLater("Hebrew"),
+    trLater("Letter"),
+    trLater("Middle"),
+    trLater("Neuter"),
+    trLater("Plural"),
+    trLater("Noun"),
+    trLater("Verb"),
+    trLater("or"),
+};
+
 bool isContentCode(const std::string& code) {
     const std::string kind = code.substr(0, code.find('-'));
     return kind == "N" || kind == "V" || kind == "A" || kind == "ADV" || kind == "HEB" ||
@@ -75,12 +143,43 @@ bool isContentCode(const std::string& code) {
 
 } // namespace
 
+std::string GreekWord::parsingText() const {
+    std::string out;
+    for (std::size_t at = 0; at < parsing.size();) {
+        std::size_t length = 0;
+        for (const char* term : kGrammarTerms) {
+            const std::size_t size = std::char_traits<char>::length(term);
+            const std::size_t end = at + size;
+            if (parsing.compare(at, size, term) != 0) continue;
+            if (end < parsing.size() && parsing[end] != ' ' && parsing[end] != ',') continue;
+            out += tr(term);
+            length = size;
+            break;
+        }
+        // Anything else stays as it is, up to the next word.
+        if (length == 0) {
+            length = std::min(parsing.find(' ', at), parsing.size()) - at;
+            out += parsing.substr(at, length);
+        }
+        at += length;
+        while (at < parsing.size() && (parsing[at] == ' ' || parsing[at] == ',')) {
+            out += parsing[at++];
+        }
+    }
+    return out;
+}
+
 const std::string& GreekWord::shortGloss(const std::string& language) const {
     for (const auto& wanted : {language, std::string("en")}) {
         const auto found = shortGlosses.find(wanted);
         if (found != shortGlosses.end()) return found->second;
     }
     return gloss;
+}
+
+const std::string& GreekLexeme::meaning(const std::string& language) const {
+    const auto found = language == "en" ? shortGlosses.end() : shortGlosses.find(language);
+    return found == shortGlosses.end() ? gloss : found->second;
 }
 
 GreekSource::~GreekSource() {
@@ -99,8 +198,8 @@ bool GreekSource::open(const std::filesystem::path& path, std::string& error) {
     close();
     if (sqlite3_open_v2(path.u8string().c_str(), &db_, SQLITE_OPEN_READONLY, nullptr) !=
         SQLITE_OK) {
-        error = "The Greek text could not be opened: " +
-                std::string(db_ ? sqlite3_errmsg(db_) : "out of memory");
+        error = tr("The Greek text could not be opened: {problem}",
+                   {{"problem", db_ ? sqlite3_errmsg(db_) : tr("out of memory")}});
         close();
         return false;
     }
@@ -110,7 +209,7 @@ bool GreekSource::open(const std::filesystem::path& path, std::string& error) {
     edition_ = std::atoi(metadata("generator_version").c_str());
     SqliteStatement check(db_, "SELECT id, text FROM verses LIMIT 1");
     if (textId_.empty() || !check.row()) {
-        error = "This file isn't a Greek text made for Verdad.";
+        error = tr("This file isn't a Greek text made for Verdad.");
         close();
         return false;
     }
@@ -204,6 +303,10 @@ std::map<std::string, int> GreekSource::verseCounts() const {
 }
 
 std::vector<GreekLexeme> GreekSource::lexemes() const {
+    std::map<std::string, std::map<std::string, std::string>> glosses;
+    SqliteStatement words(db_, "SELECT strong, language, gloss FROM glosses");
+    while (words.row()) glosses[words.text(0)][words.text(1)] = words.text(2);
+
     std::vector<GreekLexeme> out;
     SqliteStatement query(
         db_, "SELECT l.strong, l.lemma, l.gloss, count(DISTINCT w.verse_id) AS verses "
@@ -214,6 +317,7 @@ std::vector<GreekLexeme> GreekSource::lexemes() const {
         lexeme.strong = query.text(0);
         lexeme.lemma = query.text(1);
         lexeme.gloss = query.text(2);
+        lexeme.shortGlosses = std::move(glosses[lexeme.strong]);
         lexeme.verses = static_cast<int>(query.integer(3));
         out.push_back(std::move(lexeme));
     }

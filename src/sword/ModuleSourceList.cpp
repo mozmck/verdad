@@ -1,5 +1,6 @@
 #include "sword/ModuleSourceList.h"
 
+#include "app/Translations.h"
 #include "sword/ModuleSourceConfig.h"
 #include "sword/TransferErrors.h"
 
@@ -72,7 +73,7 @@ bool ModuleSource::insecure() const {
 
 std::string parseSourceAddress(const std::string& address, ModuleSource& source) {
     std::string text = trimmed(address);
-    if (text.empty()) return "Enter the address of the source.";
+    if (text.empty()) return tr("Enter the address of the source.");
 
     std::string scheme = "https";
     const size_t colon = text.find("://");
@@ -81,12 +82,12 @@ std::string parseSourceAddress(const std::string& address, ModuleSource& source)
         text.erase(0, colon + 3);
     }
     if (scheme != "https" && scheme != "http" && scheme != "ftp") {
-        return "The address must start with https://, http:// or ftp://.";
+        return tr("The address must start with https://, http:// or ftp://.");
     }
     const size_t slash = text.find('/');
     const std::string host = trimmed(text.substr(0, slash));
     if (host.empty() || host.find('.') == std::string::npos) {
-        return "The address needs the name of a server, such as crosswire.org.";
+        return tr("The address needs the name of a server, such as crosswire.org.");
     }
     std::string path = slash == std::string::npos ? "/" : text.substr(slash);
     while (path.size() > 1 && path.back() == '/') path.pop_back();
@@ -231,12 +232,12 @@ void ModuleSourceList::save() {
 
 std::string ModuleSourceList::checkName(const std::string& name,
                                         const std::string& except) const {
-    if (name.empty()) return "Enter a name for the source.";
+    if (name.empty()) return tr("Enter a name for the source.");
     // It is what divides the fields in InstallMgr.conf.
-    if (name.find('|') != std::string::npos) return "The name can't have a | in it.";
+    if (name.find('|') != std::string::npos) return tr("The name can't have a | in it.");
     for (const ModuleSource& source : sources_) {
         if (source.name != except && sameName(source.name, name)) {
-            return "There is a source with this name already.";
+            return tr("There is a source with this name already.");
         }
     }
     return "";
@@ -271,18 +272,18 @@ std::string ModuleSourceList::addRemote(const std::string& name, const std::stri
 
 std::string ModuleSourceList::addLocal(const std::string& folder, std::string& added) {
     const std::string path = trimmed(folder);
-    if (path.empty()) return "Choose a folder.";
+    if (path.empty()) return tr("Choose a folder.");
     if (path.find('|') != std::string::npos) {
-        return "SWORD can't use a folder with a | in its name.";
+        return tr("SWORD can't use a folder with a | in its name.");
     }
     for (const ModuleSource& source : sources_) {
         std::error_code problem;
         if (source.local && (source.path == path || fs::equivalent(source.path, path, problem))) {
-            return "This folder is a source already: " + source.name;
+            return tr("This folder is a source already: {name}", {{"name", source.name}});
         }
     }
     std::string base = fs::path(path).filename().u8string();
-    if (base.empty()) base = "Local modules";
+    if (base.empty()) base = tr("Local modules");
     ModuleSource source;
     source.name = base;
     for (int number = 2; !checkName(source.name, "").empty(); ++number) {
@@ -303,16 +304,16 @@ std::string ModuleSourceList::change(const std::string& oldName, const std::stri
                                      const std::string& address) {
     const auto row = std::find_if(sources_.begin(), sources_.end(),
                                   [&](const ModuleSource& source) { return source.name == oldName; });
-    if (row == sources_.end()) return "The source is gone.";
+    if (row == sources_.end()) return tr("The source is gone.");
     ModuleSource changed = *row;
     changed.name = trimmed(name);
     std::string problem = checkName(changed.name, oldName);
     if (!problem.empty()) return problem;
     if (changed.local) {
         const std::string path = trimmed(address);
-        if (path.empty()) return "Choose a folder.";
+        if (path.empty()) return tr("Choose a folder.");
         if (path.find('|') != std::string::npos) {
-            return "SWORD can't use a folder with a | in its name.";
+            return tr("SWORD can't use a folder with a | in its name.");
         }
         changed.host = path;
         changed.path = path;
@@ -340,7 +341,7 @@ std::string ModuleSourceList::addStandardSources() {
     const int result = manager_->refreshRemoteSourceConfiguration();
     const std::string problem =
         result == 0 ? std::string()
-                    : describeRefreshFailure("the list of sources", result, *manager_);
+                    : describeRefreshFailure("", result, *manager_);
     load();
     return problem;
 }

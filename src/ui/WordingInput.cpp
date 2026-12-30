@@ -1,5 +1,6 @@
 #include "ui/WordingInput.h"
 
+#include "app/Translations.h"
 #include "ui/TextBoundary.h"
 
 #include <FL/Fl.H>
@@ -85,7 +86,7 @@ bool WordingInput::handleLetterKey(int key) {
 LetterBar::LetterBar(int X, int Y, int W, int H) : Fl_Group(X, Y, W, H) {
     for (const auto& pair : kGuaraniLetters) {
         auto* button = new Fl_Button(X, Y, kLetterW, H, pair[0]);
-        button->tooltip("Type this letter. Hold Shift for the capital.");
+        button->tooltip(tr("Type this letter. Hold Shift for the capital."));
         // Keep the cursor where it is.
         button->clear_visible_focus();
         button->callback([](Fl_Widget* w, void*) {

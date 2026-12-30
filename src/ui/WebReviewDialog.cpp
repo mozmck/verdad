@@ -1,6 +1,8 @@
 #include "ui/WebReviewDialog.h"
+#include "ui/LabelFit.h"
 
 #include "app/VerdadApp.h"
+#include "app/Translations.h"
 #include "project/AiServices.h"
 #include "project/HttpRequest.h"
 #include "project/ReviewServer.h"
@@ -65,20 +67,21 @@ void runSlowly(const VerdadApp& app, const std::string& title,
     Fl_Group::current(nullptr);
     Fl_Double_Window window(440, 172);
     window.copy_label(title.c_str());
-    Fl_Box text(kLeft, 10, window.w() - 2 * kLeft, 80, "Connecting...");
+    Fl_Box text(kLeft, 10, window.w() - 2 * kLeft, 80, tr("Connecting..."));
     text.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     Fl_Progress bar(kLeft, 96, window.w() - 2 * kLeft, 18);
     bar.minimum(0);
     bar.maximum(1);
     bar.color(app.themePalette().panelBackground, app.themePalette().selectionBackground);
     bar.hide();
-    Fl_Button cancel(window.w() - kLeft - 90, 128, 90, 28, "Cancel");
+    Fl_Button cancel(window.w() - kLeft - 90, 128, 90, 28, tr("Cancel"));
     auto stop = [](Fl_Widget*, void* data) { static_cast<Shared*>(data)->stop = true; };
     cancel.callback(stop, &shared);
     window.callback(stop, &shared);
     window.end();
     window.set_modal();
     ui_font::applyCurrentAppUiFont(&window);
+    fitButtons(window);
     window.show();
 
     prepareHttp();
@@ -101,7 +104,7 @@ void runSlowly(const VerdadApp& app, const std::string& title,
             now = shared.text;
             part = shared.part;
         }
-        if (shared.stop) now = "Stopping...";
+        if (shared.stop) now = tr("Stopping...");
         if (part >= 0) {
             bar.value(static_cast<float>(part));
             if (!bar.visible()) bar.show();
@@ -151,15 +154,16 @@ bool exchangeOnce(VerdadApp& app, TranslationWorkspace& workspace,
                   const ReviewServerSettings& settings, ReviewServer::Exchange& out,
                   std::string& error) {
     if (settings.key.empty() && settings.person != workspace.person()) {
-        error = "You are signed in to the review page as " + settings.person + ", but your name in "
-                "Verdad is " + workspace.person() + ".\nOnly work under the same name can be sent. "
-                "Sign in again with \"Review Page\" in the Project menu.";
+        error = tr("You are signed in to the review page as {there}, but your name in Verdad is "
+                   "{here}.\nOnly work under the same name can be sent. Sign in again with "
+                   "\"Review Page\" in the Project menu.",
+                   {{"there", settings.person}, {"here", workspace.person()}});
         return false;
     }
     bool ok = false;
     std::vector<std::string> installed;
     for (const auto& bible : installedBibles(app)) installed.push_back(bible.name);
-    runSlowly(app, "Sync with the Review Page", [&, info = workspace.folder().info(),
+    runSlowly(app, tr("Sync with the Review Page"), [&, info = workspace.folder().info(),
                                             place = workspace.folder().path(),
                                             index = workspace.indexFolder(),
                                             books = workspace.books()](const Stopped& stopped,
@@ -202,7 +206,7 @@ bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
     if (greek.empty()) return true;
     std::string trouble;
     if (!workspace.takeGreek(greek, trouble)) {
-        out.newSourceTrouble = trouble.empty() ? "Something else has to be finished first."
+        out.newSourceTrouble = trouble.empty() ? tr("Something else has to be finished first.")
                                                : trouble;
         return true;
     }
@@ -213,6 +217,7 @@ bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
 
 std::string resultText(const ReviewServer::Exchange& done) {
     std::string out;
+    const auto add = [&out](const std::string& text) { out += (out.empty() ? "" : " ") + text; };
     if (done.received > 0) {
         int byAi = 0;
         std::string people;
@@ -220,32 +225,41 @@ std::string resultText(const ReviewServer::Exchange& done) {
             if (author.compare(0, 4, "run:") == 0) byAi += number;
             else people += (people.empty() ? "" : ", ") + author + " " + std::to_string(number);
         }
-        if (byAi > 0) people += (people.empty() ? "" : ", ") + ("AI " + std::to_string(byAi));
-        out = countedText(done.received, "new record", "new records") + " from the page (" +
-              people + "). ";
+        if (byAi > 0) {
+            people += (people.empty() ? "" : ", ") + std::string(tr("AI")) + " " +
+                      std::to_string(byAi);
+        }
+        add(trn("{n} new record from the page ({people}).",
+                "{n} new records from the page ({people}).", done.received, {{"people", people}}));
     }
-    if (done.sent > 0) out += countedText(done.sent, "record", "records") + " sent. ";
+    if (done.sent > 0) add(trn("{n} record sent.", "{n} records sent.", done.sent));
     if (done.chapters > 0) {
-        out += "Greek and Bibles sent for " + countedText(done.chapters, "chapter", "chapters") +
-               ". ";
+        add(trn("Greek and Bibles sent for {n} chapter.", "Greek and Bibles sent for {n} chapters.",
+                done.chapters));
     }
-    if (done.tookSource) out += "The project's Greek text was replaced with a newer one. ";
+    if (done.tookSource) add(tr("The project's Greek text was replaced with a newer one."));
     if (!done.newSourceTrouble.empty()) {
-        out += "The page has a newer Greek text, but it isn't in use here yet: " +
-               done.newSourceTrouble + " The next sync tries again. ";
+        add(tr("The page has a newer Greek text, but it isn't in use here yet: {problem} The next "
+               "sync tries again.",
+               {{"problem", done.newSourceTrouble}}));
     }
-    if (done.source) out += "The Greek text was sent for people who get the project there. ";
+    if (done.source) add(tr("The Greek text was sent for people who get the project there."));
     if (!done.sourceLeft.empty()) {
-        out += "The whole Greek text for others isn't complete on the server yet: " +
-               done.sourceLeft + ". The next sync goes on from there. ";
+        add(tr("The whole Greek text for others isn't complete on the server yet: {problem}. The "
+               "next sync goes on from there.",
+               {{"problem", done.sourceLeft}}));
     }
     if (done.refused > 0) {
-        out += "The page didn't take " + countedText(done.refused, "record", "records") +
-               ": only administrators can make final decisions and change the project's settings. ";
+        add(trn("The page didn't take {n} record: only administrators can make final decisions and "
+                "change the project's settings.",
+                "The page didn't take {n} records: only administrators can make final decisions "
+                "and change the project's settings.",
+                done.refused));
     }
-    if (out.empty()) out = "Nothing new on either side. ";
+    if (out.empty()) add(tr("Nothing new on either side."));
     if (!done.problems.empty()) {
-        out += "\nSome of the work can't be used: " + done.problems.front();
+        out += "\n" + tr("Some of the work can't be used: {problem}",
+                         {{"problem", done.problems.front()}});
     }
     return out;
 }
@@ -256,7 +270,7 @@ public:
         : app_(app)
         , workspace_(workspace)
         , installed_(installedBibles(app))
-        , dialog_(kWidth, kHeight, "Review Page") {
+        , dialog_(kWidth, kHeight, tr("Review Page")) {
         std::string error;
         if (!loadReviewServerSettings(settingsFile(app_), settings_, error)) {
             fl_alert("%s", error.c_str());
@@ -264,6 +278,13 @@ public:
         dialog_.set_modal();
         build();
         ui_font::applyCurrentAppUiFont(&dialog_);
+        const int missing = fittingWidth(*passwordLabel_) - 8 - passwordLabel_->w();
+        if (missing > 0) {
+            name_->size(name_->w() - missing, name_->h());
+            passwordLabel_->resize(passwordLabel_->x() - missing, passwordLabel_->y(),
+                                   passwordLabel_->w() + missing, passwordLabel_->h());
+        }
+        fitButtons(dialog_);
         showState();
     }
 
@@ -294,16 +315,16 @@ private:
 
     void build() {
         const int right = kWidth - kLeft;
-        label(kLeft, 12, kFields - kLeft, 26, "Page address");
+        label(kLeft, 12, kFields - kLeft, 26, tr("Page address"));
         url_ = new Fl_Input(kFields, 12, right - kFields, 26);
         url_->value(settings_.url.c_str());
-        url_->tooltip("The address of the review page on your web server, such as "
-                      "https://www.example.org/review/");
-        label(kLeft, 44, kFields - kLeft, 26, "Sign in with");
-        withPassword_ = new Fl_Round_Button(kFields, 44, 170, 26, "Name and password");
-        withKey_ = new Fl_Round_Button(kFields + 180, 44, 200, 26, "Key of the server");
-        withPassword_->tooltip("The ones you have on the page");
-        withKey_->tooltip("For whoever runs the server. The key allows everything.");
+        url_->tooltip(tr("The address of the review page on your web server, such as "
+                         "https://www.example.org/review/"));
+        label(kLeft, 44, kFields - kLeft, 26, tr("Sign in with"));
+        withPassword_ = new Fl_Round_Button(kFields, 44, 170, 26, tr("Name and password"));
+        withKey_ = new Fl_Round_Button(kFields + 180, 44, 200, 26, tr("Key of the server"));
+        withPassword_->tooltip(tr("The ones you have on the page"));
+        withKey_->tooltip(tr("For whoever runs the server. The key allows everything."));
         for (auto* choice : {withPassword_, withKey_}) {
             choice->type(FL_RADIO_BUTTON);
             on<&Controller::changeWay>(choice);
@@ -314,39 +335,41 @@ private:
         way_ = label(kLeft, 76, kFields - kLeft, 26);
         name_ = new Fl_Input(kFields, 76, fields / 2 - 40, 26);
         name_->value((settings_.person.empty() ? workspace_.person() : settings_.person).c_str());
-        passwordLabel_ = label(kFields + fields / 2 - 32, 76, 72, 26, "Password");
+        passwordLabel_ = label(kFields + fields / 2 - 32, 76, 72, 26, tr("Password"));
         password_ = new Fl_Secret_Input(kFields + fields / 2 + 40, 76,
                                         fields - fields / 2 - 40, 26);
         key_ = new Fl_Secret_Input(kFields, 76, fields, 26);
-        key_->tooltip("The key that the server made when the page was installed. It is saved on "
-                      "this computer only.");
+        key_->tooltip(tr("The key that the server made when the page was installed. It is saved on "
+                         "this computer only."));
         for (auto* input : {password_, key_}) {
             // The Enter key isn't for closing the window here.
             input->when(FL_WHEN_ENTER_KEY_ALWAYS);
             on<&Controller::connect>(input);
         }
-        connect_ = button(right - 100, 76, 100, "", "Save this, and ask the server what it has");
+        connect_ =
+            button(right - 100, 76, 100, "", tr("Save this, and ask the server what it has"));
         on<&Controller::connect>(connect_);
         note_ = label(kFields, 104, right - kFields, 22);
 
-        label(kLeft, 134, kFields - kLeft, 26, "Bibles to show");
+        label(kLeft, 134, kFields - kLeft, 26, tr("Bibles to show"));
         bibles_ = new Fl_Menu_Button(kFields, 134, right - kFields, 26);
         bibles_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
-        bibles_->tooltip("These Bibles are copied to your web server for the reviewers. Choose "
-                         "only Bibles that may be passed on.");
+        bibles_->tooltip(tr("These Bibles are copied to your web server for the reviewers. Choose "
+                            "only Bibles that may be passed on."));
         bibles_->callback([](Fl_Widget*, void* data) {
             static_cast<Controller*>(data)->changeBible();
         }, this);
 
         help_ = label(kLeft, 172, right - kLeft, 40);
-        page_ = button(kLeft, 218, 130, "Open the Page", "Open the review page in your browser");
+        page_ = button(kLeft, 218, 130, tr("Open the Page"),
+                       tr("Open the review page in your browser"));
         on<&Controller::openPage>(page_);
-        get_ = button(kLeft + 138, 218, 130, "Get a Project...",
-                      "Get a project from the server that this computer doesn't have");
+        get_ = button(kLeft + 138, 218, 130, tr("Get a Project..."),
+                      tr("Get a project from the server that this computer doesn't have"));
         on<&Controller::getProject>(get_);
-        admin_ = button(kLeft + 276, 218, 190, "Administrator Login...",
-                        "Become an administrator of the page, or choose a new password if you "
-                        "have forgotten yours");
+        admin_ = button(kLeft + 276, 218, 190, tr("Administrator Login..."),
+                        tr("Become an administrator of the page, or choose a new password if you "
+                           "have forgotten yours"));
         on<&Controller::makeAdministrator>(admin_);
 
         message_ = new Fl_Box(kLeft, 258, right - kLeft, 62);
@@ -354,7 +377,7 @@ private:
         message_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP | FL_ALIGN_CLIP);
         sync_ = new Fl_Button(kLeft, kHeight - 42, 200, 28);
         on<&Controller::sync>(sync_);
-        auto* close = new Fl_Return_Button(right - 90, kHeight - 42, 90, 28, "Close");
+        auto* close = new Fl_Return_Button(right - 90, kHeight - 42, 90, 28, tr("Close"));
         on<&Controller::close>(close);
         dialog_.end();
         on<&Controller::close>(&dialog_);
@@ -379,22 +402,23 @@ private:
         setShown(name_, !withKey);
         setShown(passwordLabel_, !withKey);
         setShown(password_, !withKey);
-        way_->label(withKey ? "Key" : "Name");
-        connect_->label(withKey ? "Connect" : "Sign In");
+        way_->label(withKey ? tr("Key") : tr("Name"));
+        connect_->label(withKey ? tr("Connect") : tr("Sign In"));
         if (withKey) {
             setPlainLabel(note_, settings_.key.empty()
-                                     ? "The server shows its key when you install the page."
-                                     : "The key is " + keyHint(settings_.key) +
-                                           "  To replace it, paste another one.");
-            help_->label("People sign in with a name and a password. As an administrator you add "
-                         "them on the page, under your name and \"Users\".");
+                                     ? tr("The server shows its key when you install the page.")
+                                     : tr("The key is {key}  To replace it, paste another one.",
+                                          {{"key", keyHint(settings_.key)}}));
+            help_->label(tr("People sign in with a name and a password. As an administrator you "
+                            "add them on the page, under your name and \"Users\"."));
         } else {
             setPlainLabel(note_, settings_.session.empty()
-                                     ? "You aren't signed in on this computer."
-                                     : "You are signed in as " + settings_.person + ".");
-            help_->label("Use the name and the password that you have on the page. An "
-                         "administrator of the page adds you there. Your work is sent under this "
-                         "name.");
+                                     ? tr("You aren't signed in on this computer.")
+                                     : tr("You are signed in as {name}.",
+                                          {{"name", settings_.person}}));
+            help_->label(tr("Use the name and the password that you have on the page. An "
+                            "administrator of the page adds you there. Your work is sent under "
+                            "this name."));
         }
         const bool canSync = workspace_.folder().isOpen() && (status_.isThere || withKey);
         setActive(page_, connected_);
@@ -402,8 +426,8 @@ private:
         setActive(admin_, connected_);
         setActive(sync_, connected_ && canSync);
         setActive(bibles_, connected_ && (status_.isThere ? status_.manages : withKey));
-        sync_->label(connected_ && canSync && !status_.isThere ? "Put the Project There..."
-                                                               : "Sync Now");
+        sync_->label(connected_ && canSync && !status_.isThere ? tr("Put the Project There...")
+                                                               : tr("Sync Now"));
         showBibles();
         dialog_.redraw();
     }
@@ -421,7 +445,7 @@ private:
     void showBibles() {
         std::string names;
         for (const auto& bible : chosen_) names += (names.empty() ? "" : ", ") + bible.name;
-        setPlainLabel(bibles_, names.empty() ? "None" : names);
+        setPlainLabel(bibles_, names.empty() ? trc("Bibles", "None") : names);
         bibles_->clear();
         listed_ = installed_;
         for (const auto& bible : chosen_) {
@@ -453,10 +477,10 @@ private:
                           chosen_.end());
         } else {
             const std::string notice =
-                bible.notice.empty() ? "It doesn't say what its license is." : bible.notice;
-            if (fl_choice("Every reviewer will be able to read \"%s\" on your web server. Its "
-                          "license:\n\n%s\n\nMay it be passed on like that?",
-                          "Cancel", "Show It", nullptr, bible.title.c_str(),
+                bible.notice.empty() ? tr("It doesn't say what its license is.") : bible.notice;
+            if (fl_choice(tr("Every reviewer will be able to read \"%s\" on your web server. Its "
+                             "license:\n\n%s\n\nMay it be passed on like that?"),
+                          tr("Cancel"), tr("Show It"), nullptr, bible.title.c_str(),
                           notice.c_str()) != 1) {
                 return showBibles();
             }
@@ -464,7 +488,7 @@ private:
         }
         biblesChanged_ = true;
         showBibles();
-        say("The page shows this after the next sync.");
+        say(tr("The page shows this after the next sync."));
     }
 
     /// Ask the server something in the background.
@@ -475,7 +499,7 @@ private:
         std::string error;
         ProjectInfo info = workspace_.folder().info();
         if (!project.empty()) info.id = project;
-        runSlowly(app_, "Review Page", [&](const Stopped& stopped, const Say& tell) {
+        runSlowly(app_, tr("Review Page"), [&](const Stopped& stopped, const Say& tell) {
             ReviewServer server(settings, info, stopped);
             ok = question(server, tell);
             error = server.lastError();
@@ -484,7 +508,7 @@ private:
         if (signedOut) {
             settings_.session.clear();
             connected_ = false;
-            error = "You aren't signed in any more. Enter your password again.";
+            error = tr("You aren't signed in any more. Enter your password again.");
             showState();
         }
         if (!ok) say(error);
@@ -512,7 +536,7 @@ private:
         // The key isn't for any other address.
         next.key = key.empty() && next.url == settings_.url ? settings_.key : key;
         if (!next.isComplete()) {
-            say("Enter the address of the page and its key.");
+            say(tr("Enter the address of the page and its key."));
             return false;
         }
         settings_ = next;
@@ -530,13 +554,13 @@ private:
             return true;
         }
         if (url.empty() || name.empty() || password.empty()) {
-            say("Enter the address of the page, and your name and password there.");
+            say(tr("Enter the address of the page, and your name and password there."));
             return false;
         }
         if (!settings_.key.empty() &&
-            fl_choice("This computer has the key of the server.\nIf you sign in with a name and a "
-                      "password, the key is removed from this computer.",
-                      "Cancel", "Sign In", nullptr) != 1) {
+            fl_choice("%s", tr("Cancel"), tr("Sign In"), nullptr,
+                      tr("This computer has the key of the server.\nIf you sign in with a name and "
+                         "a password, the key is removed from this computer.")) != 1) {
             return false;
         }
         ReviewServerSettings next;
@@ -549,12 +573,12 @@ private:
         const std::string before = workspace_.person();
         if (before != next.person) {
             if (!before.empty() &&
-                fl_choice("Your name in Verdad is \"%s\", but on the page it is \"%s\".\nBoth have "
-                          "to be the same. What you do in Verdad from now on will be under "
-                          "\"%s\".",
-                          "Cancel", "Change My Name", nullptr, before.c_str(),
+                fl_choice(tr("Your name in Verdad is \"%s\", but on the page it is \"%s\".\nBoth "
+                             "have to be the same. What you do in Verdad from now on will be under "
+                             "\"%s\"."),
+                          tr("Cancel"), tr("Change My Name"), nullptr, before.c_str(),
                           next.person.c_str(), next.person.c_str()) != 1) {
-                say("You aren't signed in, because the names are different.");
+                say(tr("You aren't signed in, because the names are different."));
                 return false;
             }
             if (!workspace_.setPerson(next.person)) return false;
@@ -582,14 +606,15 @@ private:
     }
 
     std::string whatIsThere() const {
-        const std::string start = usesKey() ? "Connected. " : "You are signed in. ";
-        if (status_.isThere) return start + "The project is on the page.";
+        const std::string start =
+            std::string(usesKey() ? "Connected." : tr("You are signed in.")) + " ";
+        if (status_.isThere) return start + tr("The project is on the page.");
         if (!workspace_.folder().isOpen()) {
-            return start + "To get a project from the page, click \"Get a Project\".";
+            return start + tr("To get a project from the page, click \"Get a Project\".");
         }
-        return start + (usesKey() ? "This project isn't on the page yet."
-                                  : "The project that is open here isn't on the page. Somebody "
-                                    "with the key has to put it there.");
+        return start + (usesKey() ? tr("This project isn't on the page yet.")
+                                  : tr("The project that is open here isn't on the page. Somebody "
+                                       "with the key has to put it there."));
     }
 
     void getProject() {
@@ -600,9 +625,9 @@ private:
             if (!workspace_.hasProject(id)) missing.emplace_back(id, name);
         }
         if (missing.empty()) {
-            return say(there.empty() ? "There is no project on the page yet."
-                                     : "This computer has every project of the page already. You "
-                                       "find them in the Project menu.");
+            return say(there.empty() ? tr("There is no project on the page yet.")
+                                     : tr("This computer has every project of the page already. "
+                                          "You find them in the Project menu."));
         }
         std::size_t picked = 0;
         if (missing.size() > 1) {
@@ -617,9 +642,9 @@ private:
         }
         const auto [id, name] = missing[picked];
         if (missing.size() == 1 &&
-            fl_choice("Get the project \"%s\" from the page?\nIt comes with the Greek text and all "
-                      "drafts, reviews and notes.",
-                      "Cancel", "Get It", nullptr, name.c_str()) != 1) {
+            fl_choice(tr("Get the project \"%s\" from the page?\nIt comes with the Greek text and "
+                         "all drafts, reviews and notes."),
+                      tr("Cancel"), tr("Get It"), nullptr, name.c_str()) != 1) {
             return;
         }
         ProjectCopy copy;
@@ -640,11 +665,11 @@ private:
             return;
         }
         if (!status_.isThere &&
-            fl_choice("Put the project \"%s\" on this web server?\n\n%s\n\nIt gets all drafts, "
-                      "reviews and notes, and the Bibles you chose. Only people who sign "
-                      "in can see them on the page.",
-                      "Cancel", "Put It There", nullptr, workspace_.folder().info().name.c_str(),
-                      settings_.url.c_str()) != 1) {
+            fl_choice(tr("Put the project \"%s\" on this web server?\n\n%s\n\nIt gets all drafts, "
+                         "reviews and notes, and the Bibles you chose. Only people who sign "
+                         "in can see them on the page."),
+                      tr("Cancel"), tr("Put It There"), nullptr,
+                      workspace_.folder().info().name.c_str(), settings_.url.c_str()) != 1) {
             return;
         }
         if (!status_.isThere || biblesChanged_) {
@@ -673,8 +698,8 @@ private:
     bool openInBrowser(const std::string& address) {
         if (fl_open_uri(address.c_str())) return true;
         Fl::copy(address.c_str(), static_cast<int>(address.size()), 1);
-        say("Your browser could not be started. The address is copied, so you can paste it "
-            "there.");
+        say(tr("Your browser could not be started. The address is copied, so you can paste it "
+               "there."));
         return false;
     }
 
@@ -682,17 +707,17 @@ private:
     void makeAdministrator() {
         if (!workspace_.askPerson()) return;
         const std::string& name = workspace_.person();
-        if (fl_choice("Open the page in your browser, where you choose a password for \"%s\"?\n\n"
-                      "You are an administrator of the page then. You can add other people, and "
-                      "make final decisions.",
-                      "Cancel", "Choose a Password", nullptr, name.c_str()) != 1) {
+        if (fl_choice(tr("Open the page in your browser, where you choose a password for "
+                         "\"%s\"?\n\nYou are an administrator of the page then. You can add other "
+                         "people, and make final decisions."),
+                      tr("Cancel"), tr("Choose a Password"), nullptr, name.c_str()) != 1) {
             return;
         }
         std::string link;
         if (ask([&](ReviewServer& server) { return server.makeAdministrator(name, link); }) &&
             openInBrowser(link)) {
-            say("Choose your password in the browser. After that, add the others there under "
-                "your name and \"Users\".");
+            say(tr("Choose your password in the browser. After that, add the others there under "
+                   "your name and \"Users\"."));
         }
     }
 

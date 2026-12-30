@@ -1,5 +1,6 @@
 #include "project/ZipFile.h"
 
+#include "app/Translations.h"
 #include "project/FileUtils.h"
 
 #include <zlib.h>
@@ -116,14 +117,14 @@ bool writeZip(const std::filesystem::path& path,
     const std::uint32_t time = zipTime();
     for (const auto& entry : entries) {
         if (entry.data.size() > kMostData) {
-            error = "The file " + entry.name + " is too big to send.";
+            error = tr("The file {file} is too big to send.", {{"file", entry.name}});
             return false;
         }
         const std::string packed = deflated(entry.data);
         const bool smaller = !packed.empty() && packed.size() < entry.data.size();
         const std::string& body = smaller ? packed : entry.data;
         if (out.size() + body.size() > kMostData) {
-            error = "The project is too big to send in one file.";
+            error = tr("The project is too big to send in one file.");
             return false;
         }
 
@@ -169,7 +170,7 @@ bool readZip(const std::filesystem::path& path,
     if (!readWholeFile(path, data, error)) return false;
     auto damaged = [&] {
         out.clear();
-        error = "This zip file is damaged or isn't a zip file.";
+        error = tr("This zip file is damaged or isn't a zip file.");
         return false;
     };
 
@@ -184,7 +185,7 @@ bool readZip(const std::filesystem::path& path,
     const unsigned count = get16(data, end + 10);
     std::size_t at = get32(data, end + 16);
     if (count == 0xFFFF || at == 0xFFFFFFFF) {
-        error = "This zip file is in a form that Verdad can't read.";
+        error = tr("This zip file is in a form that Verdad can't read.");
         return false;
     }
 
@@ -210,7 +211,7 @@ bool readZip(const std::filesystem::path& path,
 
         if ((flags & kEncrypted) || (method != kStored && method != kDeflated)) {
             out.clear();
-            error = "This zip file has a password or is in a form that Verdad can't read.";
+            error = tr("This zip file has a password or is in a form that Verdad can't read.");
             return false;
         }
         total += size;

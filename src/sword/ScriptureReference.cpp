@@ -1,5 +1,6 @@
 #include "sword/ScriptureReference.h"
 
+#include "app/BookNames.h"
 #include "sword/SwordManager.h"
 
 #include <versificationmgr.h>
@@ -70,6 +71,26 @@ bool anyBookKeyPrefixMatches(const std::vector<std::string>& queryKeys,
     return false;
 }
 
+bool isAscii(const std::string& text) {
+    return std::all_of(text.begin(), text.end(),
+                       [](unsigned char c) { return c < 0x80; });
+}
+
+/// The text with an ASCII letter for every byte of other letters, so that "Génesis"
+/// is one word. "1ª" becomes a number and spaces. Every place stays the same.
+std::string withPlainLetters(std::string text) {
+    for (size_t i = 0; i + 1 < text.size(); ++i) {
+        const auto lead = static_cast<unsigned char>(text[i]);
+        const auto next = static_cast<unsigned char>(text[i + 1]);
+        if (lead == 0xC2 && (next == 0xAA || next == 0xBA)) {
+            text[i] = text[i + 1] = ' ';
+        } else if (lead >= 0xC3 && lead <= 0xDF) {
+            text[i] = text[i + 1] = 'a';
+        }
+    }
+    return text;
+}
+
 // Use SWORD's explicit aliases (Mt, Mk, Lk, Jn, etc.) before trying
 // unambiguous prefixes of canonical names. Do not use fuzzy matching in prose.
 const sword::VersificationMgr::Book* referenceBook(const std::string& name) {
@@ -95,7 +116,10 @@ const sword::VersificationMgr::Book* referenceBook(const std::string& name) {
         result["jud"] = system->getBookNumberByOSISName("Judg") - 1;
         return result;
     }();
-    const auto keys = bookLookupKeys(name);
+    // The names in the language of the user come first. English ones are ASCII only.
+    const std::string english = englishBook(name);
+    if (english.empty() && !isAscii(name)) return nullptr;
+    const auto keys = bookLookupKeys(english.empty() ? name : english);
     for (const auto& key : keys) {
         auto it = aliases.find(key);
         if (it != aliases.end()) return system->getBook(it->second);
@@ -210,12 +234,8 @@ std::string canonicalBookLabelForModule(SwordManager& manager,
                                         const std::string& moduleName,
                                         const std::string& book) {
     const std::string trimmedBook = trimCopy(book);
-    if (moduleName.empty() || trimmedBook.empty()) {
-        return trimmedBook;
-    }
-
     const std::vector<std::string> wantedKeys = bookLookupKeys(trimmedBook);
-    if (wantedKeys.empty()) return trimmedBook;
+    if (wantedKeys.empty()) return "";
 
     std::vector<std::string> books = manager.getBookNames(moduleName);
     std::string uniquePrefixMatch;
@@ -242,7 +262,10 @@ std::string canonicalBookLabelForModule(SwordManager& manager,
         }
     }
 
-    return prefixMatches == 1 ? uniquePrefixMatch : trimmedBook;
+    if (prefixMatches == 1) return uniquePrefixMatch;
+
+    const std::string known = swordBook(trimmedBook);
+    return known.empty() ? manager.bookFromAbbreviation(moduleName, trimmedBook) : known;
 }
 
 std::string normalizeSingleLinkedVerseRef(const std::string& rawRef) {
@@ -297,13 +320,14 @@ std::vector<VerseReference> verseReferences(const std::string& text) {
         R"(((?:(?:[1-3]|III|II|I)[ \t]*)?[A-Za-z]+\.?(?:[ \t]+[A-Za-z]+\.?){0,4}[ \t]*)?([0-9]+)(?:[ \t]*:[ \t]*([0-9]+))?(?:[ \t]*(?:-|–|—)[ \t]*([0-9]+)(?:[ \t]*:[ \t]*([0-9]+))?)?)",
         std::regex::icase);
 
+    const std::string plain = withPlainLetters(text);
     std::vector<VerseReference> references;
     const sword::VersificationMgr::Book* lastBook = nullptr;
     int lastChapter = 0;
     int lastEnd = 0;
     std::smatch token;
     size_t searchStart = 0;
-    while (std::regex_search(text.begin() + searchStart, text.end(), token, tokenRe)) {
+    while (std::regex_search(plain.begin() + searchStart, plain.end(), token, tokenRe)) {
         int start = static_cast<int>(searchStart + token.position());
         const int end = start + static_cast<int>(token.length());
         // If a prose prefix consumed an ordinal ("see 1 John"), retry from
@@ -315,7 +339,7 @@ std::vector<VerseReference> verseReferences(const std::string& text) {
 
         const sword::VersificationMgr::Book* book = nullptr;
         if (token[1].matched) {
-            const std::string name = token[1].str();
+            const std::string name = text.substr(start, token[1].length());
             size_t offset = 0;
             while (offset < name.size()) {
                 book = referenceBook(trimCopy(name.substr(offset)));

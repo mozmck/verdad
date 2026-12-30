@@ -194,7 +194,6 @@ set(SOURCES
     src/project/ProjectRecord.cpp
     src/project/Reviewer.cpp
     src/project/ReviewServer.cpp
-    src/project/UnicodeText.cpp
     src/project/VerseState.cpp
     src/project/ZipFile.cpp
     src/sword/ApprovedBible.cpp
@@ -251,6 +250,7 @@ set(SOURCES
     src/ui/HtmlEditorWidget.cpp
     src/ui/MonthCalendarWidget.cpp
     src/ui/ReadingPlanEditorDialog.cpp
+    src/ui/LabelFit.cpp
     src/ui/LeftPane.cpp
     src/ui/BiblePane.cpp
     src/ui/RightPane.cpp
@@ -283,7 +283,6 @@ set(HEADERS
     src/project/Reviewer.h
     src/project/ReviewServer.h
     src/project/SqliteStatement.h
-    src/project/UnicodeText.h
     src/project/VerseState.h
     src/project/ZipFile.h
     src/sword/ApprovedBible.h
@@ -343,6 +342,7 @@ set(HEADERS
     src/ui/HtmlEditorWidget.h
     src/ui/MonthCalendarWidget.h
     src/ui/ReadingPlanEditorDialog.h
+    src/ui/LabelFit.h
     src/ui/LeftPane.h
     src/ui/BiblePane.h
     src/ui/DailyWorkspaceState.h
@@ -357,6 +357,22 @@ set(HEADERS
     src/ui/VerseListCopyMenu.h
     src/ui/VerseContext.h
 )
+
+# The texts in the language of the user, and the names of the books of the Bible. Nearly
+# every source file asks for texts, so all programs and tests below are linked with it.
+add_library(verdad-texts STATIC
+    src/app/BookNames.cpp
+    src/app/BookNames.h
+    src/app/Translations.cpp
+    src/app/Translations.h
+    src/project/UnicodeText.cpp
+    src/project/UnicodeText.h
+)
+target_include_directories(verdad-texts PRIVATE ${CMAKE_SOURCE_DIR}/src)
+if(APPLE)
+    target_link_libraries(verdad-texts PUBLIC "-framework CoreFoundation")
+endif()
+link_libraries(verdad-texts)
 
 # --- Executable ---
 add_executable(verdad ${SOURCES} ${HEADERS})
@@ -633,6 +649,8 @@ if(BUILD_TESTING)
     list(REMOVE_ITEM SCRIPTURE_TEST_SOURCES src/bench_main.cpp)
     add_executable(verdad-scripture-tests
         tests/ScriptureReferenceTests.cpp
+        src/reading/ReadingPlanGenerator.cpp
+        src/reading/ReadingPlanUtils.cpp
         ${SCRIPTURE_TEST_SOURCES}
     )
     target_include_directories(verdad-scripture-tests PRIVATE
@@ -644,7 +662,10 @@ if(BUILD_TESTING)
     target_compile_definitions(verdad-scripture-tests PRIVATE
         $<TARGET_PROPERTY:verdad-bench,COMPILE_DEFINITIONS>
     )
-    add_test(NAME scripture-references COMMAND verdad-scripture-tests)
+    add_test(
+        NAME scripture-references
+        COMMAND verdad-scripture-tests ${CMAKE_SOURCE_DIR}/data/lang
+    )
 
     add_executable(verdad-morphology-tests
         tests/MorphologyTests.cpp
@@ -692,7 +713,7 @@ if(BUILD_TESTING)
     if(WIN32)
         target_compile_definitions(verdad-tag-tests PRIVATE NOMINMAX)
     endif()
-    add_test(NAME tag-manager COMMAND verdad-tag-tests)
+    add_test(NAME tag-manager COMMAND verdad-tag-tests ${CMAKE_SOURCE_DIR}/data/lang)
 
     add_executable(verdad-project-tests
         tests/ProjectDatabaseTests.cpp
@@ -701,7 +722,6 @@ if(BUILD_TESTING)
         src/project/Json.cpp
         src/project/ProjectDatabase.cpp
         src/project/ProjectRecord.cpp
-        src/project/UnicodeText.cpp
         src/project/VerseState.cpp
     )
     target_include_directories(verdad-project-tests PRIVATE
@@ -723,7 +743,6 @@ if(BUILD_TESTING)
         src/project/ProjectDatabase.cpp
         src/project/ProjectFolder.cpp
         src/project/ProjectRecord.cpp
-        src/project/UnicodeText.cpp
         src/project/VerseState.cpp
         src/project/ZipFile.cpp
     )
@@ -750,7 +769,6 @@ if(BUILD_TESTING)
         src/project/ProjectDatabase.cpp
         src/project/ProjectRecord.cpp
         src/project/Reviewer.cpp
-        src/project/UnicodeText.cpp
         src/project/VerseState.cpp
     )
     target_include_directories(verdad-review-tests PRIVATE
@@ -796,7 +814,6 @@ if(BUILD_TESTING)
         src/project/ProjectDatabase.cpp
         src/project/ProjectRecord.cpp
         src/project/Reviewer.cpp
-        src/project/UnicodeText.cpp
         src/project/VerseState.cpp
     )
     target_include_directories(verdad-drafting-tests PRIVATE
@@ -818,6 +835,34 @@ if(BUILD_TESTING)
         target_compile_definitions(verdad-drafting-tests PRIVATE NOMINMAX)
     endif()
     add_test(NAME ai-drafting COMMAND verdad-drafting-tests)
+
+    add_executable(verdad-translation-tests
+        tests/TranslationsTests.cpp
+        src/project/Digest.cpp
+        src/project/DraftText.cpp
+        src/project/GreekSource.cpp
+        src/project/Json.cpp
+        src/sword/LanguageNames.cpp
+    )
+    target_include_directories(verdad-translation-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+    )
+    target_link_libraries(verdad-translation-tests PRIVATE SQLite::SQLite3)
+    add_test(
+        NAME translations
+        COMMAND verdad-translation-tests ${CMAKE_SOURCE_DIR}/data/lang
+    )
+
+    add_executable(verdad-book-name-tests tests/BookNamesTests.cpp)
+    target_include_directories(verdad-book-name-tests PRIVATE
+        ${CMAKE_SOURCE_DIR}/src
+        ${VERDAD_SWORD_INCLUDE_DIRS}
+    )
+    target_link_libraries(verdad-book-name-tests PRIVATE sword_static)
+    add_test(
+        NAME book-names
+        COMMAND verdad-book-name-tests ${CMAKE_SOURCE_DIR}/data/lang
+    )
 
     # The server of the review page is tested with PHP, if it is installed.
     find_program(VERDAD_PHP php)
@@ -844,7 +889,6 @@ if(BUILD_TESTING)
             src/project/ProjectRecord.cpp
             src/project/Reviewer.cpp
             src/project/ReviewServer.cpp
-            src/project/UnicodeText.cpp
             src/project/VerseState.cpp
             src/project/ZipFile.cpp
         )
@@ -880,6 +924,16 @@ if(BUILD_TESTING)
             NAME greek-source-importer
             COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_SOURCE_DIR}/tests/test_import_greek_source_text.py
+        )
+        add_test(
+            NAME ui-translations
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/test_ui_translations.py
+        )
+        add_test(
+            NAME help-pages
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/test_help_pages.py
         )
         add_test(
             NAME review-page-texts
@@ -976,6 +1030,13 @@ function(verdad_append_copy_sword_common_data out_var destination)
     set(${out_var} ${commands} PARENT_SCOPE)
 endfunction()
 
+# The help pages: help.html and translation-guide.html in English, and for each other
+# language a version such as help.es.html.
+file(GLOB VERDAD_HELP_PAGES CONFIGURE_DEPENDS
+    "${CMAKE_SOURCE_DIR}/data/help*.html"
+    "${CMAKE_SOURCE_DIR}/data/translation-guide*.html"
+)
+
 # Copy runtime CSS asset into the build tree on every build invocation.
 add_custom_target(copy_runtime_assets ALL
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/data"
@@ -983,11 +1044,11 @@ add_custom_target(copy_runtime_assets ALL
             "${CMAKE_SOURCE_DIR}/data/master.css"
             "${CMAKE_BINARY_DIR}/data/master.css"
     COMMAND ${CMAKE_COMMAND} -E copy
-            "${CMAKE_SOURCE_DIR}/data/help.html"
-            "${CMAKE_BINARY_DIR}/data/help.html"
-    COMMAND ${CMAKE_COMMAND} -E copy
-            "${CMAKE_SOURCE_DIR}/data/translation-guide.html"
-            "${CMAKE_BINARY_DIR}/data/translation-guide.html"
+            ${VERDAD_HELP_PAGES}
+            "${CMAKE_BINARY_DIR}/data"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/data/lang"
+            "${CMAKE_BINARY_DIR}/data/lang"
     COMMAND ${CMAKE_COMMAND} -E copy
             "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
             "${CMAKE_BINARY_DIR}/data/masterRepoList.conf"
@@ -1013,12 +1074,13 @@ if(WIN32)
         DESTINATION .)
     install(FILES
         data/master.css
-        data/help.html
-        data/translation-guide.html
+        ${VERDAD_HELP_PAGES}
         data/masterRepoList.conf
         data/verdad_icon.png
         data/verdad_icon_128.png
         data/verdad_icon_24.png
+        DESTINATION data)
+    install(DIRECTORY data/lang
         DESTINATION data)
     install(DIRECTORY LICENSES
         DESTINATION .)
@@ -1034,14 +1096,13 @@ else()
     install(FILES
         LICENSE
         data/master.css
-        data/help.html
-        data/translation-guide.html
+        ${VERDAD_HELP_PAGES}
         data/masterRepoList.conf
         data/verdad_icon.png
         data/verdad_icon_128.png
         data/verdad_icon_24.png
         DESTINATION ${CMAKE_INSTALL_DATADIR}/verdad)
-    install(DIRECTORY LICENSES
+    install(DIRECTORY data/lang LICENSES
         DESTINATION ${CMAKE_INSTALL_DATADIR}/verdad)
     if(APPLE AND VERDAD_HAS_SWORD_COMMON_DATA)
         install(DIRECTORY "${VERDAD_SWORD_SHARE_DIR}/locales.d"
@@ -1261,10 +1322,10 @@ if(APPLE)
                 "${VERDAD_APP_RESOURCES}/verdad.icns"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/master.css"
                 "${VERDAD_APP_RESOURCES}/master.css"
-        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/help.html"
-                "${VERDAD_APP_RESOURCES}/help.html"
-        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/translation-guide.html"
-                "${VERDAD_APP_RESOURCES}/translation-guide.html"
+        COMMAND ${CMAKE_COMMAND} -E copy ${VERDAD_HELP_PAGES}
+                "${VERDAD_APP_RESOURCES}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/data/lang"
+                "${VERDAD_APP_RESOURCES}/lang"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
                 "${VERDAD_APP_RESOURCES}/masterRepoList.conf"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad_icon.png"
@@ -1332,10 +1393,10 @@ if(WIN32)
                 "${VERDAD_WIN_DIR}/verdad.exe"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/master.css"
                 "${VERDAD_WIN_DIR}/data/master.css"
-        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/help.html"
-                "${VERDAD_WIN_DIR}/data/help.html"
-        COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/translation-guide.html"
-                "${VERDAD_WIN_DIR}/data/translation-guide.html"
+        COMMAND ${CMAKE_COMMAND} -E copy ${VERDAD_HELP_PAGES}
+                "${VERDAD_WIN_DIR}/data"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/data/lang"
+                "${VERDAD_WIN_DIR}/data/lang"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/masterRepoList.conf"
                 "${VERDAD_WIN_DIR}/data/masterRepoList.conf"
         COMMAND ${CMAKE_COMMAND} -E copy "${CMAKE_SOURCE_DIR}/data/verdad_icon.png"

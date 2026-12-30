@@ -1,11 +1,14 @@
 #include "ui/ReviewPanel.h"
 
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "project/AgreedWords.h"
 #include "project/DraftText.h"
 #include "ui/BiblePane.h"
 #include "ui/FocusUtils.h"
 #include "ui/HtmlWidget.h"
+#include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/UiFontUtils.h"
@@ -61,33 +64,33 @@ std::string day(const std::string& madeAt) {
 std::string explanation(const VerseReview& review) {
     switch (review.result.state) {
     case VerseState::NoDraft:
-        return "There is no draft yet. You can write the verse here, or have it drafted with "
-               "\"Draft with AI\" in the Tools menu.";
+        return tr("There is no draft yet. You can write the verse here, or have it drafted with "
+                  "\"Draft with AI\" in the Tools menu.");
     case VerseState::Recheck:
-        return "The Greek text was corrected after this verse was approved. Compare them, and "
-               "approve the verse again.";
+        return tr("The Greek text was corrected after this verse was approved. Compare them, and "
+                  "approve the verse again.");
     case VerseState::ToSettle:
-        return "This verse still has to be settled: the reviewers chose different wordings, or a "
-               "question was answered and the person who asked hasn't agreed yet. Approve the "
-               "wording that should stay, or choose \"Final Decision\" under More.";
+        return tr("This verse still has to be settled: the reviewers chose different wordings, or "
+                  "a question was answered and the person who asked hasn't agreed yet. Approve the "
+                  "wording that should stay, or choose \"Final Decision\" under More.");
     case VerseState::Redraft:
-        return "This verse waits for a new draft. You can also write it here.";
+        return tr("This verse waits for a new draft. You can also write it here.");
     case VerseState::SecondReview:
         if (review.decided) {
             const int missing = review.approvals.needed - review.approvals.given;
             return review.approvals.isPartial() && missing > 1
-                       ? "This verse waits for the reviews of " + std::to_string(missing) +
-                             " other people."
-                       : "This verse waits for another person's review.";
+                       ? trn("This verse waits for the review of {n} other person.",
+                             "This verse waits for the reviews of {n} other people.", missing)
+                       : tr("This verse waits for another person's review.");
         }
         if (review.hiddenDecisions > 0) {
-            const bool several = review.approvals.given > 1;
-            return (several ? std::to_string(review.approvals.given) + " people have"
-                            : std::string("Somebody has")) +
-                   " reviewed this verse already. To get your own opinion, their " +
-                   (several ? "decisions are" : "decision is") + " shown only after yours.";
+            return trn("Somebody has reviewed this verse already. To get your own opinion, their "
+                       "decision is shown only after yours.",
+                       "{n} people have reviewed this verse already. To get your own opinion, "
+                       "their decisions are shown only after yours.",
+                       std::max(1, review.approvals.given));
         }
-        return "Somebody asks for your opinion about this verse.";
+        return tr("Somebody asks for your opinion about this verse.");
     case VerseState::ToReview:
     case VerseState::Approved:
         return "";
@@ -97,13 +100,18 @@ std::string explanation(const VerseReview& review) {
 
 const char* remarkText(VerseRemark::Kind kind) {
     switch (kind) {
-    case VerseRemark::Kind::Flag: return "asks for another look";
-    case VerseRemark::Kind::Rejection: return "rejected a draft";
-    case VerseRemark::Kind::Comment: return "comments";
-    case VerseRemark::Kind::FinalDecision: return "made a final decision";
-    case VerseRemark::Kind::WithDecision: return "decided";
+    case VerseRemark::Kind::Flag: return tr("asks for another look");
+    case VerseRemark::Kind::Rejection: return tr("rejected a draft");
+    case VerseRemark::Kind::Comment: return trc("Somebody comments", "comments");
+    case VerseRemark::Kind::FinalDecision: return tr("made a final decision");
+    case VerseRemark::Kind::WithDecision: return trc("Somebody decided", "decided");
     }
     return "";
+}
+
+/// The people who approved a wording, as a piece of a page.
+std::string approvedBy(const VerseWording& wording) {
+    return tr("approved by {people}", {{"people", htmlText(joined(wording.acceptedBy))}});
 }
 
 } // namespace
@@ -117,7 +125,7 @@ void ReviewPanel::on(Fl_Widget* widget) {
 ReviewPanel::ReviewPanel(VerdadApp* app,
                          std::shared_ptr<TranslationWorkspace> workspace,
                          int X, int Y, int W, int H)
-    : Fl_Group(X, Y, W, H, "Review")
+    : Fl_Group(X, Y, W, H, tr("Review"))
     , app_(app)
     , workspace_(std::move(workspace)) {
     build();
@@ -133,32 +141,36 @@ void ReviewPanel::build() {
     // Places are set in layout().
     project_ = new Fl_Button(x(), y(), 10, kRowH);
     on<&ReviewPanel::showMenu>(project_);
-    sync_ = new Fl_Button(x(), y(), kSyncW, kRowH, "Sync");
-    sync_->tooltip("Get new work from the review page, and send yours");
+    sync_ = new Fl_Button(x(), y(), kSyncW, kRowH, tr("Sync"));
+    sync_->tooltip(tr("Get new work from the review page, and send yours"));
     on<&ReviewPanel::sync>(sync_);
     filter_ = new Fl_Choice(x(), y(), 10, kRowH);
-    filter_->add("Show all verses|Waiting for me|Not approved yet|Needing a second look|Approved");
+    // In the order of the enum Filter.
+    for (const char* text : {tr("Show all verses"), tr("Waiting for me"), tr("Not approved yet"),
+                             tr("Needing a second look"), tr("Approved")}) {
+        filter_->add(text);
+    }
     filter_->value(static_cast<int>(Filter::WaitingForMe));
-    filter_->tooltip("Which verses the list and the arrows go to");
+    filter_->tooltip(tr("Which verses the list and the arrows go to"));
     on<&ReviewPanel::changeFilter>(filter_);
 
     bookChoice_ = new Fl_Choice(x(), y(), 10, kRowH);
     on<&ReviewPanel::changeBook>(bookChoice_);
     chapterChoice_ = new Fl_Choice(x(), y(), 10, kRowH);
-    chapterChoice_->tooltip("Chapter");
+    chapterChoice_->tooltip(tr("Chapter"));
     on<&ReviewPanel::changeChapter>(chapterChoice_);
     verseChoice_ = new Fl_Choice(x(), y(), 10, kRowH);
-    verseChoice_->tooltip("Verse");
+    verseChoice_->tooltip(tr("Verse"));
     on<&ReviewPanel::changeVerse>(verseChoice_);
     back_ = new Fl_Button(x(), y(), kNavW, kRowH, "@<-");
     on<&ReviewPanel::goBack>(back_);
     on_ = new Fl_Button(x(), y(), kNavW, kRowH, "@->");
     on<&ReviewPanel::goOn>(on_);
-    list_ = new Fl_Button(x(), y(), kListW, kRowH, "List");
-    list_->tooltip("Show the verses of the chapter");
+    list_ = new Fl_Button(x(), y(), kListW, kRowH, tr("List"));
+    list_->tooltip(tr("Show the verses of the chapter"));
     on<&ReviewPanel::showList>(list_);
-    compare_ = new Fl_Button(x(), y(), kCompareW, kRowH, "Compare");
-    compare_->tooltip("Show the drafts of different AI models for the chapter side by side");
+    compare_ = new Fl_Button(x(), y(), kCompareW, kRowH, tr("Compare"));
+    compare_->tooltip(tr("Show the drafts of different AI models for the chapter side by side"));
     on<&ReviewPanel::showComparison>(compare_);
 
     page_ = new HtmlWidget(x(), y(), 10, 10);
@@ -185,32 +197,32 @@ void ReviewPanel::build() {
     checks_->align(FL_ALIGN_LEFT | FL_ALIGN_TOP | FL_ALIGN_INSIDE | FL_ALIGN_WRAP |
                    FL_ALIGN_CLIP);
     noteInput_ = new Fl_Input(x(), y(), 10, kRowH);
-    noteInput_->tooltip("A note for the other reviewers and for the next draft. It is saved "
-                        "with your decision.");
-    reasons_ = new Fl_Menu_Button(x(), y(), kReasonsW, kRowH, "Reason");
-    reasons_->tooltip("What the note or your change is about");
+    noteInput_->tooltip(tr("A note for the other reviewers and for the next draft. It is saved "
+                           "with your decision."));
+    reasons_ = new Fl_Menu_Button(x(), y(), kReasonsW, kRowH, tr("Reason"));
+    reasons_->tooltip(tr("What the note or your change is about"));
     for (const auto& reason : kReviewReasons) {
-        reasons_->add(reason.label, 0, nullptr, nullptr, FL_MENU_TOGGLE);
+        reasons_->add(tr(reason.label), 0, nullptr, nullptr, FL_MENU_TOGGLE);
     }
     on<&ReviewPanel::showReasons>(reasons_);
     letters_->setInputs({wording_, noteInput_});
-    approve_ = new Fl_Button(x(), y(), 10, kRowH, "Approve");
-    approve_->tooltip("Approve the wording above as it is now (Ctrl+Enter)");
+    approve_ = new Fl_Button(x(), y(), 10, kRowH, tr("Approve"));
+    approve_->tooltip(tr("Approve the wording above as it is now (Ctrl+Enter)"));
     on<&ReviewPanel::approve>(approve_);
-    flag_ = new Fl_Button(x(), y(), 10, kRowH, "Ask Somebody");
-    flag_->tooltip("Ask for another person's opinion. Write your question in the note.");
+    flag_ = new Fl_Button(x(), y(), 10, kRowH, tr("Ask Somebody"));
+    flag_->tooltip(tr("Ask for another person's opinion. Write your question in the note."));
     on<&ReviewPanel::askForAnotherLook>(flag_);
-    more_ = new Fl_Menu_Button(x(), y(), kMoreW, kRowH, "More");
+    more_ = new Fl_Menu_Button(x(), y(), kMoreW, kRowH, tr("More"));
     auto add = [this](const char* text, int flags, void (*callback)(Fl_Widget*, void*)) {
         more_->add(text, 0, callback, this, flags);
     };
-    add("Reject This Draft", 0,
+    add(tr("Reject This Draft"), 0,
         [](Fl_Widget*, void* data) { static_cast<ReviewPanel*>(data)->rejectDraft(); });
-    add("Save the Note as a Comment", 0,
+    add(tr("Save the Note as a Comment"), 0,
         [](Fl_Widget*, void* data) { static_cast<ReviewPanel*>(data)->addComment(); });
-    add("Final Decision...", FL_MENU_DIVIDER,
+    add(tr("Final Decision..."), FL_MENU_DIVIDER,
         [](Fl_Widget*, void* data) { static_cast<ReviewPanel*>(data)->decideFinally(); });
-    add("Undo My Changes", 0,
+    add(tr("Undo My Changes"), 0,
         [](Fl_Widget*, void* data) { static_cast<ReviewPanel*>(data)->undoChanges(); });
     editing_->end();
     editing_->hide();
@@ -227,10 +239,12 @@ void ReviewPanel::layout() {
     const int left = x() + kGap;
     const int width = std::max(60, w() - 2 * kGap);
     int top = y() + kGap;
-    const int filterW = std::min(190, (width - kSyncW) / 2);
-    const int projectW = std::max(20, width - filterW - kSyncW - 2 * kGap);
+    const int syncW = fittingWidth(*sync_, kSyncW);
+    const int filterW =
+        std::min(std::max(190, 190 * filter_->textsize() / 14), (width - syncW) / 2);
+    const int projectW = std::max(20, width - filterW - syncW - 2 * kGap);
     project_->resize(left, top, projectW, kRowH);
-    sync_->resize(left + projectW + kGap, top, kSyncW, kRowH);
+    sync_->resize(left + projectW + kGap, top, syncW, kRowH);
     filter_->resize(left + width - filterW, top, filterW, kRowH);
 
     top += kRowH + kGap;
@@ -240,8 +254,8 @@ void ReviewPanel::layout() {
         widget->resize(right, top, wanted, kRowH);
         right -= kGap;
     };
-    fromRight(compare_, kCompareW);
-    fromRight(list_, kListW);
+    fromRight(compare_, fittingWidth(*compare_, kCompareW));
+    fromRight(list_, fittingWidth(*list_, kListW));
     fromRight(on_, kNavW);
     fromRight(back_, kNavW);
     fromRight(verseChoice_, kNumberW);
@@ -395,11 +409,12 @@ void ReviewPanel::workChanged() {
 
 void ReviewPanel::fillChoices() {
     const auto& folder = workspace_->folder();
-    setPlainLabel(project_, folder.isOpen() ? folder.info().name + " \xE2\x96\xBE"
-                                            : "Project \xE2\x96\xBE");
-    const std::string tip = folder.isOpen() ? "The project is in the folder\n" +
-                                                  folder.path().u8string()
-                                            : "Make or open a translation project";
+    setPlainLabel(project_, (folder.isOpen() ? folder.info().name : tr("Project")) +
+                                std::string(" \xE2\x96\xBE"));
+    const std::string tip = folder.isOpen()
+                                ? tr("The project is in the folder\n{folder}",
+                                     {{"folder", folder.path().u8string()}})
+                                : tr("Make or open a translation project");
     project_->copy_tooltip(tip.c_str());
     letters_->showFor(folder.isOpen() ? folder.info().language : "");
 
@@ -412,7 +427,7 @@ void ReviewPanel::fillChoices() {
     for (auto* widget : needProject) isReady() ? widget->activate() : widget->deactivate();
     if (!isReady()) return;
     for (std::size_t i = 0; i < books.size(); ++i) {
-        bookChoice_->add(books[i].name.c_str());
+        bookChoice_->add(referenceText(books[i].name).c_str());
         if (books[i].number != chapter_ / 1000) continue;
         bookChoice_->value(static_cast<int>(i));
         for (int c = 1; c <= books[i].chapters; ++c) chapterChoice_->add(std::to_string(c).c_str());
@@ -624,7 +639,7 @@ void ReviewPanel::renderAll(bool keepPosition) {
 
 std::string ReviewPanel::messagePage(const std::string& message) const {
     return "<html><body><div class=\"review\"><p>" + htmlText(message) + "</p><p>" +
-           link("menu:", "Open the Project menu") + "</p></div></body></html>";
+           link("menu:", tr("Open the Project menu")) + "</p></div></body></html>";
 }
 
 std::string ReviewPanel::listPage() const {
@@ -642,10 +657,14 @@ std::string ReviewPanel::listPage() const {
         waiting += item.waitsForMe;
     }
     const std::string name = workspace_->reference(chapter_ * 1000 + 1);
-    html << "<h3 class=\"review-title\">" << htmlText(name.substr(0, name.rfind(':')))
-         << "</h3><div class=\"review-state\">" << approved << " of "
-         << countedText(static_cast<int>(items.size()), "verse", "verses") << " approved, "
-         << waiting << " waiting for you</div>";
+    html << "<h3 class=\"review-title\">"
+         << htmlText(referenceText(name.substr(0, name.rfind(':'))))
+         << "</h3><div class=\"review-state\">"
+         << trn("{approved} of {n} verse approved, {waiting} waiting for you",
+                "{approved} of {n} verses approved, {waiting} waiting for you",
+                static_cast<long long>(items.size()),
+                {{"approved", std::to_string(approved)}, {"waiting", std::to_string(waiting)}})
+         << "</div>";
 
     int shown = 0;
     for (const auto& item : items) {
@@ -658,20 +677,24 @@ std::string ReviewPanel::listPage() const {
              << "\"><a class=\"review-open\" href=\"verse:" << item.verse
              << "\"><span class=\"review-number\">" << number << "</span> " << htmlText(text)
              << " <span class=\"review-state\">" << verseStateText(item.state, item.approvals)
-             << (unfinished_.count(item.verse) ? ", with your unfinished changes" : "")
+             << (unfinished_.count(item.verse)
+                     ? std::string(", ") + tr("with your unfinished changes")
+                     : "")
              << "</span></a></div>";
     }
     if (shown == 0) {
-        html << "<p>No verse of this chapter is in the list \"" << htmlText(filter_->text())
-             << "\".</p>";
+        const auto verseLink = [this](int verse) {
+            return TextValues{{"verse", link("verse:" + std::to_string(verse),
+                                             referenceText(workspace_->reference(verse)))}};
+        };
+        html << "<p>"
+             << tr("No verse of this chapter is in the list \"{list}\".",
+                   {{"list", htmlText(filter_->text())}})
+             << "</p>";
         if (const int next = findVerse(chapter_ * 1000 + 999, 1)) {
-            html << "<p>The next one is " << link("verse:" + std::to_string(next),
-                                                 workspace_->reference(next))
-                 << ".</p>";
+            html << "<p>" << tr("The next one is {verse}.", verseLink(next)) << "</p>";
         } else if (const int before = findVerse(chapter_ * 1000, -1)) {
-            html << "<p>The last one is " << link("verse:" + std::to_string(before),
-                                                 workspace_->reference(before))
-                 << ".</p>";
+            html << "<p>" << tr("The last one is {verse}.", verseLink(before)) << "</p>";
         }
     }
     html << "</div></body></html>";
@@ -692,16 +715,19 @@ std::vector<ReviewPanel::Column> ReviewPanel::columns() const {
     };
     for (auto& drafts : reviewer().draftColumns(first, last)) {
         const std::string age = std::to_string(drafts.age);
-        const std::string title = drafts.model + (drafts.age == 0   ? ""
-                                                  : drafts.age == 1 ? " (the draft before)"
-                                                                    : " (" + age + " drafts before)");
+        const TextValues model{{"model", drafts.model}};
+        const std::string title =
+            drafts.age == 0   ? drafts.model
+            : drafts.age == 1 ? tr("{model} (the draft before)", model)
+                              : trn("{model} ({n} draft before)", "{model} ({n} drafts before)",
+                                    drafts.age, model);
         add(Column::Kind::Drafts, "draft:" + age + ":" + drafts.model, title, drafts.usual)
             .drafts = std::move(drafts);
     }
     const auto results = workspace_->project().verseResults(first, last);
     if (std::any_of(results.begin(), results.end(),
                     [](const auto& item) { return !item.second.text.empty(); })) {
-        add(Column::Kind::Approved, "approved", "Approved", false);
+        add(Column::Kind::Approved, "approved", tr("Approved"), false);
     }
     for (const auto& module : workspace_->shownBibles()) {
         add(Column::Kind::Bible, "bible:" + module, module, false);
@@ -745,25 +771,30 @@ std::string ReviewPanel::comparisonPage() const {
     std::ostringstream html;
     html << "<html><body><div class=\"review\">" << notice_;
     const std::string name = workspace_->reference(chapter_ * 1000 + 1);
-    html << "<h3 class=\"review-title\">" << htmlText(name.substr(0, name.rfind(':')))
-         << ", side by side</h3>";
+    html << "<h3 class=\"review-title\">"
+         << tr("{chapter}, side by side",
+               {{"chapter", htmlText(referenceText(name.substr(0, name.rfind(':'))))}})
+         << "</h3>";
     if (models < 2) {
-        html << "<p>" << (models == 0 ? "There are no drafts of this chapter yet."
-                                      : "Only one AI model has drafted this chapter.")
-             << " To compare models, open \"Draft with AI\" in the Tools menu, check the models "
-                "in the AI Settings, and draft the chapter.</p>";
+        html << "<p>" << (models == 0 ? tr("There are no drafts of this chapter yet.")
+                                      : tr("Only one AI model has drafted this chapter."))
+             << " "
+             << tr("To compare models, open \"Draft with AI\" in the Tools menu, check the models "
+                   "in the AI Settings, and draft the chapter.")
+             << "</p>";
     } else {
         const auto wordings = std::count_if(all.begin(), all.end(), [](const Column& column) {
             return column.kind != Column::Kind::Bible;
         });
-        html << "<div class=\"review-state\">Click a wording to open its verse with that wording. "
-             << (wordings > 2 ? "Where a wording is much like the first one, the words that differ "
-                                "from it are marked."
-                              : "Where two wordings are much alike, the words that differ are "
-                                "marked.")
+        html << "<div class=\"review-state\">"
+             << tr("Click a wording to open its verse with that wording.") << " "
+             << (wordings > 2 ? tr("Where a wording is much like the first one, the words that "
+                                   "differ from it are marked.")
+                              : tr("Where two wordings are much alike, the words that differ are "
+                                   "marked."))
              << "</div>";
     }
-    html << "<p>" << link("columns:", "Choose what to show") << "</p>";
+    html << "<p>" << link("columns:", tr("Choose what to show")) << "</p>";
     if (all.empty()) return html.str() + "</div></body></html>";
 
     const auto verses = workspace_->greek().verses(chapter_ * 1000, chapter_ * 1000 + 999);
@@ -780,8 +811,11 @@ std::string ReviewPanel::comparisonPage() const {
             const auto count = static_cast<int>(column.drafts.drafts.size());
             int problems = 0;
             for (const auto& item : column.drafts.drafts) problems += !item.second.problems.empty();
-            head += "<div class=\"review-state\">" + countedText(count, "verse", "verses");
-            if (problems > 0) head += ", " + std::to_string(problems) + " with something to look at";
+            head += "<div class=\"review-state\">" + trn("{n} verse", "{n} verses", count);
+            if (problems > 0) {
+                head += ", " + trn("{n} with something to look at",
+                                   "{n} with something to look at", problems);
+            }
             head += "</div>";
         }
         head += "</th>";
@@ -814,7 +848,8 @@ std::string ReviewPanel::comparisonPage() const {
         const std::string number = std::to_string(verse % 1000);
         // Rows have no place of their own on the page, so the cell has the name.
         html << "<tr" << (verse == selected_ ? " class=\"review-selected\"" : "")
-             << "><td id=\"v" << number << "\" class=\"comparison-number\"><a class=\"review-open\" href=\"verse:" << verse
+             << "><td id=\"v" << number
+             << "\" class=\"comparison-number\"><a class=\"review-open\" href=\"verse:" << verse
              << "\"><span class=\"review-number\">" << number << "</span></a>";
         if (result.state != VerseState::NoDraft && result.state != VerseState::ToReview) {
             html << "<div class=\"review-state\">"
@@ -838,14 +873,15 @@ std::string ReviewPanel::comparisonPage() const {
                  << "\">" << markedHtml(markFewChanges(texts[i], texts[other])) << "</a>";
             if (isDraft) {
                 const VerseWording& wording = draft->second;
-                if (wording.rejected) html << " <span class=\"review-state\">rejected</span>";
+                if (wording.rejected) {
+                    html << " <span class=\"review-state\">" << tr("rejected") << "</span>";
+                }
                 if (!wording.acceptedBy.empty()) {
-                    html << " <span class=\"review-state\">approved by "
-                         << htmlText(joined(wording.acceptedBy)) << "</span>";
+                    html << " <span class=\"review-state\">" << approvedBy(wording) << "</span>";
                 }
                 for (const auto& problem : wording.problems) {
                     html << "<div class=\"" << (problem.serious ? "review-problem" : "review-note")
-                         << "\">" << htmlText(problem.message) << "</div>";
+                         << "\">" << htmlText(draftProblemText(problem.message)) << "</div>";
                 }
             }
             html << "</td>";
@@ -862,7 +898,7 @@ std::string ReviewPanel::versePage() const {
     if (!workspace_->trouble().empty()) {
         html << "<div class=\"review-problem\">" << htmlText(workspace_->trouble()) << "</div>";
     }
-    html << "<h3 class=\"review-title\">" << htmlText(workspace_->reference(verse_))
+    html << "<h3 class=\"review-title\">" << htmlText(referenceText(workspace_->reference(verse_)))
          << " <span class=\"review-state\">"
          << verseStateText(review_.result.state, review_.approvals) << "</span></h3>";
     const std::string about = explanation(review_);
@@ -872,21 +908,23 @@ std::string ReviewPanel::versePage() const {
     const auto agreed = wordingsOf(workspace_->project());
     for (const auto& word : workspace_->greek().words(verse_)) {
         const std::string details = word.lemma + " (" + word.strong + "): " + word.gloss +
-                                    (word.parsing.empty() ? "" : "\n" + word.parsing);
+                                    (word.parsing.empty() ? "" : "\n" + word.parsingText());
         html << "<span class=\"review-word\"><a class=\"review-greek-word\" href=\"strongs:"
              << htmlText(word.strong) << "\" title=\"" << htmlText(details) << "\">"
              << htmlText(word.text) << "</a><br/><span class=\"review-gloss\">"
-             << htmlText(word.shortGloss("en"));
+             << htmlText(word.shortGloss(uiLanguage()));
         // The wording that was agreed on, or a way to add one.
         const auto entries = agreed.find(word.strong);
         if (entries == agreed.end() && word.hasContent) {
             html << " <a class=\"review-add\" href=\"word:" << htmlText(word.strong)
-                 << "\" title=\"Agree on a wording for " << htmlText(word.lemma) << "\">+</a>";
+                 << "\" title=\""
+                 << htmlText(tr("Agree on a wording for {word}", {{"word", word.lemma}}))
+                 << "\">+</a>";
         }
         html << "</span>";
         if (entries != agreed.end()) {
             html << "<br/><a class=\"review-agreed\" href=\"word:" << htmlText(word.strong)
-                 << "\" title=\"In the list of agreed words\">";
+                 << "\" title=\"" << htmlText(tr("In the list of agreed words")) << "\">";
             for (std::size_t i = 0; i < entries->second.size(); ++i) {
                 html << (i ? " / " : "") << htmlText(entries->second[i].wording)
                      << (entries->second[i].agreed ? "" : "?");
@@ -914,10 +952,10 @@ std::string ReviewPanel::versePage() const {
     }
 
     if (!review_.wordings.empty()) {
-        html << "<h4 class=\"review-heading\">Wordings</h4>";
+        html << "<h4 class=\"review-heading\">" << tr("Wordings") << "</h4>";
         if (review_.wordings.size() > 1) {
-            html << "<div class=\"review-state\">Marked words differ from the wording below "
-                    "them.</div>";
+            html << "<div class=\"review-state\">"
+                 << tr("Marked words differ from the wording below them.") << "</div>";
         }
     }
     for (std::size_t i = 0; i < review_.wordings.size(); ++i) {
@@ -929,24 +967,25 @@ std::string ReviewPanel::versePage() const {
         html << markedHtml(item.isDraft ? markFewChanges(item.text, below)
                                         : markChanges(item.text, below));
         html << " <span class=\"review-state\">"
-             << (item.isDraft ? "draft by " : "by ") << htmlText(item.author) << ", "
-             << day(item.madeAt);
-        if (item.rejected) html << ", rejected";
-        if (!item.acceptedBy.empty()) {
-            html << ", approved by " << htmlText(joined(item.acceptedBy));
-        }
+             << tr(item.isDraft ? trLater("draft by {author}") : trLater("by {author}"),
+                   {{"author", htmlText(item.author)}})
+             << ", " << day(item.madeAt);
+        if (item.rejected) html << ", " << tr("rejected");
+        if (!item.acceptedBy.empty()) html << ", " << approvedBy(item);
         html << "</span>";
         if (review_.wordings.size() > 1 || !item.rejected) {
-            html << " " << link("use:" + item.id, "Use");
+            html << " " << link("use:" + item.id, trc("Use this wording", "Use"));
         }
         html << "</div>";
         for (const auto& problem : item.problems) {
             html << "<div class=\"" << (problem.serious ? "review-problem" : "review-note")
-                 << "\">" << htmlText(problem.message) << "</div>";
+                 << "\">" << htmlText(draftProblemText(problem.message)) << "</div>";
         }
     }
 
-    if (!review_.remarks.empty()) html << "<h4 class=\"review-heading\">Notes</h4>";
+    if (!review_.remarks.empty()) {
+        html << "<h4 class=\"review-heading\">" << tr("Notes") << "</h4>";
+    }
     for (const auto& remark : review_.remarks) {
         html << "<div class=\"review-line\"><span class=\"review-number\">"
              << htmlText(remark.author) << "</span> " << remarkText(remark.kind);
@@ -957,7 +996,7 @@ std::string ReviewPanel::versePage() const {
         html << " <span class=\"review-state\">" << day(remark.madeAt) << "</span></div>";
     }
     if (!around.empty()) {
-        html << "<h4 class=\"review-heading\">Before and after</h4>" << around;
+        html << "<h4 class=\"review-heading\">" << tr("Before and after") << "</h4>" << around;
     }
     html << "</div></body></html>";
     return html.str();
@@ -974,12 +1013,12 @@ void ReviewPanel::showChecks() {
              checkDraft({verse_ % 1000, text, {}}, language,
                         workspace_->greek().verseText(verse_),
                         workspace_->bibleText(kEnglishModule, verse_))) {
-            message += (message.empty() ? "" : ". ") + problem.message;
+            message += (message.empty() ? "" : ". ") + draftProblemText(problem.message);
             serious = serious || problem.serious;
         }
     }
     if (message.empty() && !baseText_.empty() && text != baseText_) {
-        message = "Changed from the wording you started with";
+        message = tr("Changed from the wording you started with");
     }
     checks_->labelcolor(serious ? app_->themePalette().danger : FL_FOREGROUND_COLOR);
     setPlainLabel(checks_, message);
@@ -1091,10 +1130,10 @@ void ReviewPanel::showReasons() {
     std::vector<std::string> labels;
     for (const auto& reason : note().reasons) labels.push_back(reviewReasonLabel(reason));
     const int count = static_cast<int>(labels.size());
-    reasons_->copy_label(count == 0   ? "Reason"
+    reasons_->copy_label(count == 0   ? tr("Reason")
                          : count == 1 ? labels[0].c_str()
-                                      : countedText(count, "reason", "reasons").c_str());
-    reasons_->copy_tooltip(count == 0 ? "What the note or your change is about"
+                                      : trn("{n} reason", "{n} reasons", count).c_str());
+    reasons_->copy_tooltip(count == 0 ? tr("What the note or your change is about")
                                       : joined(labels).c_str());
     reasons_->redraw();
 }
@@ -1117,7 +1156,8 @@ bool ReviewPanel::needsNote(const char* why) {
     return false;
 }
 
-void ReviewPanel::finish(bool saved, const std::string& error, const std::string& what) {
+/// What was done names the verse with {verse}.
+void ReviewPanel::finish(bool saved, const std::string& error, const char* what) {
     if (!saved) {
         fl_alert("%s", error.c_str());
         return;
@@ -1130,21 +1170,23 @@ void ReviewPanel::finish(bool saved, const std::string& error, const std::string
 
     const ReviewItem item = reviewer().items(verse, verse).at(0);
     const VerseState state = item.state;
-    std::string text = what;
+    std::string text = tr(what, {{"verse", link("verse:" + std::to_string(verse),
+                                                referenceText(workspace_->reference(verse)))}});
+    const auto add = [&text](const std::string& more) { text += " " + htmlText(more); };
     if (state == VerseState::SecondReview && item.approvals.isPartial()) {
-        text += ". It has " + verseStateText(state, item.approvals) + " now";
+        add(tr("It has {given} of {needed} approvals now.",
+               {{"given", std::to_string(item.approvals.given)},
+                {"needed", std::to_string(item.approvals.needed)}}));
     } else if (state == VerseState::SecondReview) {
-        text += ". It waits for another person now";
+        add(tr("It waits for another person now."));
     } else if (state == VerseState::ToSettle) {
-        text += ". It still has to be settled with the others";
+        add(tr("It still has to be settled with the others."));
     } else if (state != VerseState::Approved && state != VerseState::Redraft) {
-        text += " (" + verseStateText(state, item.approvals) + ")";
+        add("(" + verseStateText(state, item.approvals) + ")");
     }
     const int next = findVerse(verse, 1);
-    if (!next) text += ". There are no more verses in this list after it";
-    notice_ = "<div class=\"review-notice\">" +
-              link("verse:" + std::to_string(verse), workspace_->reference(verse)) + " " +
-              htmlText(text) + ".</div>";
+    if (!next) add(tr("There are no more verses in this list after it."));
+    notice_ = "<div class=\"review-notice\">" + text + "</div>";
     goToVerse(next ? next : verse, true);
 }
 
@@ -1152,23 +1194,23 @@ void ReviewPanel::approve() {
     if (!verse_ || !workspace_->askPerson()) return;
     Reviewer person = reviewer();
     const bool saved = person.approve(verse_, baseId_, wording_->text(), note());
-    finish(saved, person.lastError(), "is approved by you");
+    finish(saved, person.lastError(), trLater("{verse} is approved by you."));
 }
 
 void ReviewPanel::askForAnotherLook() {
-    if (!verse_ || !needsNote("Write your question in the note first.") ||
+    if (!verse_ || !needsNote(tr("Write your question in the note first.")) ||
         !workspace_->askPerson()) {
         return;
     }
     Reviewer person = reviewer();
     const bool saved = person.flag(verse_, baseId_, note());
-    finish(saved, person.lastError(), "has your question now");
+    finish(saved, person.lastError(), trLater("{verse} has your question now."));
 }
 
 void ReviewPanel::rejectDraft() {
     if (!verse_ ||
-        !needsNote("Write in the note what is wrong with the draft first. The AI is given your "
-                   "note, so that the next draft can be better.") ||
+        !needsNote(tr("Write in the note what is wrong with the draft first. The AI is given your "
+                      "note, so that the next draft can be better.")) ||
         !workspace_->askPerson()) {
         return;
     }
@@ -1181,16 +1223,16 @@ void ReviewPanel::rejectDraft() {
         saveUnfinished();
         verse_ = 0;
         workspace_->workDone();
-        notice_ = "<div class=\"review-notice\">You rejected a draft of this verse. Here is "
-                  "another one.</div>";
+        notice_ = std::string("<div class=\"review-notice\">") +
+                  tr("You rejected a draft of this verse. Here is another one.") + "</div>";
         goToVerse(verse, true);
         return;
     }
-    finish(saved, person.lastError(), "waits for a new draft now");
+    finish(saved, person.lastError(), trLater("{verse} waits for a new draft now."));
 }
 
 void ReviewPanel::addComment() {
-    if (!verse_ || !needsNote("Write your comment in the note first.") ||
+    if (!verse_ || !needsNote(tr("Write your comment in the note first.")) ||
         !workspace_->askPerson()) {
         return;
     }
@@ -1204,20 +1246,20 @@ void ReviewPanel::addComment() {
 }
 
 void ReviewPanel::decideFinally() {
-    if (!verse_ || !workspace_->mayManage("make final decisions") ||
-        !needsNote("Write the reason for the final decision in the note first.") ||
+    if (!verse_ ||
+        !workspace_->mayManage(tr("In this project, only administrators of the review page can "
+                                  "make final decisions.")) ||
+        !needsNote(tr("Write the reason for the final decision in the note first.")) ||
         !workspace_->askPerson()) {
         return;
     }
-    if (fl_choice("Approve %s with the wording in the editor, in place of everybody's "
-                  "decisions?",
-                  "Cancel", "Final Decision", nullptr,
-                  workspace_->reference(verse_).c_str()) != 1) {
-        return;
-    }
+    const std::string question =
+        tr("Approve {verse} with the wording in the editor, in place of everybody's decisions?",
+           {{"verse", referenceText(workspace_->reference(verse_))}});
+    if (fl_choice("%s", tr("Cancel"), tr("Final Decision"), nullptr, question.c_str()) != 1) return;
     Reviewer person = reviewer();
     const bool saved = person.decideFinally(verse_, baseId_, wording_->text(), note().text);
-    finish(saved, person.lastError(), "is approved by your final decision");
+    finish(saved, person.lastError(), trLater("{verse} is approved by your final decision."));
 }
 
 void ReviewPanel::undoChanges() {

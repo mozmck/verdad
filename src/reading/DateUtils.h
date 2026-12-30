@@ -1,6 +1,8 @@
 #ifndef VERDAD_READING_DATE_UTILS_H
 #define VERDAD_READING_DATE_UTILS_H
 
+#include "app/Translations.h"
+
 #include <algorithm>
 #include <cstdio>
 #include <ctime>
@@ -148,24 +150,35 @@ inline bool isIsoDateInRange(const std::string& text) {
 }
 
 inline std::string monthName(int month) {
-    static const char* kMonths[] = {
-        "January", "February", "March", "April", "May", "June",
-        "July", "August", "September", "October", "November", "December"
+    static constexpr const char* kMonths[] = {
+        trLater("January"), trLater("February"), trLater("March"), trLater("April"),
+        trLater("May"), trLater("June"), trLater("July"), trLater("August"),
+        trLater("September"), trLater("October"), trLater("November"), trLater("December")
     };
     if (month < 1 || month > 12) return "";
-    return kMonths[month - 1];
+    return tr(kMonths[month - 1]);
+}
+
+/// "December 30"
+inline std::string formatMonthAndDay(const Date& date) {
+    return tr("{month} {day}",
+              {{"month", monthName(date.month)}, {"day", std::to_string(date.day)}});
 }
 
 inline std::string formatLongDate(const Date& date) {
     std::string month = monthName(date.month);
     if (month.empty()) return formatIsoDate(date);
-    return month + " " + std::to_string(date.day) + ", " + std::to_string(date.year);
+    return tr("{month} {day}, {year}", {{"month", month},
+                                        {"day", std::to_string(date.day)},
+                                        {"year", std::to_string(date.year)}});
 }
 
 inline std::string addEllipsis(const std::string& text, size_t limit) {
     if (text.size() <= limit) return text;
-    if (limit <= 3) return text.substr(0, limit);
-    return text.substr(0, limit - 3) + "...";
+    size_t end = limit <= 3 ? limit : limit - 3;
+    // Don't cut a letter in two.
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80) --end;
+    return text.substr(0, end) + (limit <= 3 ? "" : "...");
 }
 
 } // namespace reading

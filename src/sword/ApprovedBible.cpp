@@ -1,5 +1,6 @@
 #include "sword/ApprovedBible.h"
 
+#include "app/Translations.h"
 #include "project/FileUtils.h"
 
 #include <filemgr.h>
@@ -224,10 +225,12 @@ bool ApprovedBible::makeFiles(const std::string& name) {
     const fs::path data = dataFolder(folder_, name);
     std::error_code problem;
     fs::create_directories(data, problem);
-    if (problem) return fail("Can't make the folder " + data.u8string() + ".");
+    if (problem) {
+        return fail(tr("The folder {folder} can't be made.", {{"folder", data.u8string()}}));
+    }
     sword::RawText::createModule(data.string().c_str(), kVersification);
     if (!fs::file_size(data / "nt.vss", problem) || problem) {
-        return fail("Can't write in the folder " + data.u8string() + ".");
+        return fail(tr("Can't write in the folder {folder}.", {{"folder", data.u8string()}}));
     }
     known_ = name;
     contents_.clear();
@@ -289,7 +292,9 @@ bool ApprovedBible::write(const std::string& name,
     sword::RawText module(dataFolder(folder_, name).string().c_str(), name.c_str(), "", nullptr,
                           sword::ENC_UTF8, sword::DIRECTION_LTR, sword::FMT_OSIS, "",
                           kVersification);
-    if (!module.isWritable()) return fail("The Bible module " + name + " can't be written.");
+    if (!module.isWritable()) {
+        return fail(tr("The Bible module {name} can't be written.", {{"name", name}}));
+    }
     sword::VerseKey key = newKey();
     for (const auto& [verse, text] : different) {
         if (!setKey(key, verse)) continue;
@@ -298,7 +303,8 @@ bool ApprovedBible::write(const std::string& name,
         else module.setEntry(text.c_str(), static_cast<long>(text.size()));
         // SWORD doesn't say when the disk is full.
         if (text != module.getRawEntry()) {
-            return fail("The Bible module " + name + " can't be written. Is the disk full?");
+            return fail(tr("The Bible module {name} can't be written. Is the disk full?",
+                           {{"name", name}}));
         }
         if (text.empty()) contents_.erase(verse);
         else contents_[verse] = text;
@@ -313,7 +319,7 @@ bool ApprovedBible::update(const Project& project,
     changes = {};
     error_.clear();
     if (folder_.empty() || project.id.empty() || !isUsableName(project.name)) {
-        return fail("The Bible module needs a short name.");
+        return fail(tr("The Bible module needs a short name."));
     }
     const std::string file = lowered(project.name);
     bool here = false;       // its files are here
@@ -323,8 +329,9 @@ bool ApprovedBible::update(const Project& project,
         const bool own = module.projectId == project.id;
         if (lowered(module.name) == file) {
             if (!own) {
-                return fail("There is another module with the short name " + module.name +
-                            ". Choose a different one with Bible Module in the Project menu.");
+                return fail(tr("There is another module with the short name {name}. Choose a "
+                               "different one with Bible Module in the Project menu.",
+                               {{"name", module.name}}));
             }
             here = true;
             named = module.name == project.name;
@@ -368,7 +375,9 @@ bool ApprovedBible::remove(const std::string& projectId, Changes& changes) {
     for (const auto& module : installed()) {
         if (projectId.empty() || module.projectId != projectId) continue;
         const fs::path file = configurationFile(folder_, module.name);
-        if (!fs::remove(file, problem)) return fail("Can't remove the file " + file.u8string() + ".");
+        if (!fs::remove(file, problem)) {
+            return fail(tr("Can't remove the file {file}.", {{"file", file.u8string()}}));
+        }
         own.push_back(module.name);
     }
     changes.modules = !own.empty();

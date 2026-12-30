@@ -1,7 +1,10 @@
 #include "ui/TagPanel.h"
 
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "ui/BiblePane.h"
+#include "ui/LabelFit.h"
 #include "sword/SwordManager.h"
 #include "tags/TagManager.h"
 #include "ui/LeftPane.h"
@@ -32,7 +35,7 @@
 namespace verdad {
 namespace {
 
-constexpr const char* kTopLevelLabel = "(Top level)";
+constexpr const char* kTopLevelLabel = trLater("(Top level)");
 constexpr size_t kMaxRangePreviewVerses = 60;
 
 std::string trimCopy(const std::string& text) {
@@ -98,6 +101,8 @@ void copyToClipboard(const std::string& text) {
 struct TagFilterQuery {
     std::string raw;
     std::string lowered;
+    std::string loweredEnglish;  // with SWORD's names of the books
+    std::string bookKey;         // if it is only the name of a book
     bool hasVerseRef = false;
     VerseRange verseRange;
 
@@ -109,7 +114,10 @@ TagFilterQuery buildTagFilterQuery(const std::string& text) {
     query.raw = trimCopy(text);
     query.lowered = toLowerCopy(query.raw);
     if (!query.raw.empty()) {
-        query.hasVerseRef = VerseRange::parse(query.raw, query.verseRange);
+        const std::string english = englishReference(query.raw);
+        query.loweredEnglish = toLowerCopy(english);
+        query.hasVerseRef = VerseRange::parse(english, query.verseRange);
+        query.bookKey = VerseRange::normalizeBookKey(swordBook(english));
     }
     return query;
 }
@@ -122,9 +130,13 @@ bool targetMatchesFilter(const TagTarget& target,
 
     // A reference query matches any verse range (or commentary entry) that
     // overlaps it, so "John 3:16" finds a tag on "John 3:14-18".
-    if (query.hasVerseRef && target.kind != TagTarget::Kind::GeneralBook) {
-        VerseRange range;
-        if (VerseRange::parse(target.sourceKey, range)) {
+    // The name of a book matches every reference in it, so "1 John" finds "I John 2:3".
+    VerseRange range;
+    if ((query.hasVerseRef || !query.bookKey.empty()) &&
+        target.kind != TagTarget::Kind::GeneralBook &&
+        VerseRange::parse(target.sourceKey, range)) {
+        if (range.bookKey == query.bookKey) return true;
+        if (query.hasVerseRef) {
             if (range.overlaps(query.verseRange)) return true;
             if (target.kind == TagTarget::Kind::Verse) return false;
         }
@@ -133,6 +145,8 @@ bool targetMatchesFilter(const TagTarget& target,
     if (containsNoCase(targetDisplayLabel(target), query.lowered)) return true;
     if (containsNoCase(target.moduleName, query.lowered)) return true;
     if (containsNoCase(target.sourceKey, query.lowered)) return true;
+    if (target.kind != TagTarget::Kind::GeneralBook &&
+        containsNoCase(target.sourceKey, query.loweredEnglish)) return true;
     if (containsNoCase(target.selectionText, query.lowered)) return true;
     return false;
 }
@@ -263,7 +277,7 @@ public:
     AddTagDialog(TagManager& tagMgr, const TagTarget& target)
         : tagMgr_(tagMgr)
         , target_(target)
-        , dialog_(460, target.isVerse() ? 446 : 390, "Add Tag") {
+        , dialog_(460, target.isVerse() ? 446 : 390, tr("Add Tag")) {
         allTags_ = tagMgr_.getAllTags();
 
         dialog_.set_modal();
@@ -274,44 +288,46 @@ public:
         prompt_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         std::string promptText =
             target_.isVerse()
-                ? std::string("Select an existing tag or type a new one.\n"
-                              "Type \"Parent / Child\" to create a subtag.")
-                : "Add tag to " + target_.displayLabel() +
-                  ":\nSelect an existing tag or type a new one (\"Parent / Child\" for a subtag).";
+                ? std::string(tr("Select an existing tag or type a new one.\n"
+                                 "Type \"Parent / Child\" to create a subtag."))
+                : tr("Add tag to {item}:\nSelect an existing tag or type a new one "
+                     "(\"Parent / Child\" for a subtag).",
+                     {{"item", target_.displayLabel()}});
         prompt_->copy_label(promptText.c_str());
         y += 66;
 
         if (target_.isVerse()) {
             referenceInput_ = new Fl_Input(16, y, dialog_.w() - 32, 28,
-                                           "Verses (e.g. Genesis 1:1-5):");
+                                           tr("Verses (e.g. Genesis 1:1-5):"));
             referenceInput_->align(FL_ALIGN_TOP_LEFT);
-            referenceInput_->value(target_.sourceKey.c_str());
+            referenceInput_->value(referenceText(target_.sourceKey).c_str());
             y += 56;
         }
 
-        input_ = new Fl_Input(16, y, dialog_.w() - 32, 28, "Tag:");
+        input_ = new Fl_Input(16, y, dialog_.w() - 32, 28, tr("Tag:"));
         input_->align(FL_ALIGN_TOP_LEFT);
         input_->when(FL_WHEN_CHANGED);
         input_->callback(onInputChanged, this);
         y += 48;
 
         browser_ = new Fl_Hold_Browser(16, y, dialog_.w() - 32,
-                                       dialog_.h() - y - 56, "Existing tags:");
+                                       dialog_.h() - y - 56, tr("Existing tags:"));
         browser_->align(FL_ALIGN_TOP_LEFT);
         browser_->type(FL_HOLD_BROWSER);
         browser_->format_char(0);
         browser_->when(FL_WHEN_CHANGED);
         browser_->callback(onBrowserSelect, this);
 
-        cancelButton_ = new Fl_Button(dialog_.w() - 180, dialog_.h() - 40, 80, 28, "Cancel");
+        cancelButton_ = new Fl_Button(dialog_.w() - 180, dialog_.h() - 40, 80, 28, tr("Cancel"));
         cancelButton_->callback(onCancel, this);
 
-        okButton_ = new Fl_Return_Button(dialog_.w() - 92, dialog_.h() - 40, 76, 28, "OK");
+        okButton_ = new Fl_Return_Button(dialog_.w() - 92, dialog_.h() - 40, 76, 28, tr("OK"));
         okButton_->callback(onOk, this);
 
         dialog_.end();
         updateVisibleTags();
         ui_font::applyCurrentAppUiFont(&dialog_);
+        fitButtons(dialog_);
     }
 
     /// Returns the typed tag text (possibly a path) and the possibly edited target.
@@ -362,11 +378,13 @@ private:
 
     void accept() {
         if (referenceInput_) {
-            std::string ref = trimCopy(referenceInput_->value() ? referenceInput_->value() : "");
+            const std::string typed =
+                trimCopy(referenceInput_->value() ? referenceInput_->value() : "");
+            const std::string ref = englishReference(typed, target_.sourceKey);
             VerseRange range;
             if (!VerseRange::parse(ref, range)) {
-                fl_alert("\"%s\" is not a verse reference.\nUse a form like Genesis 1:1, "
-                         "Genesis 1:1-5, or Genesis 1:30-2:3.", ref.c_str());
+                fl_alert(tr("\"%s\" is not a verse reference.\nUse a form like Genesis 1:1, "
+                            "Genesis 1:1-5, or Genesis 1:30-2:3."), typed.c_str());
                 referenceInput_->take_focus();
                 return;
             }
@@ -379,7 +397,7 @@ private:
         }
 
         if (tagText.empty()) {
-            fl_alert("Enter a tag name or select an existing tag.");
+            fl_alert("%s", tr("Enter a tag name or select an existing tag."));
             input_->take_focus();
             return;
         }
@@ -476,12 +494,12 @@ public:
         y += 58;
 
         if (askName) {
-            nameInput_ = new Fl_Input(16, y, dialog_.w() - 32, 28, "Name:");
+            nameInput_ = new Fl_Input(16, y, dialog_.w() - 32, 28, tr("Name:"));
             nameInput_->align(FL_ALIGN_TOP_LEFT);
             y += 50;
         }
 
-        filterInput_ = new Fl_Input(16, y, dialog_.w() - 32, 28, "Parent (type to filter):");
+        filterInput_ = new Fl_Input(16, y, dialog_.w() - 32, 28, tr("Parent (type to filter):"));
         filterInput_->align(FL_ALIGN_TOP_LEFT);
         filterInput_->when(FL_WHEN_CHANGED);
         filterInput_->callback(onFilterChanged, this);
@@ -491,15 +509,16 @@ public:
         browser_->type(FL_HOLD_BROWSER);
         browser_->format_char(0);
 
-        cancelButton_ = new Fl_Button(dialog_.w() - 180, dialog_.h() - 40, 80, 28, "Cancel");
+        cancelButton_ = new Fl_Button(dialog_.w() - 180, dialog_.h() - 40, 80, 28, tr("Cancel"));
         cancelButton_->callback(onCancel, this);
 
-        okButton_ = new Fl_Return_Button(dialog_.w() - 92, dialog_.h() - 40, 76, 28, "OK");
+        okButton_ = new Fl_Return_Button(dialog_.w() - 92, dialog_.h() - 40, 76, 28, tr("OK"));
         okButton_->callback(onOk, this);
 
         dialog_.end();
         populate();
         ui_font::applyCurrentAppUiFont(&dialog_);
+        fitButtons(dialog_);
     }
 
     bool open(std::string& name, std::string& parent) {
@@ -538,7 +557,7 @@ private:
         if (self->nameInput_) {
             self->resultName_ = trimCopy(self->nameInput_->value() ? self->nameInput_->value() : "");
             if (self->resultName_.empty()) {
-                fl_alert("Blank tags are not valid.");
+                fl_alert("%s", tr("Blank tags are not valid."));
                 self->nameInput_->take_focus();
                 return;
             }
@@ -546,7 +565,7 @@ private:
 
         int line = self->browser_->value();
         if (line <= 0 || line > static_cast<int>(self->rows_.size())) {
-            fl_alert("Select a parent tag, or \"%s\".", kTopLevelLabel);
+            fl_alert(tr("Select a parent tag, or \"%s\"."), tr(kTopLevelLabel));
             return;
         }
         self->resultParent_ = self->rows_[static_cast<size_t>(line - 1)];
@@ -569,7 +588,7 @@ private:
         int selectedLine = 0;
         if (filter.empty()) {
             rows_.push_back("");
-            browser_->add(kTopLevelLabel);
+            browser_->add(tr(kTopLevelLabel));
             if (selected.empty()) selectedLine = 1;
         }
 
@@ -698,57 +717,57 @@ TagPanel::TagPanel(VerdadApp* app, int X, int Y, int W, int H)
     filterInput_ = new TagFilterInput(this, X, Y, W, 28);
     filterInput_->when(FL_WHEN_CHANGED);
     filterInput_->callback(onFilterChange, this);
-    filterInput_->tooltip("Filter tags by name, item text, or verse reference");
+    filterInput_->tooltip(tr("Filter tags by name, item text, or verse reference"));
 
     clearFilterButton_ = new Fl_Button(X, Y, 10, 10, "X");
     clearFilterButton_->callback(onClearFilter, this);
-    clearFilterButton_->tooltip("Clear the tag filter");
+    clearFilterButton_->tooltip(tr("Clear the tag filter"));
 
     resourceFilterChoice_ = new Fl_Choice(X, Y, 10, 10);
-    resourceFilterChoice_->add("All types");
-    resourceFilterChoice_->add("Verses");
-    resourceFilterChoice_->add("Commentaries");
-    resourceFilterChoice_->add("General Books");
+    resourceFilterChoice_->add(tr("All types"));
+    resourceFilterChoice_->add(tr("Verses"));
+    resourceFilterChoice_->add(tr("Commentaries"));
+    resourceFilterChoice_->add(tr("General Books"));
     resourceFilterChoice_->value(0);
     resourceFilterChoice_->callback(onResourceFilterChange, this);
-    resourceFilterChoice_->tooltip("Choose which resource types to browse and search");
+    resourceFilterChoice_->tooltip(tr("Choose which resource types to browse and search"));
 
     tagTree_ = new TagTree(this, X, Y, W, H);
     tagTree_->showroot(0);
     tagTree_->selectmode(FL_TREE_SELECT_SINGLE);
     tagTree_->callback(onTreeEvent, this);
     tagTree_->when(FL_WHEN_CHANGED);
-    tagTree_->tooltip("Right-click for tag actions");
+    tagTree_->tooltip(tr("Right-click for tag actions"));
 
-    newTagButton_ = new Fl_Button(X, Y, 10, 10, "New");
+    newTagButton_ = new Fl_Button(X, Y, 10, 10, trc("tag", "New"));
     newTagButton_->callback(onNewTag, this);
-    newTagButton_->tooltip("Create a tag (optionally under another tag)");
+    newTagButton_->tooltip(tr("Create a tag (optionally under another tag)"));
 
-    renameTagButton_ = new Fl_Button(X, Y, 10, 10, "Rename");
+    renameTagButton_ = new Fl_Button(X, Y, 10, 10, tr("Rename"));
     renameTagButton_->callback(onRenameTag, this);
 
-    moveTagButton_ = new Fl_Button(X, Y, 10, 10, "Move");
+    moveTagButton_ = new Fl_Button(X, Y, 10, 10, tr("Move"));
     moveTagButton_->callback(onMoveTag, this);
-    moveTagButton_->tooltip("Move the selected tag under another tag");
+    moveTagButton_->tooltip(tr("Move the selected tag under another tag"));
 
-    colorTagButton_ = new Fl_Button(X, Y, 10, 10, "Color");
+    colorTagButton_ = new Fl_Button(X, Y, 10, 10, tr("Color"));
     colorTagButton_->callback(onColorTag, this);
-    colorTagButton_->tooltip("Choose the selected tag's marker and highlight color");
+    colorTagButton_->tooltip(tr("Choose the selected tag's marker and highlight color"));
 
-    deleteTagButton_ = new Fl_Button(X, Y, 10, 10, "Delete");
+    deleteTagButton_ = new Fl_Button(X, Y, 10, 10, tr("Delete"));
     deleteTagButton_->callback(onDeleteTag, this);
 
     itemBrowser_ = new TagItemBrowser(this, X, Y, W, H);
     itemBrowser_->type(FL_HOLD_BROWSER);
     itemBrowser_->callback(onItemSelect, this);
 
-    includeSubtagsCheck_ = new Fl_Check_Button(X, Y, 10, 10, "Include subtags");
+    includeSubtagsCheck_ = new Fl_Check_Button(X, Y, 10, 10, tr("Include subtags"));
     includeSubtagsCheck_->callback(onIncludeSubtags, this);
-    includeSubtagsCheck_->tooltip("Also list items tagged with the selected tag's subtags");
+    includeSubtagsCheck_->tooltip(tr("Also list items tagged with the selected tag's subtags"));
 
-    removeTagButton_ = new Fl_Button(X, Y, 10, 10, "Remove");
+    removeTagButton_ = new Fl_Button(X, Y, 10, 10, tr("Remove"));
     removeTagButton_->callback(onRemoveTag, this);
-    removeTagButton_->tooltip("Remove the tag from the selected item");
+    removeTagButton_->tooltip(tr("Remove the tag from the selected item"));
 
     end();
 
@@ -806,7 +825,7 @@ void TagPanel::showAddTagDialog(const TagTarget& target) {
 
 void TagPanel::showTagsForVerse(const std::string& verseKey) {
     if (!filterInput_) return;
-    filterInput_->value(verseKey.c_str());
+    filterInput_->value(referenceText(verseKey).c_str());
     filterTargetsByText_ = false;
     if (resourceFilterChoice_) {
         resourceFilterChoice_->value(1);
@@ -863,20 +882,18 @@ void TagPanel::layoutChildren() {
     tagTree_->resize(innerX, cy, innerW, tagH);
     cy += tagH + padding;
 
-    const int buttonW = (innerW - 4 * padding) / 5;
-    newTagButton_->resize(innerX, cy, buttonW, buttonH);
-    renameTagButton_->resize(innerX + (buttonW + padding), cy, buttonW, buttonH);
-    moveTagButton_->resize(innerX + 2 * (buttonW + padding), cy, buttonW, buttonH);
-    colorTagButton_->resize(innerX + 3 * (buttonW + padding), cy, buttonW, buttonH);
-    deleteTagButton_->resize(innerX + 4 * (buttonW + padding), cy,
-                             innerW - 4 * (buttonW + padding), buttonH);
+    shareRow({newTagButton_, renameTagButton_, moveTagButton_, colorTagButton_, deleteTagButton_},
+             innerX, cy, innerW, buttonH, padding);
     cy += buttonH + padding;
 
     itemBrowser_->resize(innerX, cy, innerW, itemH);
     cy += itemH + padding;
 
     const int bottomRowY = std::min(cy, bottomY - buttonH);
-    const int checkW = std::min(innerW / 2, 160);
+    // The box beside the text is about as wide as the text is high.
+    const int checkW =
+        std::min(innerW * 2 / 3, std::max(std::min(innerW / 2, 160),
+                                          fittingWidth(*includeSubtagsCheck_) + 6));
     includeSubtagsCheck_->resize(innerX, bottomRowY, checkW, buttonH);
     removeTagButton_->resize(innerX + checkW + padding, bottomRowY,
                              std::max(20, innerW - checkW - padding), buttonH);
@@ -960,8 +977,11 @@ void TagPanel::updateTargetPreview(const TagTarget& target) {
                 html += app_->swordManager().getVerseText(module, refs[i]);
             }
             if (refs.size() > shown) {
-                html += "<p><i>Preview limited to the first " +
-                        std::to_string(shown) + " verses.</i></p>";
+                html += "<p><i>" +
+                        trn("Preview limited to the first verse.",
+                            "Preview limited to the first {n} verses.",
+                            static_cast<long long>(shown)) +
+                        "</i></p>";
             }
         }
         if (html.empty()) {
@@ -975,16 +995,17 @@ void TagPanel::updateTargetPreview(const TagTarget& target) {
     html << "<div class=\"preview-verse-block\">";
     html << "<div class=\"preview-verse-ref\">";
     html << "<a class=\"preview-verse-link\" href=\"open-preview-resource\">";
-    html << (target.kind == TagTarget::Kind::Commentary ? "Open commentary" : "Open general book");
+    const bool commentary = target.kind == TagTarget::Kind::Commentary;
+    html << (commentary ? tr("Open commentary") : tr("Open general book"));
     html << "</a></div>";
     html << "<div class=\"preview-tag-resource\">";
-    html << "<div><b>" << (target.kind == TagTarget::Kind::Commentary ? "Commentary" : "General Book")
-         << "</b></div>";
+    html << "<div><b>" << (commentary ? tr("Commentary") : tr("General Book")) << "</b></div>";
     if (!target.moduleName.empty()) {
         html << "<div>" << target.moduleName << "</div>";
     }
     if (!target.sourceKey.empty()) {
-        html << "<div>" << target.sourceKey << "</div>";
+        html << "<div>" << (commentary ? referenceText(target.sourceKey) : target.sourceKey)
+             << "</div>";
     }
     if (!target.selectionText.empty()) {
         html << "<div>" << target.selectionText << "</div>";
@@ -1337,26 +1358,26 @@ void TagPanel::showItemContextMenu(int screenX, int screenY) {
     Fl_Menu_Button menu(screenX, screenY, 0, 0);
     ui_font::applyCurrentAppMenuFont(&menu);
 
-    menu.add("Copy Item Label", 0, [](Fl_Widget*, void* data) {
+    menu.add(tr("Copy Item Label"), 0, [](Fl_Widget*, void* data) {
         auto* self = static_cast<TagPanel*>(data);
         if (!self || !self->hasSelectedTarget_) return;
         copyToClipboard(targetDisplayLabel(self->selectedTarget_));
     }, this);
 
     if (target.kind == TagTarget::Kind::Verse) {
-        menu.add("Copy Verse Reference", 0, [](Fl_Widget*, void* data) {
+        menu.add(tr("Copy Verse Reference"), 0, [](Fl_Widget*, void* data) {
             auto* self = static_cast<TagPanel*>(data);
             if (!self || !self->hasSelectedTarget_) return;
-            copyToClipboard(self->selectedTarget_.sourceKey);
+            copyToClipboard(referenceText(self->selectedTarget_.sourceKey));
         }, this);
 
-        menu.add("Edit Verse Range...", 0, [](Fl_Widget*, void* data) {
+        menu.add(tr("Edit Verse Range..."), 0, [](Fl_Widget*, void* data) {
             auto* self = static_cast<TagPanel*>(data);
             if (self) self->editSelectedVerseRange();
         }, this);
     }
 
-    menu.add("Remove from Tag", 0, [](Fl_Widget*, void* data) {
+    menu.add(tr("Remove from Tag"), 0, [](Fl_Widget*, void* data) {
         onRemoveTag(nullptr, data);
     }, this);
 
@@ -1371,47 +1392,47 @@ void TagPanel::showTagContextMenu(int screenX, int screenY, bool onItem) {
 
     const bool hasTag = onItem && !selectedTagName_.empty();
     if (hasTag) {
-        menu.add("New Subtag...", 0, [](Fl_Widget*, void* data) {
+        menu.add(tr("New Subtag..."), 0, [](Fl_Widget*, void* data) {
             auto* self = static_cast<TagPanel*>(data);
             if (self) self->createTagUnder(self->selectedTagName_);
         }, this);
     }
-    menu.add("New Top-Level Tag...", 0, [](Fl_Widget*, void* data) {
+    menu.add(tr("New Top-Level Tag..."), 0, [](Fl_Widget*, void* data) {
         auto* self = static_cast<TagPanel*>(data);
         if (self) self->createTagUnder("");
     }, this, hasTag ? FL_MENU_DIVIDER : 0);
 
     if (hasTag) {
-        menu.add("Rename...", 0, [](Fl_Widget*, void* data) {
+        menu.add(tr("Rename..."), 0, [](Fl_Widget*, void* data) {
             auto* self = static_cast<TagPanel*>(data);
             if (self) self->renameSelectedTag();
         }, this);
-        menu.add("Move To...", 0, [](Fl_Widget*, void* data) {
+        menu.add(tr("Move To..."), 0, [](Fl_Widget*, void* data) {
             auto* self = static_cast<TagPanel*>(data);
             if (self) self->moveSelectedTag();
         }, this);
-        menu.add("Set Color...", 0, [](Fl_Widget*, void* data) {
+        menu.add(tr("Set Color..."), 0, [](Fl_Widget*, void* data) {
             auto* self = static_cast<TagPanel*>(data);
             if (self) self->setSelectedTagColor();
         }, this);
-        menu.add("Copy Tag Path", 0, [](Fl_Widget*, void* data) {
+        menu.add(tr("Copy Tag Path"), 0, [](Fl_Widget*, void* data) {
             auto* self = static_cast<TagPanel*>(data);
             if (!self || !self->app_ || self->selectedTagName_.empty()) return;
             copyToClipboard(self->app_->tagManager().tagPath(self->selectedTagName_));
         }, this, FL_MENU_DIVIDER);
     }
 
-    menu.add("Expand All", 0, [](Fl_Widget*, void* data) {
+    menu.add(tr("Expand All"), 0, [](Fl_Widget*, void* data) {
         auto* self = static_cast<TagPanel*>(data);
         if (self) self->setAllExpanded(true);
     }, this);
-    menu.add("Collapse All", 0, [](Fl_Widget*, void* data) {
+    menu.add(tr("Collapse All"), 0, [](Fl_Widget*, void* data) {
         auto* self = static_cast<TagPanel*>(data);
         if (self) self->setAllExpanded(false);
     }, this, hasTag ? FL_MENU_DIVIDER : 0);
 
     if (hasTag) {
-        menu.add("Delete...", 0, [](Fl_Widget*, void* data) {
+        menu.add(tr("Delete..."), 0, [](Fl_Widget*, void* data) {
             auto* self = static_cast<TagPanel*>(data);
             if (self) self->deleteSelectedTag();
         }, this);
@@ -1437,20 +1458,20 @@ void TagPanel::createTagUnder(const std::string& parentName) {
     TagManager& tagMgr = app_->tagManager();
 
     std::string prompt = parentName.empty()
-        ? std::string("Create a new tag. Choose a parent to make it a subtag.")
-        : "Create a new subtag of \"" + tagMgr.tagPath(parentName) + "\".";
-    TagParentDialog dialog(tagMgr, "New Tag", prompt, true, parentName, {});
+        ? std::string(tr("Create a new tag. Choose a parent to make it a subtag."))
+        : tr("Create a new subtag of \"{tag}\".", {{"tag", tagMgr.tagPath(parentName)}});
+    TagParentDialog dialog(tagMgr, tr("New Tag"), prompt, true, parentName, {});
     std::string name;
     std::string parent;
     if (!dialog.open(name, parent)) return;
 
     if (tagMgr.hasTag(name)) {
-        fl_alert("Tag '%s' already exists.", name.c_str());
+        fl_alert(tr("Tag '%s' already exists."), name.c_str());
         return;
     }
 
     if (!tagMgr.createTag(name, "", parent)) {
-        fl_alert("Could not create tag '%s'.", name.c_str());
+        fl_alert(tr("Could not create tag '%s'."), name.c_str());
         return;
     }
 
@@ -1470,13 +1491,13 @@ void TagPanel::renameSelectedTag() {
     if (!app_ || selectedTagName_.empty()) return;
 
     const std::string oldName = selectedTagName_;
-    const char* rawNewName = fl_input("Rename tag '%s' to:", oldName.c_str(),
+    const char* rawNewName = fl_input(tr("Rename tag '%s' to:"), oldName.c_str(),
                                       oldName.c_str());
     if (!rawNewName) return;
 
     std::string newName = trimCopy(rawNewName);
     if (newName.empty()) {
-        fl_alert("Blank tags are not valid.");
+        fl_alert("%s", tr("Blank tags are not valid."));
         return;
     }
     if (newName == oldName) return;
@@ -1486,7 +1507,7 @@ void TagPanel::renameSelectedTag() {
         selectedTagName_ = newName;
         tagsChanged(true);
     } else {
-        fl_alert("Cannot rename: tag '%s' already exists.", newName.c_str());
+        fl_alert(tr("Cannot rename: tag '%s' already exists."), newName.c_str());
     }
 }
 
@@ -1500,15 +1521,15 @@ void TagPanel::moveSelectedTag() {
         excluded.insert(descendant);
     }
 
-    TagParentDialog dialog(tagMgr, "Move Tag",
-                           "Move \"" + tagMgr.tagPath(name) + "\" under:",
+    TagParentDialog dialog(tagMgr, tr("Move Tag"),
+                           tr("Move \"{tag}\" under:", {{"tag", tagMgr.tagPath(name)}}),
                            false, tagMgr.parentOf(name), excluded);
     std::string unusedName;
     std::string parent;
     if (!dialog.open(unusedName, parent)) return;
 
     if (!tagMgr.setParent(name, parent)) {
-        fl_alert("Cannot move '%s' there.", name.c_str());
+        fl_alert(tr("Cannot move '%s' there."), name.c_str());
         return;
     }
     expandAncestors(name);
@@ -1526,17 +1547,18 @@ void TagPanel::deleteSelectedTag() {
     const auto descendants = tagMgr.descendantsOf(tagName);
     if (!descendants.empty()) {
         std::string message =
-            "Delete tag '" + tagName + "' and remove it from all items?\n\n"
-            "It has " + std::to_string(descendants.size()) +
-            (descendants.size() == 1 ? " subtag." : " subtags.") +
-            " Keep them (moved up one level) or delete them too?";
-        int choice = fl_choice("%s", "Cancel", "Keep Subtags", "Delete All",
+            trn("Delete tag '{tag}' and remove it from all items?\n\n"
+                "It has {n} subtag. Keep it (moved up one level) or delete it too?",
+                "Delete tag '{tag}' and remove it from all items?\n\n"
+                "It has {n} subtags. Keep them (moved up one level) or delete them too?",
+                static_cast<long long>(descendants.size()), {{"tag", tagName}});
+        int choice = fl_choice("%s", tr("Cancel"), tr("Keep Subtags"), tr("Delete All"),
                                message.c_str());
         if (choice == 0) return;
         deleteDescendants = choice == 2;
     } else {
-        int confirm = fl_choice("Delete tag '%s' and remove it from all items?",
-                                "Cancel", "Delete", nullptr, tagName.c_str());
+        int confirm = fl_choice(tr("Delete tag '%s' and remove it from all items?"),
+                                tr("Cancel"), tr("Delete"), nullptr, tagName.c_str());
         if (confirm != 1) return;
     }
 
@@ -1557,8 +1579,8 @@ void TagPanel::setSelectedTagColor() {
     if (!tagMgr.getTag(selectedTagName_, tag)) return;
 
     tag_colors::PickerOptions options;
-    options.title = "Color for " + tag.name;
-    options.emptyChoiceLabel = "Default";
+    options.title = tr("Color for {tag}", {{"tag", tag.name}});
+    options.emptyChoiceLabel = tr("Default");
     options.emptyChoicePreview = defaultTagColor();
 
     std::string color = tag_colors::normalizeHex(tag.color);
@@ -1578,14 +1600,15 @@ void TagPanel::editSelectedVerseRange() {
     const std::string sourceTag = visibleTargetTags_[static_cast<size_t>(line - 1)];
     if (!oldTarget.isVerse()) return;
 
-    const char* raw = fl_input("Verses tagged '%s' (e.g. Genesis 1:1-5):",
-                               oldTarget.sourceKey.c_str(), sourceTag.c_str());
+    const char* raw = fl_input(tr("Verses tagged '%s' (e.g. Genesis 1:1-5):"),
+                               referenceText(oldTarget.sourceKey).c_str(), sourceTag.c_str());
     if (!raw) return;
 
-    std::string ref = trimCopy(raw);
+    const std::string typed = trimCopy(raw);
+    const std::string ref = englishReference(typed, oldTarget.sourceKey);
     VerseRange range;
     if (!VerseRange::parse(ref, range)) {
-        fl_alert("\"%s\" is not a verse reference.", ref.c_str());
+        fl_alert(tr("\"%s\" is not a verse reference."), typed.c_str());
         return;
     }
 

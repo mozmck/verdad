@@ -41,7 +41,8 @@ struct VerseRange {
     /// Parse a reference. Returns false when the text is not a Bible reference.
     static bool parse(const std::string& ref, VerseRange& out);
 
-    /// Normalize a book name for comparison (lowercase alphanumerics only).
+    /// Normalize a book name for comparison: SWORD's name if there is such a book,
+    /// in lowercase alphanumerics only.
     static std::string normalizeBookKey(const std::string& book);
 };
 

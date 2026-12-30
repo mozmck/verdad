@@ -1,5 +1,6 @@
 #include "ui/HtmlEditorWidget.h"
 
+#include "app/Translations.h"
 #include "app/VerdadApp.h"
 #include "ui/BidiLayout.h"
 #include "ui/TextBoundary.h"
@@ -1708,31 +1709,35 @@ void HtmlEditorTextArea::showContextMenuForPosition(int pos, int screenX, int sc
         scripture::verseReferenceAtPosition(text, pos, &refStart, &refEnd);
     bool canInsertVerse = !verseRef.empty() && static_cast<bool>(owner_->verseTextProvider_);
 
+    enum Choice : fl_intptr_t { Copy = 1, Cut, Paste, InsertBefore, InsertAfter };
     Fl_Menu_Button menu(screenX, screenY, 0, 0);
     ui_font::applyCurrentAppMenuFont(&menu);
+    const auto add = [&menu](const char* text, Choice choice) {
+        menu.add(text, 0, nullptr, reinterpret_cast<void*>(static_cast<fl_intptr_t>(choice)));
+    };
     if (hasSelection) {
-        menu.add("Copy");
-        menu.add("Cut");
+        add(tr("Copy"), Copy);
+        add(tr("Cut"), Cut);
     }
-    menu.add("Paste");
+    add(tr("Paste"), Paste);
     if (canInsertVerse) {
-        menu.add("Insert Verse Text Before Reference");
-        menu.add("Insert Verse Text After Reference");
+        add(tr("Insert Verse Text Before Reference"), InsertBefore);
+        add(tr("Insert Verse Text After Reference"), InsertAfter);
     }
 
     const Fl_Menu_Item* picked = menu.popup();
-    if (!picked || !picked->label()) return;
+    if (!picked) return;
 
-    std::string label = picked->label();
-    if (label == "Copy") {
+    const auto choice = reinterpret_cast<fl_intptr_t>(picked->user_data());
+    if (choice == Copy) {
         owner_->copy();
         return;
     }
-    if (label == "Cut") {
+    if (choice == Cut) {
         owner_->cut();
         return;
     }
-    if (label == "Paste") {
+    if (choice == Paste) {
         owner_->paste();
         return;
     }
@@ -1741,9 +1746,9 @@ void HtmlEditorTextArea::showContextMenuForPosition(int pos, int screenX, int sc
     std::string verseHtml = owner_->verseTextProvider_(verseRef);
     if (verseHtml.empty()) return;
 
-    if (label == "Insert Verse Text Before Reference") {
+    if (choice == InsertBefore) {
         owner_->insertHtmlFragmentAt(refStart, refStart, verseHtml + "<br>");
-    } else if (label == "Insert Verse Text After Reference") {
+    } else if (choice == InsertAfter) {
         owner_->insertHtmlFragmentAt(refEnd, refEnd, "<br>" + verseHtml);
     }
 }
@@ -2551,7 +2556,7 @@ void HtmlEditorWidget::buildToolbar() {
     sizeChoice_ = new WrappingChoice(bx, y() + 2, kSizeChoiceW, kToolbarH - 4);
     sizeChoice_->callback(onToolbarButton, this);
     bx += kSizeChoiceW + kButtonGap;
-    centerButton_ = makeButton(kWideButtonW, "Ctr");
+    centerButton_ = makeButton(kWideButtonW, tr("Ctr"));
     unorderedListButton_ = makeButton(kWideButtonW, "\xE2\x80\xA2 \xE2\x80\xA2");
     orderedListButton_ = makeButton(kWideButtonW, "1. 2.");
     ruleButton_ = makeButton(kWideButtonW, "HR");
@@ -2559,15 +2564,15 @@ void HtmlEditorWidget::buildToolbar() {
     if (boldButton_) boldButton_->type(FL_TOGGLE_BUTTON);
     if (italicButton_) italicButton_->type(FL_TOGGLE_BUTTON);
     if (centerButton_) centerButton_->type(FL_TOGGLE_BUTTON);
-    if (undoButton_) undoButton_->tooltip("Undo");
-    if (redoButton_) redoButton_->tooltip("Redo");
-    if (boldButton_) boldButton_->tooltip("Toggle bold");
-    if (italicButton_) italicButton_->tooltip("Toggle italic");
-    if (sizeChoice_) sizeChoice_->tooltip("Text size");
-    if (centerButton_) centerButton_->tooltip("Center selected paragraph lines");
-    if (unorderedListButton_) unorderedListButton_->tooltip("Toggle bulleted list");
-    if (orderedListButton_) orderedListButton_->tooltip("Toggle numbered list");
-    if (ruleButton_) ruleButton_->tooltip("Insert horizontal rule");
+    if (undoButton_) undoButton_->tooltip(tr("Undo"));
+    if (redoButton_) redoButton_->tooltip(tr("Redo"));
+    if (boldButton_) boldButton_->tooltip(tr("Toggle bold"));
+    if (italicButton_) italicButton_->tooltip(tr("Toggle italic"));
+    if (sizeChoice_) sizeChoice_->tooltip(tr("Text size"));
+    if (centerButton_) centerButton_->tooltip(tr("Center selected paragraph lines"));
+    if (unorderedListButton_) unorderedListButton_->tooltip(tr("Toggle bulleted list"));
+    if (orderedListButton_) orderedListButton_->tooltip(tr("Toggle numbered list"));
+    if (ruleButton_) ruleButton_->tooltip(tr("Insert horizontal rule"));
 
     toolbar_->end();
     populateSizeChoice();

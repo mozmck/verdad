@@ -1,5 +1,6 @@
 #include "project/ProjectRecord.h"
 
+#include "app/Translations.h"
 #include "project/Digest.h"
 #include "project/UnicodeText.h"
 
@@ -83,26 +84,26 @@ public:
     bool optionalText(const char* name) {
         const Json* value = body_.find(name);
         return !value || value->isString() ||
-               fail(std::string("\"") + name + "\" must be text");
+               fail(tr("\"{name}\" must be text", {{"name", name}}));
     }
 
     bool requiredText(const char* name) {
         if (!optionalText(name)) return false;
         return !isBlank(body_.text(name)) ||
-               fail(std::string("\"") + name + "\" is missing");
+               fail(tr("\"{name}\" is missing", {{"name", name}}));
     }
 
     bool choice(const char* name, std::initializer_list<const char*> choices) {
         if (!requiredText(name)) return false;
         return isOneOf(body_.text(name), choices) ||
-               fail(std::string("\"") + name + "\" has an unknown value: " +
-                    body_.text(name));
+               fail(tr("\"{name}\" has an unknown value: {value}",
+                       {{"name", name}, {"value", body_.text(name)}}));
     }
 
     bool optionalId(const char* name) {
         if (!body_.has(name)) return true;
         return (optionalText(name) && isUuid(body_.text(name))) ||
-               fail(std::string("\"") + name + "\" isn't a record ID");
+               fail(tr("\"{name}\" isn't a record ID", {{"name", name}}));
     }
 
     bool requiredId(const char* name) {
@@ -115,20 +116,20 @@ public:
         const bool good = value->isArray() &&
             std::all_of(value->items().begin(), value->items().end(),
                         [](const Json& item) { return isUuid(item.string()); });
-        return good || fail(std::string("\"") + name + "\" must list record IDs");
+        return good || fail(tr("\"{name}\" must list record IDs", {{"name", name}}));
     }
 
     bool optionalBool(const char* name) {
         const Json* value = body_.find(name);
         return !value || value->isBool() ||
-               fail(std::string("\"") + name + "\" must be true or false");
+               fail(tr("\"{name}\" must be true or false", {{"name", name}}));
     }
 
     bool optionalCount(const char* name) {
         const Json* value = body_.find(name);
         return !value ||
                (value->isInteger() && value->integer() >= 1 && value->integer() <= 9) ||
-               fail(std::string("\"") + name + "\" must be a number from 1 to 9");
+               fail(tr("\"{name}\" must be a number from 1 to 9", {{"name", name}}));
     }
 
 private:
@@ -149,7 +150,7 @@ bool validateReview(const Json& body, BodyCheck& check) {
         if (!check.requiredText("text") || !check.requiredText("source")) return false;
         if (body.has("size") && !check.choice("size", {"minor", "meaning"})) return false;
     } else if (body.has("text")) {
-        return check.fail("only an edit can have its own wording");
+        return check.fail(tr("only an edit can have its own wording"));
     }
     if (const Json* reasons = body.find("reasons")) {
         const bool good = reasons->isArray() &&
@@ -159,7 +160,7 @@ bool validateReview(const Json& body, BodyCheck& check) {
                                            {"meaning", "grammar", "term", "tr_reading",
                                             "style"});
                         });
-        if (!good) return check.fail("\"reasons\" has an unknown value");
+        if (!good) return check.fail(tr("\"reasons\" has an unknown value"));
     }
     return true;
 }
@@ -175,7 +176,7 @@ bool validateAssign(const Json& body, BodyCheck& check) {
                                isVerseId(range.items()[1].integer()) &&
                                range.items()[0].integer() <= range.items()[1].integer();
                     });
-    return good || check.fail("\"verses\" must list first and last verses");
+    return good || check.fail(tr("\"verses\" must list first and last verses"));
 }
 
 bool validateBody(const ProjectRecord& record, std::string& error) {
@@ -197,7 +198,7 @@ bool validateBody(const ProjectRecord& record, std::string& error) {
         return validateReview(body, check);
     case RecordKind::Settle:
         if (body.has("about") == body.has("text")) {
-            return check.fail("a final decision needs either \"about\" or \"text\"");
+            return check.fail(tr("a final decision needs either \"about\" or \"text\""));
         }
         if (body.has("text") ? !(check.requiredText("text") && check.requiredText("source"))
                              : !(check.requiredId("about") && check.optionalText("source"))) {
@@ -213,7 +214,7 @@ bool validateBody(const ProjectRecord& record, std::string& error) {
             return false;
         }
         return isStrongNumber(body.text("strong")) ||
-               check.fail("\"strong\" isn't a Strong's number");
+               check.fail(tr("\"strong\" isn't a Strong's number"));
     case RecordKind::Person:
         if (!check.requiredText("person") || !check.requiredText("name") ||
             !check.optionalText("waiver_date")) {
@@ -221,7 +222,7 @@ bool validateBody(const ProjectRecord& record, std::string& error) {
         }
         return !body.has("waiver_date") ||
                matchesPattern(body.text("waiver_date"), "0000-00-00") ||
-               check.fail("\"waiver_date\" must look like 2027-01-31");
+               check.fail(tr("\"waiver_date\" must look like 2027-01-31"));
     case RecordKind::Assign:
         return validateAssign(body, check);
     case RecordKind::Policy:
@@ -229,7 +230,7 @@ bool validateBody(const ProjectRecord& record, std::string& error) {
                check.optionalCount("reviewers_flagged") && check.optionalText("style") &&
                check.optionalText("language_name") && check.optionalText("bible_name");
     }
-    return check.fail("unknown kind of record");
+    return check.fail(tr("unknown kind of record"));
 }
 
 /// Normalize every text value inside a JSON value.
@@ -293,30 +294,30 @@ bool validateRecord(const ProjectRecord& record, std::string& error) {
         error = message;
         return false;
     };
-    if (!isUuid(record.id)) return fail("the record's ID isn't valid");
-    if (isBlank(record.author)) return fail("the record has no author");
+    if (!isUuid(record.id)) return fail(tr("the record's ID isn't valid"));
+    if (isBlank(record.author)) return fail(tr("the record has no author"));
     if (!matchesPattern(record.madeAt, "0000-00-00T00:00:00Z")) {
-        return fail("the record's time isn't valid");
+        return fail(tr("the record's time isn't valid"));
     }
-    if (!record.body.isObject()) return fail("the record has no contents");
+    if (!record.body.isObject()) return fail(tr("the record has no contents"));
 
     for (std::size_t i = 0; i < record.replaces.size(); ++i) {
         const std::string& old = record.replaces[i];
-        if (!isUuid(old) || old == record.id) return fail("\"replaces\" isn't valid");
+        if (!isUuid(old) || old == record.id) return fail(tr("\"replaces\" isn't valid"));
         if (i > 0 && record.replaces[i - 1] >= old) {
-            return fail("\"replaces\" must be sorted without repeats");
+            return fail(tr("\"replaces\" must be sorted without repeats"));
         }
     }
 
     const bool needsVerse =
         record.kind == RecordKind::Draft || record.kind == RecordKind::Check ||
         record.kind == RecordKind::Review || record.kind == RecordKind::Settle;
-    if (needsVerse && record.verse == 0) return fail("the record has no verse");
+    if (needsVerse && record.verse == 0) return fail(tr("the record has no verse"));
     if (record.verse != 0) {
         if (!needsVerse && record.kind != RecordKind::Comment) {
-            return fail("this kind of record can't belong to one verse");
+            return fail(tr("this kind of record can't belong to one verse"));
         }
-        if (!isVerseId(record.verse)) return fail("the record's verse isn't valid");
+        if (!isVerseId(record.verse)) return fail(tr("the record's verse isn't valid"));
     }
 
     if (!validateBody(record, error)) return false;
@@ -324,21 +325,22 @@ bool validateRecord(const ProjectRecord& record, std::string& error) {
     const bool byMachine =
         record.kind == RecordKind::Draft || record.kind == RecordKind::Check;
     if (byMachine != isRunAuthor(record.author)) {
-        return fail(byMachine ? "the author must be a run" : "the author must be a person");
+        return fail(byMachine ? tr("the author must be a run")
+                              : tr("the author must be a person"));
     }
     const std::string run = record.body.text("run");
     if (record.kind == RecordKind::Draft) {
         if (record.author != kRunAuthorPrefix + run) {
-            return fail("the draft's author doesn't match its run");
+            return fail(tr("the draft's author doesn't match its run"));
         }
         if (record.id != draftRecordId(run, record.verse)) {
-            return fail("the draft's ID doesn't match its run and verse");
+            return fail(tr("the draft's ID doesn't match its run and verse"));
         }
-        if (!record.replaces.empty()) return fail("a draft can't replace anything");
+        if (!record.replaces.empty()) return fail(tr("a draft can't replace anything"));
     }
     if (record.kind == RecordKind::Run && record.replaces.empty() &&
         record.id != runRecordId(run)) {
-        return fail("the run's ID doesn't match its name");
+        return fail(tr("the run's ID doesn't match its name"));
     }
     return true;
 }
@@ -362,31 +364,32 @@ bool recordFromJson(const Json& json, ProjectRecord& out, std::string& error) {
         error = message;
         return false;
     };
-    if (!json.isObject()) return fail("this isn't a record");
+    if (!json.isObject()) return fail(tr("this isn't a record"));
 
     // A field we don't know would be lost, so don't accept it silently.
     for (const auto& key : json.keys()) {
         if (!isOneOf(key, {"id", "kind", "verse", "author", "made_at", "replaces", "body"})) {
-            return fail("unknown field \"" + key +
-                        "\"; it may come from a newer version of Verdad");
+            return fail(tr("unknown field \"{name}\"; it may come from a newer version of Verdad",
+                           {{"name", key}}));
         }
     }
 
     ProjectRecord record;
     record.id = json.text("id");
     if (!recordKindFromName(json.text("kind"), record.kind)) {
-        return fail("unknown kind of record \"" + json.text("kind") +
-                    "\"; it may come from a newer version of Verdad");
+        return fail(tr("unknown kind of record \"{name}\"; it may come from a newer version of "
+                       "Verdad",
+                       {{"name", json.text("kind")}}));
     }
     const Json* verse = json.find("verse");
     if (verse && !verse->isNull()) {
-        if (!isVerseId(verse->integer())) return fail("the record's verse isn't valid");
+        if (!isVerseId(verse->integer())) return fail(tr("the record's verse isn't valid"));
         record.verse = static_cast<int>(verse->integer());
     }
     record.author = json.text("author");
     record.madeAt = json.text("made_at");
     if (const Json* replaces = json.find("replaces")) {
-        if (!replaces->isArray()) return fail("\"replaces\" isn't valid");
+        if (!replaces->isArray()) return fail(tr("\"replaces\" isn't valid"));
         for (const Json& old : replaces->items()) record.replaces.push_back(old.string());
         std::sort(record.replaces.begin(), record.replaces.end());
     }

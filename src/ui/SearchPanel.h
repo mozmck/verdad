@@ -208,6 +208,9 @@ private:
     bool requestCanUseStrongs(const std::vector<std::string>& resourceTypes) const;
     bool resultIsBibleLike(const SearchResult& result) const;
     std::string resultLocationLabel(const SearchResult& result) const;
+
+    /// The same with the names of the books in the language of the user.
+    std::string shownLocation(const SearchResult& result) const;
     std::string resultDisplayLabel(const SearchResult& result) const;
     std::string resultSummarySuffix() const;
     void sortResultsForDisplay(const std::string& canonicalModuleHint);

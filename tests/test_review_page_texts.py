@@ -93,8 +93,8 @@ def server_texts() -> set:
 
 def check_texts() -> set:
     code = (ROOT / "src" / "project" / "DraftText.cpp").read_text(encoding="utf-8")
-    found = re.findall(r'out\.push_back\(\{"\w+", \w+, "([^"]+)"( \+ \w+)?', code)
-    return {text + ("{}" if more else "") for text, more in found}
+    found = re.findall(r'constexpr const char\* k\w+ = trLater\("([^"]+)"\);', code)
+    return {re.sub(r"\{\w+\}$", "{}", text) for text in found}
 
 
 def translations(language: str) -> dict:

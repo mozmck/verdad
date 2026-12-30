@@ -1,5 +1,6 @@
 #include "project/ReviewServer.h"
 
+#include "app/Translations.h"
 #include "project/AiServices.h"
 #include "project/Digest.h"
 #include "project/FileUtils.h"
@@ -31,9 +32,32 @@ constexpr const char* kContentsVersion = "2";  // raise it when a chapter's cont
 constexpr std::size_t kPieceBytes = 200 * 1000;
 constexpr long kPieceSeconds = 45;
 constexpr int kMostTries = 5;
-constexpr const char* kNoPage = "There is no review page at this address.";
-constexpr const char* kNotThere = "This project isn't on the server.";
-constexpr const char* kStopped = "Stopped. The next sync goes on from here.";
+constexpr const char* kNoPage = trLater("There is no review page at this address.");
+constexpr const char* kNotThere = trLater("This project isn't on the server.");
+constexpr const char* kStopped = trLater("Stopped. The next sync goes on from here.");
+
+// What api.php may answer to Verdad. It always answers in English.
+constexpr const char* kServerTexts[] = {
+    trLater("Something went wrong on the server. Try again later."),
+    trLater("The request can't be read."),
+    trLater("This text is too long or can't be read."),
+    trLater("The server has no key yet. Run \"php api.php\" on it."),
+    trLater("The server didn't accept the key."),
+    trLater("The Greek or Hebrew text didn't arrive as it was sent."),
+    trLater("The chapter can't be read."),
+    trLater("This name can't be used."),
+    trLater("Please sign in."),
+    trLater("There were too many wrong passwords. Try again in 15 minutes."),
+    trLater("This name and password don't belong together."),
+    trLater("Only an administrator can do this."),
+};
+
+std::string serverText(const std::string& answer) {
+    for (const char* text : kServerTexts) {
+        if (answer == text) return tr(text);
+    }
+    return answer;
+}
 
 std::string trimmed(const std::string& text) {
     const auto first = text.find_first_not_of(" \t\r\n");
@@ -47,7 +71,7 @@ std::string megabytes(std::size_t part, std::size_t all) {
         const std::size_t tenths = (bytes + 50 * 1000) / (100 * 1000);
         return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
     };
-    return text(part) + " of " + text(all) + " MB";
+    return tr("{part} of {all} MB", {{"part", text(part)}, {"all", text(all)}});
 }
 
 double partOf(double done, double all) {
@@ -205,16 +229,19 @@ bool ReviewServer::ask(const std::string& what, const std::string* contents,
               reply.status == 408 || (reply.status >= 502 && reply.status <= 504);
     switch (reply.problem) {
     case HttpAnswer::Problem::None: break;
-    case HttpAnswer::Problem::Cancelled: return fail(kStopped);
-    case HttpAnswer::Problem::TooLong: return fail("The server's answer was far too long.");
+    case HttpAnswer::Problem::Cancelled: return fail(tr(kStopped));
+    case HttpAnswer::Problem::TooLong: return fail(tr("The server's answer was far too long."));
     case HttpAnswer::Problem::TooSlow:
-    case HttpAnswer::Problem::TimedOut: return fail("The server took too long to answer.");
+    case HttpAnswer::Problem::TimedOut: return fail(tr("The server took too long to answer."));
     case HttpAnswer::Problem::Offline:
-        return fail("The server could not be reached: " + reply.detail + ".");
+        return fail(
+            tr("The server could not be reached: {problem}.", {{"problem", reply.detail}}));
     }
     if (reply.status >= 300 && reply.status < 400) {
         const std::string to = reply.movedTo.substr(0, reply.movedTo.find("api.php"));
-        return fail("The page has another address now" + (to.empty() ? "." : ":\n" + to));
+        return fail(to.empty() ? tr("The page has another address now.")
+                               : tr("The page has another address now:\n{address}",
+                                    {{"address", to}}));
     }
     if (reply.status == 200) {
         answer = std::move(reply.body);
@@ -222,22 +249,23 @@ bool ReviewServer::ask(const std::string& what, const std::string* contents,
     }
     if (reply.status == 401 && !settings_.session.empty()) {
         signedOut_ = true;
-        return fail("You aren't signed in to the review page any more. Sign in again with "
-                    "\"Review Page\" in the Project menu.");
+        return fail(tr("You aren't signed in to the review page any more. Sign in again with "
+                       "\"Review Page\" in the Project menu."));
     }
     Json details;
     if (Json::parse(reply.body, details, problem) && !details.text("error").empty()) {
         const Json* missing = details.find("missing");
         missing_ = missing && missing->boolean();
-        return fail(details.text("error"));
+        return fail(serverText(details.text("error")));
     }
     if (reply.status == 418 || reply.status == 403) {
-        return fail("The firewall of the web server refused the request (error " +
-                    std::to_string(reply.status) + "). Its error log says why.");
+        return fail(tr("The firewall of the web server refused the request (error {number}). Its "
+                       "error log says why.",
+                       {{"number", std::to_string(reply.status)}}));
     }
-    return fail(reply.status == 404 ? kNoPage
-                                    : "The server didn't answer properly (error " +
-                                          std::to_string(reply.status) + ").");
+    return fail(reply.status == 404 ? tr(kNoPage)
+                                    : tr("The server didn't answer properly (error {number}).",
+                                         {{"number", std::to_string(reply.status)}}));
 }
 
 bool ReviewServer::askPiece(const std::string& what, const std::string* contents,
@@ -250,7 +278,7 @@ bool ReviewServer::askPiece(const std::string& what, const std::string* contents
         for (int i = 0; i < 5 * tries && !isStopped(); ++i) {
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
-        if (isStopped()) return fail(kStopped);
+        if (isStopped()) return fail(tr(kStopped));
     }
 }
 
@@ -259,7 +287,7 @@ bool ReviewServer::ask(const std::string& what, const std::string* contents, Jso
     std::string problem;
     answer = Json();
     if (!ask(what, contents, text)) return false;
-    return (Json::parse(text, answer, problem) && answer.isObject()) || fail(kNoPage);
+    return (Json::parse(text, answer, problem) && answer.isObject()) || fail(tr(kNoPage));
 }
 
 bool ReviewServer::signIn(const std::string& name, const std::string& password,
@@ -275,7 +303,7 @@ bool ReviewServer::signIn(const std::string& name, const std::string& password,
     settings_.person = answer.text("name");
     settings_.session = answer.text("session");
     out = settings_;
-    return out.isComplete() || fail(kNoPage);
+    return out.isComplete() || fail(tr(kNoPage));
 }
 
 bool ReviewServer::projects(std::map<std::string, std::string>& out) {
@@ -294,10 +322,10 @@ bool ReviewServer::projects(std::map<std::string, std::string>& out) {
 
 bool ReviewServer::download(ProjectCopy& out, const SyncProgress& say) {
     out = {};
-    say("Asking the server what it has...", -1);
+    say(tr("Asking the server what it has..."), -1);
     Status status;
     if (!look(status)) return false;
-    if (!status.isThere) return fail(kNotThere);
+    if (!status.isThere) return fail(tr(kNotThere));
     out.info = {project_.id, status.name, status.language};
     return fetchSource(status, out.greek, say);
 }
@@ -307,7 +335,8 @@ bool ReviewServer::fetchSource(const Status& status, std::string& out, const Syn
     std::string packed;
     auto tell = [&](std::size_t more) {
         const std::size_t now = std::min(size, packed.size() + more);
-        say("Getting the Greek text: " + megabytes(now, size), partOf(now, size));
+        say(tr("Getting the Greek text: {amount}", {{"amount", megabytes(now, size)}}),
+            partOf(now, size));
     };
     do {
         tell(0);
@@ -319,7 +348,7 @@ bool ReviewServer::fetchSource(const Status& status, std::string& out, const Syn
         packed += piece;
     } while (packed.size() < size);
     return (gunzipped(packed, out) && sha1Hex(out) == status.source) ||
-           fail("The Greek text didn't arrive as it was sent. Try again.");
+           fail(tr("The Greek text didn't arrive as it was sent. Try again."));
 }
 
 bool ReviewServer::askStatus(const Json& request, Status& out) {
@@ -350,7 +379,7 @@ bool ReviewServer::askStatus(const Json& request, Status& out) {
             out.chapters[std::atoi(chapters->keys()[i].c_str())] = chapters->items()[i].string();
         }
     }
-    return isUuid(out.copy) || fail(kNoPage);
+    return isUuid(out.copy) || fail(tr(kNoPage));
 }
 
 bool ReviewServer::look(Status& out) {
@@ -400,9 +429,9 @@ bool ReviewServer::makeAdministrator(const std::string& name, std::string& link)
 bool ReviewServer::exchange(ProjectDatabase& project, const Reference& reference,
                             const SyncProgress& say, Exchange& out) {
     Status status;
-    say("Asking the server what it has...", -1);
+    say(tr("Asking the server what it has..."), -1);
     if (!look(status)) return false;
-    if (!status.isThere) return fail(kNotThere);
+    if (!status.isThere) return fail(tr(kNotThere));
     if (!project.setSetting(kOthersManage, status.manages ? "" : "yes")) {
         return fail(project.lastError());
     }
@@ -469,9 +498,10 @@ bool ReviewServer::sendSource(const Reference& reference, const Status& status,
     std::string piece;
     auto tell = [&](std::size_t moved) {
         const std::size_t now = there + std::min(piece.size(), moved);  // without the answer
-        say("Sending the whole Greek text, for others who get the project from the page: " +
-                megabytes(now, packed.size()) +
-                ".\nThis is needed only once. If you cancel, the next sync goes on from there.",
+        say(tr("Sending the whole Greek text, for others who get the project from the page: "
+               "{amount}.\nThis is needed only once. If you cancel, the next sync goes on from "
+               "there.",
+               {{"amount", megabytes(now, packed.size())}}),
             partOf(now, packed.size()));
     };
     for (;; piece = packed.substr(there, kPieceBytes)) {
@@ -484,12 +514,12 @@ bool ReviewServer::sendSource(const Reference& reference, const Status& status,
             return true;
         }
         Json answer;
-        if (!Json::parse(text, answer, problem) || !answer.has("have")) return fail(kNoPage);
+        if (!Json::parse(text, answer, problem) || !answer.has("have")) return fail(tr(kNoPage));
         if (answer.has("done")) break;
         const auto now = numberIn(answer, "have");
         if (now >= static_cast<std::int64_t>(packed.size()) || now < 0 ||
             (!piece.empty() && now <= static_cast<std::int64_t>(there))) {
-            return fail("The server could not keep the Greek text.");
+            return fail(tr("The server could not keep the Greek text."));
         }
         there = static_cast<std::size_t>(now);
     }
@@ -503,7 +533,7 @@ bool ReviewServer::receive(ProjectDatabase& project, const std::string& peer,
     const std::int64_t start = after;
     bool allUsed = true;
     for (bool more = true; more;) {
-        say("Getting new work...", partOf(after - start, end - start));
+        say(tr("Getting new work..."), partOf(after - start, end - start));
         Json answer;
         if (!ask("records&after=" + std::to_string(after), nullptr, answer)) return false;
         std::vector<ProjectRecord> records;
@@ -514,7 +544,8 @@ bool ReviewServer::receive(ProjectDatabase& project, const std::string& peer,
                 if (recordFromJson(item, record, problem)) {
                     records.push_back(std::move(record));
                 } else {
-                    addProblem(out.problems, "From the server: " + problem);
+                    addProblem(out.problems,
+                               tr("From the server: {problem}", {{"problem", problem}}));
                     allUsed = false;
                 }
             }
@@ -529,7 +560,7 @@ bool ReviewServer::receive(ProjectDatabase& project, const std::string& peer,
         for (const auto one : result.results) {
             if (one == ProjectDatabase::AddResult::MissingReference) {
                 addProblem(out.problems,
-                           "Some of the server's work refers to something that isn't there.");
+                           tr("Some of the server's work refers to something that isn't there."));
             }
             allUsed = allUsed && (one == ProjectDatabase::AddResult::Added ||
                                   one == ProjectDatabase::AddResult::AlreadyHere);
@@ -584,11 +615,11 @@ bool ReviewServer::sendChapters(const ProjectDatabase& project, const Reference&
     }
     for (std::size_t i = 0; i < wanted.size(); ++i) {
         const int chapter = wanted[i];
-        if (cancelled_ && cancelled_()) return fail(kStopped);
+        if (cancelled_ && cancelled_()) return fail(tr(kStopped));
         const auto verses = reference.source->verses(chapter * 1000, chapter * 1000 + 999);
         if (verses.empty()) continue;  // this source text doesn't have the book
-        say("Sending the Greek and the Bibles for chapter " + std::to_string(i + 1) + " of " +
-                std::to_string(wanted.size()) + "...",
+        say(tr("Sending the Greek and the Bibles for chapter {number} of {all}...",
+               {{"number", std::to_string(i + 1)}, {"all", std::to_string(wanted.size())}}),
             partOf(static_cast<double>(i), static_cast<double>(wanted.size())));
         Json request = chapterContents(chapter, verses, bibles, reference);
         request.set("mark", mark);
@@ -620,7 +651,7 @@ bool ReviewServer::send(ProjectDatabase& project, const std::string& peer,
     std::int64_t position = after;
     auto flush = [&]() -> bool {
         if (lines.empty()) return true;
-        say("Sending work... " + std::to_string(out.sent) + " sent so far",
+        say(trn("Sending work... {n} sent so far", "Sending work... {n} sent so far", out.sent),
             partOf(static_cast<double>(position - after), static_cast<double>(end - after)));
         Json answer;
         if (!ask("add", &lines, answer)) return false;

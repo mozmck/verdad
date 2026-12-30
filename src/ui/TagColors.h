@@ -1,6 +1,8 @@
 #ifndef VERDAD_TAG_COLORS_H
 #define VERDAD_TAG_COLORS_H
 
+#include "app/Translations.h"
+
 #include <FL/Enumerations.H>
 
 #include <string>
@@ -52,7 +54,7 @@ std::string highlightStyle(const std::string& hex, const Rgb& contentBackground,
 
 /// Options for the color picker's extra (non-palette) choice.
 struct PickerOptions {
-    std::string title = "Choose Color";
+    std::string title = tr("Choose Color");
     /// Label for the empty choice ("Default", "None"); empty hides it.
     std::string emptyChoiceLabel;
     /// Color shown for the empty choice's sample, if any.

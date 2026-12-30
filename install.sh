@@ -446,7 +446,7 @@ if [[ $skip_sword_data_install -eq 0 ]]; then
     cp -a "$source_sword/." "$dest_sword_dir/"
 fi
 install -m 0644 "$source_data/master.css" "$dest_data_dir/master.css"
-install -m 0644 "$source_data/help.html" "$dest_data_dir/help.html"
+install -m 0644 "$source_data"/help*.html "$source_data"/translation-guide*.html "$dest_data_dir/"
 install -m 0644 "$source_data/masterRepoList.conf" "$dest_data_dir/masterRepoList.conf"
 install -m 0644 "$source_data/verdad_icon.png" "$dest_data_dir/verdad_icon.png"
 

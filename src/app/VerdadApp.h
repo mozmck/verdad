@@ -89,6 +89,7 @@ public:
     };
 
     struct AppearanceSettings {
+        std::string language;  // empty for the system's; takes effect after a restart
         ThemeMode themeMode = ThemeMode::Light;
         std::string appFontName = "Sans";
         int appFontSize = 14;
@@ -201,6 +202,9 @@ public:
 
     /// Get application data directory
     std::string getDataDir() const;
+
+    /// The folder with the translations of Verdad's texts.
+    std::string languageDir() const;
 
     /// Get application config directory
     std::string getConfigDir() const;
@@ -404,8 +408,12 @@ private:
     /// Ensure the configured user-data directory exists.
     bool ensureUserDataDir();
 
-    /// Load only the user-data directory preference before opening user DBs.
-    void loadUserDataDirPreference();
+    /// Load only what is needed before the user's databases and the first window are
+    /// opened: the user-data directory and the language.
+    void loadEarlyPreferences();
+
+    /// Load the texts in the language that the user chose, or that the system has.
+    void startLanguage();
 
     /// Enumerate all system fonts (called once during init)
     void enumerateSystemFonts();

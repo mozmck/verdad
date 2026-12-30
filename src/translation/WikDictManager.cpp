@@ -1,5 +1,6 @@
 #include "translation/WikDictManager.h"
 
+#include "app/Translations.h"
 #include "translation/MorphologyProvider.h"
 #include "translation/SqliteMorphologyProvider.h"
 #include "translation/TranslationNormalization.h"
@@ -99,6 +100,16 @@ void appendMorphologyVariants(std::vector<std::string>& variants,
     }
 }
 
+std::string withDetail(const char* what, const std::string& detail) {
+    return std::string(tr(what)) + ": " + detail;
+}
+
+std::string sourceNote(const std::string& source, const std::string& target) {
+    return tr("Source: {name}",
+              {{"name", "WikDict " + source + " -> " + target +
+                            " - CC BY-SA - Wiktionary via DBnary"}});
+}
+
 std::string sqliteMessage(sqlite3* db, const std::string& fallback) {
     if (!db) return fallback;
     const char* message = sqlite3_errmsg(db);
@@ -158,8 +169,8 @@ void collectTranslationCandidates(const fs::path& directory,
     bool exists = fs::exists(directory, ec);
     if (ec) {
         report.issues.push_back({directory.filename().string(),
-                                 "Cannot access dictionary folder: " +
-                                     ec.message()});
+                                 withDetail(trLater("Cannot access dictionary folder"),
+                                            ec.message())});
         return;
     }
     if (!exists) return;
@@ -167,8 +178,8 @@ void collectTranslationCandidates(const fs::path& directory,
     bool isDirectory = fs::is_directory(directory, ec);
     if (ec) {
         report.issues.push_back({directory.filename().string(),
-                                 "Cannot inspect dictionary folder: " +
-                                     ec.message()});
+                                 withDetail(trLater("Cannot inspect dictionary folder"),
+                                            ec.message())});
         return;
     }
     if (!isDirectory) return;
@@ -179,8 +190,8 @@ void collectTranslationCandidates(const fs::path& directory,
     fs::directory_iterator end;
     if (ec) {
         report.issues.push_back({directory.filename().string(),
-                                 "Cannot read dictionary folder: " +
-                                     ec.message()});
+                                 withDetail(trLater("Cannot read dictionary folder"),
+                                            ec.message())});
         return;
     }
 
@@ -189,7 +200,7 @@ void collectTranslationCandidates(const fs::path& directory,
         bool isRegularFile = iterator->is_regular_file(ec);
         if (ec) {
             report.issues.push_back({iterator->path().filename().string(),
-                                     "Cannot inspect file: " + ec.message()});
+                                     withDetail(trLater("Cannot inspect file"), ec.message())});
             ec.clear();
             continue;
         }
@@ -201,8 +212,8 @@ void collectTranslationCandidates(const fs::path& directory,
     }
     if (ec) {
         report.issues.push_back({directory.filename().string(),
-                                 "Dictionary folder scan stopped: " +
-                                     ec.message()});
+                                 withDetail(trLater("Dictionary folder scan stopped"),
+                                            ec.message())});
     }
 }
 
@@ -213,8 +224,8 @@ void collectMorphologyCandidates(const fs::path& directory,
     bool exists = fs::exists(directory, ec);
     if (ec) {
         report.issues.push_back({directory.filename().string(),
-                                 "Cannot access morphology folder: " +
-                                     ec.message()});
+                                 withDetail(trLater("Cannot access morphology folder"),
+                                            ec.message())});
         return;
     }
     if (!exists) return;
@@ -222,8 +233,8 @@ void collectMorphologyCandidates(const fs::path& directory,
     bool isDirectory = fs::is_directory(directory, ec);
     if (ec) {
         report.issues.push_back({directory.filename().string(),
-                                 "Cannot inspect morphology folder: " +
-                                     ec.message()});
+                                 withDetail(trLater("Cannot inspect morphology folder"),
+                                            ec.message())});
         return;
     }
     if (!isDirectory) return;
@@ -234,8 +245,8 @@ void collectMorphologyCandidates(const fs::path& directory,
     fs::directory_iterator end;
     if (ec) {
         report.issues.push_back({directory.filename().string(),
-                                 "Cannot read morphology folder: " +
-                                     ec.message()});
+                                 withDetail(trLater("Cannot read morphology folder"),
+                                            ec.message())});
         return;
     }
 
@@ -244,7 +255,7 @@ void collectMorphologyCandidates(const fs::path& directory,
         bool isRegularFile = iterator->is_regular_file(ec);
         if (ec) {
             report.issues.push_back({iterator->path().filename().string(),
-                                     "Cannot inspect file: " + ec.message()});
+                                     withDetail(trLater("Cannot inspect file"), ec.message())});
             ec.clear();
             continue;
         }
@@ -255,8 +266,8 @@ void collectMorphologyCandidates(const fs::path& directory,
     }
     if (ec) {
         report.issues.push_back({directory.filename().string(),
-                                 "Morphology folder scan stopped: " +
-                                     ec.message()});
+                                 withDetail(trLater("Morphology folder scan stopped"),
+                                            ec.message())});
     }
 }
 
@@ -361,8 +372,8 @@ WikDictScanReport WikDictManager::scan(const std::string& directory) {
     bool exists = fs::exists(directoryPath, ec);
     if (ec) {
         report.issues.push_back({directoryPath.filename().string(),
-                                 "Cannot access dictionary folder: " +
-                                     ec.message()});
+                                 withDetail(trLater("Cannot access dictionary folder"),
+                                            ec.message())});
         return report;
     }
     if (!exists) return report;
@@ -370,13 +381,13 @@ WikDictScanReport WikDictManager::scan(const std::string& directory) {
     bool isDirectory = fs::is_directory(directoryPath, ec);
     if (ec) {
         report.issues.push_back({directoryPath.filename().string(),
-                                 "Cannot inspect dictionary folder: " +
-                                     ec.message()});
+                                 withDetail(trLater("Cannot inspect dictionary folder"),
+                                            ec.message())});
         return report;
     }
     if (!isDirectory) {
         report.issues.push_back({directoryPath.filename().string(),
-                                 "Dictionary path is not a folder"});
+                                 tr("Dictionary path is not a folder")});
         return report;
     }
 
@@ -399,15 +410,16 @@ WikDictScanReport WikDictManager::scan(const std::string& directory) {
         const std::string targetLanguage = normalizeLanguageCode(match[2].str());
         if (targetLanguage != "en") {
             report.issues.push_back({fileName,
-                                     "Unsupported target language: " +
-                                         targetLanguage});
+                                     withDetail(trLater("Unsupported target language"),
+                                                targetLanguage)});
             continue;
         }
 
         const std::string key = pairKey(sourceLanguage, targetLanguage);
         if (impl_->connections.find(key) != impl_->connections.end()) {
             report.issues.push_back({fileName,
-                                     "Duplicate normalized language pair: " + key});
+                                     withDetail(trLater("Duplicate normalized language pair"),
+                                                key)});
             continue;
         }
 
@@ -418,9 +430,9 @@ WikDictScanReport WikDictManager::scan(const std::string& directory) {
                                          nullptr);
         if (openResult != SQLITE_OK) {
             report.issues.push_back({fileName,
-                                     "Cannot open database: " +
-                                         sqliteMessage(connection->db,
-                                                       "SQLite open failed")});
+                                     withDetail(trLater("Cannot open database"),
+                                                sqliteMessage(connection->db,
+                                                              "SQLite open failed"))});
             continue;
         }
 
@@ -435,14 +447,14 @@ WikDictScanReport WikDictManager::scan(const std::string& directory) {
             std::string message = pragmaError ? pragmaError : "query_only failed";
             sqlite3_free(pragmaError);
             report.issues.push_back({fileName,
-                                     "Cannot enable read-only query mode: " +
-                                         message});
+                                     withDetail(trLater("Cannot enable read-only query mode"),
+                                                message)});
             continue;
         }
 
         if (!hasTranslationSchema(connection->db)) {
             report.issues.push_back({fileName,
-                                     "Unsupported simple_translation schema"});
+                                     tr("Unsupported simple_translation schema")});
             continue;
         }
 
@@ -455,9 +467,9 @@ WikDictScanReport WikDictManager::scan(const std::string& directory) {
                                &connection->lookupStatement,
                                nullptr) != SQLITE_OK) {
             report.issues.push_back({fileName,
-                                     "Cannot prepare lookup: " +
-                                         sqliteMessage(connection->db,
-                                                       "SQLite prepare failed")});
+                                     withDetail(trLater("Cannot prepare lookup"),
+                                                sqliteMessage(connection->db,
+                                                              "SQLite prepare failed"))});
             continue;
         }
 
@@ -487,22 +499,22 @@ WikDictScanReport WikDictManager::scan(const std::string& directory) {
         const std::string packKey = language + "\n" + providerName;
         if (loadedMorphologyPacks.find(packKey) != loadedMorphologyPacks.end()) {
             report.issues.push_back({path.filename().string(),
-                                     "Duplicate morphology pack for " +
-                                         language + ": " + providerName});
+                                     tr("Duplicate morphology pack for {language}: {name}",
+                                        {{"language", language}, {"name", providerName}})});
             continue;
         }
 
         auto provider = std::make_unique<SqliteMorphologyProvider>(path);
         if (!provider->isOpen()) {
             report.issues.push_back({path.filename().string(),
-                                     "Cannot load morphology database: " +
-                                         provider->error()});
+                                     withDetail(trLater("Cannot load morphology database"),
+                                                provider->error())});
             continue;
         }
         if (!provider->supportsLanguage(language)) {
             report.issues.push_back({path.filename().string(),
-                                     "Morphology database has no " +
-                                         language + " forms"});
+                                     tr("Morphology database has no {language} forms",
+                                        {{"language", language}})});
             continue;
         }
 
@@ -563,8 +575,7 @@ std::optional<OfflineTranslationResult> WikDictManager::lookup(
     result.glosses = impl_->queryWithNormalization(key, word);
     if (!result.glosses.empty()) {
         result.attribution = truncateUtf8(
-            "Source: WikDict " + source + " -> " + target +
-                " - CC BY-SA - Wiktionary via DBnary",
+            sourceNote(source, target),
             kMaxAttributionBytes);
         return result;
     }
@@ -615,8 +626,7 @@ std::optional<OfflineTranslationResult> WikDictManager::lookup(
 
     result.morphologyDerived = true;
     std::ostringstream attribution;
-    attribution << "Source: WikDict " << source << " -> " << target
-                << " - CC BY-SA - Wiktionary via DBnary";
+    attribution << sourceNote(source, target);
     if (!result.morphologyProviders.empty()) {
         attribution << " + ";
         for (size_t i = 0; i < result.morphologyProviders.size(); ++i) {

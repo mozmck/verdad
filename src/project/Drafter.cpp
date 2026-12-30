@@ -1,5 +1,7 @@
 #include "project/Drafter.h"
 
+#include "app/Translations.h"
+
 #include "project/AgreedWords.h"
 #include "project/Digest.h"
 #include "project/DraftText.h"
@@ -92,18 +94,25 @@ bool thoughtTooLong(const ChatReply& reply) {
     return reply.thinkingTokens >= 0 ? reply.thinkingTokens * 2 > reply.outputTokens : full;
 }
 
+/// What came of a request, for the log. The window with the log translates it.
 const char* resultName(ChatOutcome outcome) {
     switch (outcome) {
-    case ChatOutcome::Answered: return "not usable";
-    case ChatOutcome::CutOff: return "cut off";
-    case ChatOutcome::TooSlow: return "too slow";
-    case ChatOutcome::Refused: return "refused";
-    case ChatOutcome::Busy: return "busy";
-    case ChatOutcome::Offline: return "no connection";
+    case ChatOutcome::Answered: return trLater("not usable");
+    case ChatOutcome::CutOff: return trLater("cut off");
+    case ChatOutcome::TooSlow: return trLater("too slow");
+    case ChatOutcome::Refused: return trLater("refused");
+    case ChatOutcome::Busy: return trLater("busy");
+    case ChatOutcome::Offline: return trLater("no connection");
     case ChatOutcome::BadReply: return "not usable";
-    case ChatOutcome::Cancelled: return "stopped";
-    default: return "not accepted";
+    case ChatOutcome::Cancelled: return trLater("stopped");
+    default: return trLater("not accepted");
     }
+}
+
+/// Such as "Trying again in 8 seconds."
+std::string waitText(double seconds) {
+    return trn("Trying again in {n} second.", "Trying again in {n} seconds.",
+               static_cast<long long>(std::ceil(seconds)));
 }
 
 /// The first part of a text, without cutting a letter in two.
@@ -574,8 +583,7 @@ ChatReply Drafter::ask(const DraftPassage& passage,
         run.write(resultName(reply.outcome), reply.message);
         const double seconds = std::max(reply.waitSeconds, std::pow(2.0, attempt));
         run.tell(DraftProgress::Kind::Waiting, "",
-                 reply.message + " Trying again in " +
-                     std::to_string(static_cast<int>(std::ceil(seconds))) + " seconds.");
+                 reply.message + " " + waitText(seconds));
         if (!run.wait(seconds)) {
             entry = DraftLogEntry();  // nothing more was sent
             ChatReply stopped;
@@ -641,8 +649,9 @@ void Drafter::finish(Run& run) {
     const auto added = project_.add(
         makeRecord(RecordKind::Run, 0, run.record.author, body, {run.record.id}));
     if (added != ProjectDatabase::AddResult::Added && run.summary.message.empty()) {
-        run.summary.message = "The drafts are saved, but not the number of tokens used. " +
-                              project_.lastError();
+        run.summary.message =
+            std::string(tr("The drafts are saved, but not the number of tokens used.")) + " " +
+            project_.lastError();
     }
 }
 
@@ -665,11 +674,11 @@ DraftSummary Drafter::run(const std::vector<DraftPassage>& passages,
         finish(run);
         return summary;
     };
-    if (options.model.empty()) return end(DraftSummary::End::Error, "Choose a model first.");
+    if (options.model.empty()) return end(DraftSummary::End::Error, tr("Choose a model first."));
     if (options.inputPrice < 0.0 || options.outputPrice < 0.0) {
         return end(DraftSummary::End::Error,
-                   "The price of the model isn't known, so the spending limit can't work. "
-                   "Enter it in the AI settings.");
+                   tr("The price of the model isn't known, so the spending limit can't work. "
+                      "Enter it in the AI settings."));
     }
     if (queue.empty()) return end(DraftSummary::End::Finished, "");
 
@@ -718,18 +727,19 @@ DraftSummary Drafter::run(const std::vector<DraftPassage>& passages,
             // Other models may need less than what is set aside for them.
             if (!budget.isWaiting()) {
                 return end(DraftSummary::End::SpendingLimit,
-                           "The next passage would probably go over the spending limit.");
+                           tr("The next passage would probably go over the spending limit."));
             }
             run.tell(DraftProgress::Kind::Waiting, name,
-                     "Waiting to see how much the other models leave of the spending limit.");
+                     tr("Waiting to see how much the other models leave of the spending limit."));
             if (!wait(kBudgetSeconds)) return end(DraftSummary::End::Stopped, "");
         }
 
         run.tell(DraftProgress::Kind::Asking, name,
                  run.options.effort == options.effort
-                     ? "Waiting for the answer."
-                     : "Waiting for the answer. The model thought too long before, so it now "
-                       "gets less thinking (" + run.options.effort + ").");
+                     ? tr("Waiting for the answer.")
+                     : tr("Waiting for the answer. The model thought too long before, so it now "
+                          "gets less thinking ({amount}).",
+                          {{"amount", tr(run.options.effort.c_str())}}));
         const ChatReply reply = [&] {
             // Other models wait for this money, also if something goes wrong.
             struct Settling {
@@ -762,21 +772,21 @@ DraftSummary Drafter::run(const std::vector<DraftPassage>& passages,
             std::string detail;
             if (readDraftAnswer(reply.text, numbers, project_.language(), verses, detail)) {
                 if (!save(passage, verses, run)) {
-                    run.write("not saved", project_.lastError());
+                    run.write(trLater("not saved"), project_.lastError());
                     return end(DraftSummary::End::Error, project_.lastError());
                 }
-                run.write("saved", "");
+                run.write(trLater("saved"), "");
                 uselessAnswers = 0;
                 cutOffAnswers = 0;
                 run.tell(DraftProgress::Kind::Saved, name, "");
                 continue;
             }
-            problem = "The answer can't be used: " + detail + ".";
+            problem = tr("The answer can't be used: {problem}.", {{"problem", detail}});
         }
         if (reply.outcome != ChatOutcome::TooSlow && thoughtTooLong(reply)) {
             problem = reply.thinkingTokens >= 0
-                          ? "The answer was cut off, because most of it was thinking."
-                          : "The answer was cut off, probably because the model was thinking.";
+                          ? tr("The answer was cut off, because most of it was thinking.")
+                          : tr("The answer was cut off, probably because the model was thinking.");
         }
         run.entry.answer = startOf(reply.text, kLoggedAnswer);
         run.write(resultName(reply.outcome), problem);
@@ -792,27 +802,29 @@ DraftSummary Drafter::run(const std::vector<DraftPassage>& passages,
                 run.options.usualThinking = -1.0;
                 paid = 0.0;
                 answers = 0;
-                summary.advice = "Thinking was lowered to " + less +
-                                 ", because the answer had no room left. Choose that in the AI "
-                                 "Settings next time.";
+                summary.advice = tr("Thinking was lowered to {amount}, because the answer had no "
+                                    "room left. Choose that in the AI Settings next time.",
+                                    {{"amount", tr(less.c_str())}});
                 queue.push_front(std::move(passage));
                 continue;
             }
             if (tooLong || (!free && ++cutOffAnswers >= kMaxCutOffAnswers)) {
                 summary.advice.clear();
                 return end(DraftSummary::End::Error,
-                           name + ": " + problem +
-                               (less.empty() ? " Try another model."
-                                             : " Choose less thinking in the AI Settings, or "
-                                               "another model."));
+                           name + ": " + problem + " " +
+                               (less.empty() ? tr("Try another model.")
+                                             : tr("Choose less thinking in the AI Settings, or "
+                                                  "another model.")));
             }
         }
 
         if (++uselessAnswers >= kMaxUselessAnswers) {
             return end(DraftSummary::End::Error,
-                       "Stopped after " + std::to_string(uselessAnswers) +
-                           " answers in a row that can't be used. Another model may do "
-                           "better. The last problem: " + problem);
+                       trn("Stopped after {n} answer that can't be used. Another model may do "
+                           "better. The last problem: {problem}",
+                           "Stopped after {n} answers in a row that can't be used. Another model "
+                           "may do better. The last problem: {problem}",
+                           uselessAnswers, {{"problem", problem}}));
         }
         // A muddled answer may come out right the second time. Otherwise halve
         // the passage, so that one difficult verse doesn't hold up the rest.

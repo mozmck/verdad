@@ -1,5 +1,7 @@
 #include "ui/FileDialogs.h"
 
+#include "app/Translations.h"
+
 #include <FL/Fl_Native_File_Chooser.H>
 #include <FL/fl_ask.H>
 
@@ -46,7 +48,7 @@ bool show(Fl_Native_File_Chooser& chooser, const char* title) {
     const int result = chooser.show();
     if (result < 0) {
         const char* detail = chooser.errmsg();
-        fl_alert("The box to choose files could not be opened.%s%s",
+        fl_alert(tr("The box to choose files could not be opened.%s%s"),
                  detail && *detail ? "\n" : "", detail ? detail : "");
     }
     return result == 0 && chooser.filename() && *chooser.filename();
@@ -107,7 +109,8 @@ std::string saveFile(const char* title, const char* filter,
         // The box asked about the name without the extension only.
         std::error_code problem;
         if (fs::exists(fs::u8path(path), problem) &&
-            fl_choice("\"%s\" exists already. Replace it?", "Cancel", "Replace", nullptr,
+            fl_choice(tr("\"%s\" exists already. Replace "
+                         "it?"), tr("Cancel"), tr("Replace"), nullptr,
                       fs::u8path(path).filename().u8string().c_str()) != 1) {
             return "";
         }

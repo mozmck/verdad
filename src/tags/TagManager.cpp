@@ -1,5 +1,8 @@
 #include "tags/TagManager.h"
 
+#include "app/BookNames.h"
+#include "app/Translations.h"
+
 #include <sqlite3.h>
 
 #include <algorithm>
@@ -261,16 +264,17 @@ bool fileExists(const std::string& path) {
 
 std::string displayLabelForTarget(const TagTarget& target) {
     if (target.kind == TagTarget::Kind::Verse) {
-        return trimCopy(target.sourceKey);
+        return referenceText(trimCopy(target.sourceKey));
     }
 
+    const bool commentary = target.kind == TagTarget::Kind::Commentary;
     std::ostringstream label;
-    label << (target.kind == TagTarget::Kind::Commentary ? "Commentary" : "General Book");
+    label << (commentary ? tr("Commentary") : tr("General Book"));
     if (!trimCopy(target.moduleName).empty()) {
         label << ": " << target.moduleName;
     }
     if (!trimCopy(target.sourceKey).empty()) {
-        label << " / " << target.sourceKey;
+        label << " / " << (commentary ? referenceText(target.sourceKey) : target.sourceKey);
     }
     if (!trimCopy(target.selectionText).empty()) {
         label << " - " << target.selectionText;
@@ -385,9 +389,13 @@ bool VerseRange::parse(const std::string& ref, VerseRange& out) {
 }
 
 std::string VerseRange::normalizeBookKey(const std::string& book) {
+    // "1 John" is the same book as SWORD's "I John".
+    const std::string known = swordBook(book);
+    const std::string& name = known.empty() ? book : known;
+
     std::string out;
-    out.reserve(book.size());
-    for (char c : book) {
+    out.reserve(name.size());
+    for (char c : name) {
         unsigned char uc = static_cast<unsigned char>(c);
         if (std::isalnum(uc) || uc >= 0x80) {
             out.push_back(static_cast<char>(std::tolower(uc)));

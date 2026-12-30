@@ -137,7 +137,7 @@ private:
     void addComment();
     void decideFinally();
     void undoChanges();
-    void finish(bool saved, const std::string& error, const std::string& what);
+    void finish(bool saved, const std::string& error, const char* what);
 
     VerdadApp* app_;
     std::shared_ptr<TranslationWorkspace> workspace_;

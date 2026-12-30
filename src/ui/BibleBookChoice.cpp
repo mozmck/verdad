@@ -1,4 +1,6 @@
 #include "ui/BibleBookChoice.h"
+
+#include "app/Translations.h"
 #include "ui/ChoicePopupUtils.h"
 
 #include <FL/Fl.H>
@@ -219,12 +221,12 @@ void BibleBookChoice::ensurePopupCreated() {
     popupWindow_ = new BibleBookChoicePopupWindow(this, 0, 0, 1, 1);
     popupWindow_->begin();
 
-    oldTestamentHeader_ = new Fl_Box(0, 0, 1, 1, "Old Testament");
+    oldTestamentHeader_ = new Fl_Box(0, 0, 1, 1, tr("Old Testament"));
     oldTestamentHeader_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     oldTestamentHeader_->labelfont(FL_HELVETICA_BOLD);
     oldTestamentHeader_->labelsize(std::max(12, static_cast<int>(textsize())));
 
-    newTestamentHeader_ = new Fl_Box(0, 0, 1, 1, "New Testament");
+    newTestamentHeader_ = new Fl_Box(0, 0, 1, 1, tr("New Testament"));
     newTestamentHeader_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     newTestamentHeader_->labelfont(FL_HELVETICA_BOLD);
     newTestamentHeader_->labelsize(std::max(12, static_cast<int>(textsize())));
@@ -294,9 +296,9 @@ void BibleBookChoice::updatePopupGeometry() {
     const int rootY = anchorY + topRootY;
     auto* oldBrowser = static_cast<BibleBookChoiceBrowser*>(oldTestamentBrowser_);
     auto* newBrowser = static_cast<BibleBookChoiceBrowser*>(newTestamentBrowser_);
-    const int leftColumnW = measureColumnWidth(oldTestamentBooks_, "Old Testament",
+    const int leftColumnW = measureColumnWidth(oldTestamentBooks_, tr("Old Testament"),
                                                textfont(), textsize());
-    const int rightColumnW = measureColumnWidth(newTestamentBooks_, "New Testament",
+    const int rightColumnW = measureColumnWidth(newTestamentBooks_, tr("New Testament"),
                                                 textfont(), textsize());
     const int desiredW = (kPopupPadding * 2) + kPopupGap + leftColumnW + rightColumnW;
     // Use the browsers' exact laid-out content height so popup sizing matches FLTK.

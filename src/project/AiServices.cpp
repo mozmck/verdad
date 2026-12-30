@@ -1,5 +1,7 @@
 #include "project/AiServices.h"
 
+#include "app/Translations.h"
+
 #include "project/FileUtils.h"
 #include "project/ProjectRecord.h"
 
@@ -94,15 +96,15 @@ const AiService& AiSettings::serviceOf(const DraftingModel& model) const {
 std::string AiSettings::problemWith(std::size_t index) const {
     const DraftingModel& model = models[index];
     const AiService& service = serviceOf(model);
-    if (service.url.empty()) return "no address yet";
-    if (service.activeKey().empty() && !service.keyPage.empty()) return "no API key yet";
-    if (model.model.empty()) return "no model chosen yet";
-    if (!model.pricesKnown()) return "no price yet";
+    if (service.url.empty()) return tr("no address yet");
+    if (service.activeKey().empty() && !service.keyPage.empty()) return tr("no API key yet");
+    if (model.model.empty()) return tr("no model chosen yet");
+    if (!model.pricesKnown()) return tr("no price yet");
     // Their drafts couldn't be told apart.
     for (std::size_t i = 0; i < index; ++i) {
         if (models[i].on && draftingModelName(models[i].model, models[i].effort) ==
                                 draftingModelName(model.model, model.effort)) {
-            return "the same as model " + std::to_string(i + 1);
+            return tr("the same as model {n}", {{"n", std::to_string(i + 1)}});
         }
     }
     return "";
@@ -136,13 +138,13 @@ AiSettings defaultAiSettings() {
 
     AiService ollama;
     ollama.id = "ollama";
-    ollama.name = "Ollama (your own computer)";
+    ollama.name = tr("Ollama (your own computer)");
     ollama.url = "http://localhost:11434/v1";
     ollama.ownUrl = true;
 
     AiService other;
     other.id = "other";
-    other.name = "Other (OpenAI-compatible)";
+    other.name = tr("Other (OpenAI-compatible)");
     other.ownUrl = true;
 
     AiSettings out;
@@ -159,7 +161,7 @@ bool loadAiSettings(const fs::path& path, AiSettings& out, std::string& error) {
     if (!fs::exists(path, problem)) return true;
     std::ifstream file(path);
     if (!file.is_open()) {
-        error = "The AI settings could not be read.";
+        error = tr("The AI settings could not be read.");
         return false;
     }
 
@@ -267,21 +269,21 @@ bool checkServiceUrl(const std::string& url, bool hasKey, std::string& error) {
     const std::string lower = lowerCase(url);
     const bool secure = lower.compare(0, 8, "https://") == 0;
     if (!secure && lower.compare(0, 7, "http://") != 0) {
-        return fail("The address must start with https:// or http://.");
+        return fail(tr("The address must start with https:// or http://."));
     }
     const std::size_t start = secure ? 8 : 7;
     const std::string host = lower.substr(start, lower.find_first_of("/?#", start) - start);
     if (host.empty() || host.find('@') != std::string::npos ||
         std::any_of(url.begin(), url.end(),
                     [](unsigned char c) { return c <= 0x20 || c == 0x7F; })) {
-        return fail("The address isn't valid.");
+        return fail(tr("The address isn't valid."));
     }
     const std::string name =
         host[0] == '[' ? host.substr(0, host.find(']') + 1) : host.substr(0, host.find(':'));
     const bool thisComputer = name == "localhost" || name == "127.0.0.1" || name == "[::1]";
     if (hasKey && !secure && !thisComputer) {
-        return fail("This address isn't secure, so the API key would be readable on the way. "
-                    "Use an https:// address, or remove the key.");
+        return fail(tr("This address isn't secure, so the API key would be readable on the way. "
+                       "Use an https:// address, or remove the key."));
     }
     return true;
 }

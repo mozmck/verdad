@@ -1,5 +1,6 @@
 #include "search/TopicSearch.h"
 
+#include "app/Translations.h"
 #include "search/SmartSearch.h"
 
 #include <listkey.h>
@@ -243,7 +244,7 @@ bool TopicSearchProvider::rebuild(
     if (sqlite3_open_v2(partial.string().c_str(), &db,
                         SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr) != SQLITE_OK || !db) {
         if (db) sqlite3_close(db);
-        errorOut = "Unable to create the Bible topic index.";
+        errorOut = tr("Unable to create the Bible topic index.");
         return false;
     }
     sqlite3_exec(db, "PRAGMA journal_mode=OFF;", nullptr, nullptr, nullptr);
@@ -252,7 +253,7 @@ bool TopicSearchProvider::rebuild(
         sqlite3_exec(db, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr) != SQLITE_OK) {
         sqlite3_close(db);
         fs::remove(partial, ec);
-        errorOut = "Unable to initialize the Bible topic index schema.";
+        errorOut = tr("Unable to initialize the Bible topic index schema.");
         return false;
     }
 
@@ -330,8 +331,8 @@ bool TopicSearchProvider::rebuild(
     sqlite3_close(db);
     if (!ok || !fs::exists(partial, ec) || fs::file_size(partial, ec) > kMaxTopicDatabaseBytes) {
         fs::remove(partial, ec);
-        errorOut = ok ? "The Bible topic index exceeded 15 MiB." :
-                        "Writing the Bible topic index failed.";
+        errorOut = ok ? tr("The Bible topic index exceeded 15 MiB.")
+                      : tr("Writing the Bible topic index failed.");
         return false;
     }
     fs::path backup = target;
@@ -343,7 +344,7 @@ bool TopicSearchProvider::rebuild(
         fs::rename(target, backup, ec);
         if (ec) {
             fs::remove(partial, ec);
-            errorOut = "Unable to stage the existing Bible topic index.";
+            errorOut = tr("Unable to stage the existing Bible topic index.");
             return false;
         }
     }
@@ -353,7 +354,7 @@ bool TopicSearchProvider::rebuild(
         std::error_code restoreError;
         if (hadActiveIndex) fs::rename(backup, target, restoreError);
         fs::remove(partial, restoreError);
-        errorOut = "Unable to activate the Bible topic index.";
+        errorOut = tr("Unable to activate the Bible topic index.");
         return false;
     }
     fs::remove(backup, ec);

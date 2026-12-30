@@ -138,6 +138,9 @@ public:
     /// Show a short-lived status message in the bottom status bar.
     void showTransientStatus(const std::string& text, double seconds = 2.5);
 
+    /// Say in the status bar that there is no such place in the Bible.
+    void showReferenceNotFound(const std::string& reference);
+
     /// Add the Review tab if this user has a translation project, unless they
     /// don't want to see the translation tools.
     void offerReviewTab();

@@ -1,5 +1,6 @@
 #include "translation/SqliteMorphologyProvider.h"
 
+#include "app/Translations.h"
 #include "translation/TranslationNormalization.h"
 
 #include <sqlite3.h>
@@ -90,8 +91,8 @@ SqliteMorphologyProvider::SqliteMorphologyProvider(
     }
     sqlite3_finalize(versionStatement);
     if (impl_->schemaVersion != 1 && impl_->schemaVersion != 2) {
-        impl_->error = "Unsupported morphology schema version: " +
-                       std::to_string(impl_->schemaVersion);
+        impl_->error = tr("Unsupported morphology schema version: {number}",
+                          {{"number", std::to_string(impl_->schemaVersion)}});
         return;
     }
 
@@ -115,7 +116,7 @@ SqliteMorphologyProvider::SqliteMorphologyProvider(
         tableHasColumns(impl_->db, "morph_features", versionTwoFeatureColumns);
     if (!tableHasColumns(impl_->db, "metadata", metadataColumns) ||
         (!validVersionOne && !validVersionTwo)) {
-        impl_->error = "Unsupported morphology database schema";
+        impl_->error = tr("Unsupported morphology database schema");
         return;
     }
 
@@ -125,7 +126,7 @@ SqliteMorphologyProvider::SqliteMorphologyProvider(
             "SELECT DISTINCT source_lang FROM morph_forms ORDER BY source_lang",
             -1, &languageStatement, nullptr) != SQLITE_OK) {
         impl_->error = sqliteMessage(impl_->db,
-                                     "Cannot inspect morphology languages");
+                                     tr("Cannot inspect morphology languages"));
         return;
     }
     while (sqlite3_step(languageStatement) == SQLITE_ROW) {
@@ -154,7 +155,7 @@ SqliteMorphologyProvider::SqliteMorphologyProvider(
     if (sqlite3_prepare_v2(impl_->db, lookupSql, -1,
                            &impl_->lookupStatement, nullptr) != SQLITE_OK) {
         impl_->error = sqliteMessage(impl_->db,
-                                     "Cannot prepare morphology lookup");
+                                     tr("Cannot prepare morphology lookup"));
     }
 }
 

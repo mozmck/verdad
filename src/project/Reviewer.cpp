@@ -1,5 +1,7 @@
 #include "project/Reviewer.h"
 
+#include "app/Translations.h"
+
 #include "project/DraftText.h"
 #include "project/GreekSource.h"
 #include "project/ProjectDatabase.h"
@@ -50,7 +52,7 @@ std::string withoutSpace(std::string word) {
 
 std::string reviewReasonLabel(const std::string& id) {
     for (const auto& reason : kReviewReasons) {
-        if (id == reason.id) return reason.label;
+        if (id == reason.id) return tr(reason.label);
     }
     return id;
 }
@@ -282,7 +284,7 @@ std::vector<DraftColumn> Reviewer::draftColumns(int first, int last) const {
 }
 
 bool Reviewer::save(const ProjectRecord& record) {
-    if (person_.empty()) return fail("Enter your name first.");
+    if (person_.empty()) return fail(tr("Enter your name first."));
     return project_.add(record) == ProjectDatabase::AddResult::Added ||
            fail(project_.lastError());
 }
@@ -292,9 +294,9 @@ bool Reviewer::putWording(int verse,
                           const std::string& text,
                           Json& body) {
     const std::string clean = cleanDraftText(text, project_.language());
-    if (clean.empty()) return fail("There is no wording yet. Write one first.");
+    if (clean.empty()) return fail(tr("There is no wording yet. Write one first."));
     const std::string source = greek_.fingerprint(verse);
-    if (source.empty()) return fail("The Greek text doesn't have this verse.");
+    if (source.empty()) return fail(tr("The Greek text doesn't have this verse."));
     body.set("source", source);
 
     ProjectRecord base;
@@ -363,7 +365,7 @@ bool Reviewer::decideFinally(int verse,
         body = withText;
     }
     const std::string why = cleanDraftText(reason, "");
-    if (why.empty()) return fail("Give a reason for the final decision.");
+    if (why.empty()) return fail(tr("Give a reason for the final decision."));
     body.set("reason", why);
     std::vector<std::string> replaces;
     for (const auto& decision : liveDecisions(project_.recordsForVerse(verse))) {
@@ -376,7 +378,7 @@ bool Reviewer::decideFinally(int verse,
 bool Reviewer::comment(int verse, const std::string& baseId, const std::string& text) {
     Json body = Json::object();
     const std::string clean = cleanDraftText(text, "");
-    if (clean.empty()) return fail("Write the comment first.");
+    if (clean.empty()) return fail(tr("Write the comment first."));
     body.set("text", clean);
     if (!baseId.empty()) body.set("about", baseId);
     return save(makeRecord(RecordKind::Comment, verse, person_, std::move(body)));

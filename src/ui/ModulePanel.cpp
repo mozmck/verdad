@@ -1,5 +1,6 @@
 #include "ui/ModulePanel.h"
 #include "app/VerdadApp.h"
+#include "app/Translations.h"
 #include "ui/MainWindow.h"
 #include "ui/LeftPane.h"
 #include "ui/BiblePane.h"
@@ -8,6 +9,7 @@
 #include "ui/RightPane.h"
 #include "sword/LanguageNames.h"
 #include "sword/ModuleCatalog.h"
+#include "sword/ModuleListing.h"
 #include "sword/SwordManager.h"
 
 #include <FL/Fl.H>
@@ -18,12 +20,12 @@
 namespace verdad {
 namespace {
 
-constexpr const char* kBibleGroup = "Biblical Texts";
-constexpr const char* kCommentaryGroup = "Commentaries";
-constexpr const char* kDevotionalGroup = "Daily Devotionals";
-constexpr const char* kReadingPlanGroup = "Reading Plans";
-constexpr const char* kDictionaryGroup = "Dictionaries";
-constexpr const char* kGeneralBookGroup = "General Books";
+constexpr const char* kBibleGroup = trLater("Biblical Texts");
+constexpr const char* kCommentaryGroup = trLater("Commentaries");
+constexpr const char* kDevotionalGroup = trLater("Daily Devotionals");
+constexpr const char* kReadingPlanGroup = trLater("Reading Plans");
+constexpr const char* kDictionaryGroup = trLater("Dictionaries");
+constexpr const char* kGeneralBookGroup = trLater("General Books");
 
 enum class ModuleGroup {
     Bible,
@@ -99,12 +101,12 @@ std::string htmlEscape(const std::string& text) {
 }
 
 ModuleGroup moduleGroupFromLabel(const std::string& label) {
-    if (label == kBibleGroup) return ModuleGroup::Bible;
-    if (label == kCommentaryGroup) return ModuleGroup::Commentary;
-    if (label == kDevotionalGroup) return ModuleGroup::DailyDevotion;
-    if (label == kReadingPlanGroup) return ModuleGroup::ReadingPlan;
-    if (label == kDictionaryGroup) return ModuleGroup::Dictionary;
-    if (label == kGeneralBookGroup) return ModuleGroup::GeneralBook;
+    if (label == tr(kBibleGroup)) return ModuleGroup::Bible;
+    if (label == tr(kCommentaryGroup)) return ModuleGroup::Commentary;
+    if (label == tr(kDevotionalGroup)) return ModuleGroup::DailyDevotion;
+    if (label == tr(kReadingPlanGroup)) return ModuleGroup::ReadingPlan;
+    if (label == tr(kDictionaryGroup)) return ModuleGroup::Dictionary;
+    if (label == tr(kGeneralBookGroup)) return ModuleGroup::GeneralBook;
     return ModuleGroup::Unknown;
 }
 
@@ -197,44 +199,44 @@ std::string buildModulePreviewHtml(const ModuleTreeSelection& selection,
     const std::string description =
         (info && !info->description.empty())
             ? info->description
-            : "No description available for this module.";
+            : tr("No description available for this module.");
     html << "<p class=\"module-preview-summary\">"
          << htmlEscape(description) << "</p>";
 
     html << "<table class=\"module-preview-meta\">";
-    appendMetaRow(html, "Type", selection.groupLabel);
+    appendMetaRow(html, tr("Type"), selection.groupLabel);
     if (info) {
         if (!info->abbreviation.empty() &&
             !equalsIgnoreCaseAscii(trimCopy(info->abbreviation),
                                    trimCopy(selection.moduleName))) {
-            appendMetaRow(html, "Abbreviation", info->abbreviation);
+            appendMetaRow(html, tr("Abbreviation"), info->abbreviation);
         }
-        appendMetaRow(html, "Version", info->version);
-        appendMetaRow(html, "Markup", info->markup);
+        appendMetaRow(html, tr("Version"), info->version);
+        appendMetaRow(html, tr("Markup"), info->markup);
         if (!info->category.empty() &&
-            !equalsIgnoreCaseAscii(trimCopy(info->category),
+            !equalsIgnoreCaseAscii(moduleCategoryLabel(trimCopy(info->category)),
                                    trimCopy(selection.groupLabel))) {
-            appendMetaRow(html, "Category", info->category);
+            appendMetaRow(html, tr("Category"), moduleCategoryLabel(trimCopy(info->category)));
         }
-        appendMetaRow(html, "Language", formatLanguageLabel(*info));
-        appendMetaRow(html, "License", info->distributionLicense);
-        appendMetaRow(html, "Text source", info->textSource);
+        appendMetaRow(html, tr("Language"), formatLanguageLabel(*info));
+        appendMetaRow(html, tr("License"), info->distributionLicense);
+        appendMetaRow(html, tr("Text source"), info->textSource);
     }
     html << "</table>";
 
     if (info && !info->featureLabels.empty()) {
         html << "<div class=\"module-preview-section\">"
-             << "<div class=\"module-preview-section-title\">Features</div>"
+             << "<div class=\"module-preview-section-title\">" << tr("Features") << "</div>"
              << "<ul>";
         for (const auto& feature : info->featureLabels) {
-            html << "<li>" << htmlEscape(feature) << "</li>";
+            html << "<li>" << htmlEscape(tr(feature.c_str())) << "</li>";
         }
         html << "</ul></div>";
     }
 
     if (info && !trimCopy(info->aboutHtml).empty()) {
         html << "<div class=\"module-preview-section\">"
-             << "<div class=\"module-preview-section-title\">About</div>"
+             << "<div class=\"module-preview-section-title\">" << tr("About") << "</div>"
              << "<div class=\"module-preview-about\">"
              << info->aboutHtml
              << "</div></div>";
@@ -316,7 +318,7 @@ ModulePanel::ModulePanel(VerdadApp* app, int X, int Y, int W, int H)
     begin();
 
     constexpr int kFilterH = 26;
-    filter_ = new FilterInput(X + 2, Y + 2, W - 4, kFilterH, "Filter by name or language");
+    filter_ = new FilterInput(X + 2, Y + 2, W - 4, kFilterH, tr("Filter by name or language"));
     filter_->onChange = [this] { populateTree(); };
     filter_->onDown = [this] {
         if (Fl_Tree_Item* item = firstModule()) {
@@ -356,12 +358,12 @@ void ModulePanel::refresh() {
 
 void ModulePanel::readModules() {
     SwordManager& manager = app_->swordManager();
-    groups_ = {{kBibleGroup, manager.getBibleModules()},
-               {kCommentaryGroup, manager.getCommentaryModules()},
-               {kDevotionalGroup, manager.getDailyDevotionModules()},
-               {kReadingPlanGroup, manager.getDailyReadingPlanModules()},
-               {kDictionaryGroup, manager.getDictionaryModules()},
-               {kGeneralBookGroup, manager.getGeneralBookModules()}};
+    groups_ = {{tr(kBibleGroup), manager.getBibleModules()},
+               {tr(kCommentaryGroup), manager.getCommentaryModules()},
+               {tr(kDevotionalGroup), manager.getDailyDevotionModules()},
+               {tr(kReadingPlanGroup), manager.getDailyReadingPlanModules()},
+               {tr(kDictionaryGroup), manager.getDictionaryModules()},
+               {tr(kGeneralBookGroup), manager.getGeneralBookModules()}};
 }
 
 Fl_Tree_Item* ModulePanel::firstModule() const {

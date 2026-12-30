@@ -1,5 +1,7 @@
 #include "sword/LanguageNames.h"
 
+#include "app/Translations.h"
+
 #include <algorithm>
 #include <cctype>
 #include <fstream>
@@ -107,7 +109,7 @@ void readOwnNames(Catalog& catalog, const char* path) {
 const Catalog& catalog() {
     static const Catalog built = [] {
         Catalog names;
-        names.english = {{"el", "Greek"}, {"grc", "Greek, Ancient"}, {"he", "Hebrew"}};
+        names.english = {{"el", "Greek"}, {"grc", trLater("Greek, Ancient")}, {"he", "Hebrew"}};
         names.shortCodes = {{"gre", "el"}, {"hbo", "he"}, {"fre", "fr"}, {"ger", "de"},
                             {"dut", "nl"}, {"chi", "zh"}, {"cze", "cs"}, {"rum", "ro"},
                             {"per", "fa"}, {"arm", "hy"}, {"geo", "ka"}, {"wel", "cy"},
@@ -125,32 +127,59 @@ const Catalog& catalog() {
             const char* own;
         };
         static constexpr Known known[] = {
-            {"en", "eng", "English", "English"},   {"es", "spa", "Spanish", "Español"},
-            {"fr", "fra", "French", "Français"},   {"de", "deu", "German", "Deutsch"},
-            {"pt", "por", "Portuguese", "Português"}, {"it", "ita", "Italian", "Italiano"},
-            {"ru", "rus", "Russian", "Русский"},   {"nl", "nld", "Dutch", "Nederlands"},
-            {"el", "ell", "Greek", "Ελληνικά"},    {"la", "lat", "Latin", "Latina"},
-            {"ar", "ara", "Arabic", "العربية"},    {"zh", "zho", "Chinese", "中文"},
-            {"he", "heb", "Hebrew", "עברית"},      {"uk", "ukr", "Ukrainian", "Українська"},
-            {"pl", "pol", "Polish", "Polski"},     {"cs", "ces", "Czech", "Čeština"},
-            {"sk", "slk", "Slovak", "Slovenčina"}, {"hu", "hun", "Hungarian", "Magyar"},
-            {"ro", "ron", "Romanian", "Română"},   {"bg", "bul", "Bulgarian", "Български"},
-            {"sr", "srp", "Serbian", "Српски"},    {"hr", "hrv", "Croatian", "Hrvatski"},
-            {"sv", "swe", "Swedish", "Svenska"},   {"no", "nor", "Norwegian", "Norsk"},
-            {"da", "dan", "Danish", "Dansk"},      {"fi", "fin", "Finnish", "Suomi"},
-            {"et", "est", "Estonian", "Eesti"},    {"lv", "lav", "Latvian", "Latviešu"},
-            {"lt", "lit", "Lithuanian", "Lietuvių"}, {"tr", "tur", "Turkish", "Türkçe"},
-            {"fa", "fas", "Persian", "فارسی"},     {"hi", "hin", "Hindi", "हिन्दी"},
-            {"ko", "kor", "Korean", "한국어"},     {"ja", "jpn", "Japanese", "日本語"},
-            {"vi", "vie", "Vietnamese", "Tiếng Việt"}, {"th", "tha", "Thai", "ไทย"},
-            {"id", "ind", "Indonesian", "Bahasa Indonesia"}, {"sw", "swa", "Swahili", "Kiswahili"},
-            {"af", "afr", "Afrikaans", "Afrikaans"}, {"eo", "epo", "Esperanto", "Esperanto"},
-            {"ht", "hat", "Haitian", "Kreyòl ayisyen"}, {"gn", "grn", "Guarani", "Avañe'ẽ"},
-            {"syr", "syr", "Syriac", ""},          {"syc", "syc", "Classical Syriac", ""},
-            {"cop", "cop", "Coptic", ""},          {"got", "got", "Gothic", ""},
-            {"arc", "arc", "Aramaic", ""},         {"chu", "chu", "Church Slavic", ""},
-            {"enm", "enm", "English, Middle", ""}, {"ang", "ang", "English, Old", ""},
-            {"gun", "gun", "Mbyá Guaraní", ""},    {"gui", "gui", "Eastern Bolivian Guaraní", ""}};
+            {"en", "eng", trLater("English"), "English"},
+            {"es", "spa", trLater("Spanish"), "Español"},
+            {"fr", "fra", trLater("French"), "Français"},
+            {"de", "deu", trLater("German"), "Deutsch"},
+            {"pt", "por", trLater("Portuguese"), "Português"},
+            {"it", "ita", trLater("Italian"), "Italiano"},
+            {"ru", "rus", trLater("Russian"), "Русский"},
+            {"nl", "nld", trLater("Dutch"), "Nederlands"},
+            {"el", "ell", trLater("Greek"), "Ελληνικά"},
+            {"la", "lat", trLater("Latin"), "Latina"},
+            {"ar", "ara", trLater("Arabic"), "العربية"},
+            {"zh", "zho", trLater("Chinese"), "中文"},
+            {"he", "heb", trLater("Hebrew"), "עברית"},
+            {"uk", "ukr", trLater("Ukrainian"), "Українська"},
+            {"pl", "pol", trLater("Polish"), "Polski"},
+            {"cs", "ces", trLater("Czech"), "Čeština"},
+            {"sk", "slk", trLater("Slovak"), "Slovenčina"},
+            {"hu", "hun", trLater("Hungarian"), "Magyar"},
+            {"ro", "ron", trLater("Romanian"), "Română"},
+            {"bg", "bul", trLater("Bulgarian"), "Български"},
+            {"sr", "srp", trLater("Serbian"), "Српски"},
+            {"hr", "hrv", trLater("Croatian"), "Hrvatski"},
+            {"sv", "swe", trLater("Swedish"), "Svenska"},
+            {"no", "nor", trLater("Norwegian"), "Norsk"},
+            {"da", "dan", trLater("Danish"), "Dansk"},
+            {"fi", "fin", trLater("Finnish"), "Suomi"},
+            {"et", "est", trLater("Estonian"), "Eesti"},
+            {"lv", "lav", trLater("Latvian"), "Latviešu"},
+            {"lt", "lit", trLater("Lithuanian"), "Lietuvių"},
+            {"tr", "tur", trLater("Turkish"), "Türkçe"},
+            {"fa", "fas", trLater("Persian"), "فارسی"},
+            {"hi", "hin", trLater("Hindi"), "हिन्दी"},
+            {"ko", "kor", trLater("Korean"), "한국어"},
+            {"ja", "jpn", trLater("Japanese"), "日本語"},
+            {"vi", "vie", trLater("Vietnamese"), "Tiếng Việt"},
+            {"th", "tha", trLater("Thai"), "ไทย"},
+            {"id", "ind", trLater("Indonesian"), "Bahasa Indonesia"},
+            {"sw", "swa", trLater("Swahili"), "Kiswahili"},
+            {"af", "afr", trLater("Afrikaans"), "Afrikaans"},
+            {"eo", "epo", trLater("Esperanto"), "Esperanto"},
+            {"ht", "hat", trLater("Haitian"), "Kreyòl ayisyen"},
+            {"gn", "grn", trLater("Guarani"), "Avañe'ẽ"},
+            {"syr", "syr", trLater("Syriac"), ""},
+            {"syc", "syc", trLater("Classical Syriac"), ""},
+            {"cop", "cop", trLater("Coptic"), ""},
+            {"got", "got", trLater("Gothic"), ""},
+            {"arc", "arc", trLater("Aramaic"), ""},
+            {"chu", "chu", trLater("Church Slavic"), ""},
+            {"enm", "enm", trLater("English, Middle"), ""},
+            {"ang", "ang", trLater("English, Old"), ""},
+            {"gun", "gun", trLater("Mbyá Guaraní"), ""},
+            {"gui", "gui", trLater("Eastern Bolivian Guaraní"), ""},
+        };
         for (const Known& entry : known) {
             names.english.emplace(entry.code, entry.name);
             if (*entry.own) names.own.emplace(entry.code, entry.own);
@@ -177,7 +206,7 @@ std::string languageName(const std::string& code) {
     std::string base = baseLanguageCode(code);
     const auto& names = catalog().english;
     const auto found = names.find(base);
-    if (found != names.end()) return found->second;
+    if (found != names.end()) return tr(found->second.c_str());
     for (char& c : base) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
     return base;
 }
@@ -188,6 +217,12 @@ std::string languageNameWithOwn(const std::string& code) {
     const auto found = names.find(baseLanguageCode(code));
     if (found == names.end() || found->second.empty() || found->second == name) return name;
     return name + " (" + found->second + ")";
+}
+
+std::string languageOwnName(const std::string& code) {
+    const auto& names = catalog().own;
+    const auto found = names.find(baseLanguageCode(code));
+    return found == names.end() || found->second.empty() ? languageName(code) : found->second;
 }
 
 } // namespace verdad

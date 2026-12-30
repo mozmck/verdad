@@ -1,5 +1,6 @@
 #include "project/ProjectFolder.h"
 
+#include "app/Translations.h"
 #include "project/Digest.h"
 #include "project/FileUtils.h"
 #include "project/UnicodeText.h"
@@ -20,6 +21,15 @@ constexpr const char* kRecordsEnding = ".jsonl";
 constexpr const char* kFilePeer = "file:";
 constexpr std::int64_t kMarkedBytes = 1024;
 constexpr std::size_t kMostProblems = 20;
+
+std::string cannotMake(const fs::path& folder) {
+    return tr("The folder {folder} can't be made.", {{"folder", folder.u8string()}});
+}
+
+std::string isGone(const fs::path& folder) {
+    return tr("The folder of this project isn't there any more: {folder}",
+              {{"folder", folder.u8string()}});
+}
 
 bool endsWith(const std::string& text, const std::string& ending) {
     return text.size() >= ending.size() &&
@@ -51,19 +61,19 @@ bool infoFromText(const std::string& text, ProjectInfo& out, std::string& error)
     Json json;
     std::string detail;
     if (!Json::parse(text, json, detail) || json.text("format") != kFormatName) {
-        error = "This isn't a Verdad translation project.";
+        error = tr("This isn't a Verdad translation project.");
         return false;
     }
     const Json* version = json.find("version");
     if (!version || version->integer() != kFormatVersion) {
-        error = "This project was made by a newer version of Verdad.";
+        error = tr("This project was made by a newer version of Verdad.");
         return false;
     }
     out.id = json.text("id");
     out.name = json.text("name");
     out.language = json.text("language");
     if (isUuid(out.id) && !out.name.empty()) return true;
-    error = "The file project.json of this project is damaged.";
+    error = tr("The file project.json of this project is damaged.");
     return false;
 }
 
@@ -95,7 +105,10 @@ void readLines(const std::string& name, const std::string& data, ProjectCopy& ou
         if (readRecordLine(line, record, error)) {
             out.records.push_back(std::move(record));
         } else {
-            addProblem(out.problems, name + ", line " + std::to_string(number) + ": " + error);
+            addProblem(out.problems, tr("{file}, line {n}: {problem}",
+                                        {{"file", name},
+                                         {"n", std::to_string(number)},
+                                         {"problem", error}}));
         }
     }
 }
@@ -134,7 +147,7 @@ bool ProjectFolder::readInfo(const fs::path& folder, ProjectInfo& out, std::stri
     std::string text;
     std::error_code problem;
     if (!fs::exists(folder / kInfoFile, problem)) {
-        error = "There is no translation project in this folder.";
+        error = tr("There is no translation project in this folder.");
         return false;
     }
     return readWholeFile(folder / kInfoFile, text, error) && infoFromText(text, out, error);
@@ -170,7 +183,7 @@ bool ProjectFolder::createFrom(const ProjectCopy& copy,
                                std::string& error) {
     std::error_code problem;
     if (fs::exists(folder, problem)) {
-        error = "There is already a folder with this name.";
+        error = tr("There is already a folder with this name.");
         return false;
     }
     // Make it under another name first, so that it is there completely or not
@@ -179,7 +192,7 @@ bool ProjectFolder::createFrom(const ProjectCopy& copy,
     part /= "." + randomUuid().substr(0, 8) + ".part";
     fs::create_directories(part / "records", problem);
     bool ok = !problem;
-    if (!ok) error = "The folder " + folder.u8string() + " can't be made.";
+    if (!ok) error = cannotMake(folder);
     if (ok && !copy.records.empty()) {
         const std::string file = randomUuid() + kRecordsEnding;
         ok = writeWholeFile(part / "records" / file, linesOf(copy.records), error);
@@ -189,7 +202,7 @@ bool ProjectFolder::createFrom(const ProjectCopy& copy,
     if (ok) {
         fs::rename(part, folder, problem);
         ok = !problem;
-        if (!ok) error = "The folder " + folder.u8string() + " can't be made.";
+        if (!ok) error = cannotMake(folder);
     }
     if (!ok) fs::remove_all(part, problem);  // we made it just now
     return ok;
@@ -200,7 +213,8 @@ bool ProjectFolder::createFrom(const ProjectCopy& copy,
 bool ProjectFolder::copyAll(const fs::path& from, const fs::path& to, std::string& error) {
     std::error_code problem;
     auto failed = [&](const fs::path& path) {
-        error = path.u8string() + " can't be copied: " + problem.message();
+        error = tr("{file} can't be copied: {problem}",
+                   {{"file", path.u8string()}, {"problem", problem.message()}});
         return false;
     };
     if (!fs::exists(from, problem)) return !problem || failed(from);
@@ -345,7 +359,7 @@ bool ProjectFolder::open(const fs::path& folder, const fs::path& indexFolder) {
 bool ProjectFolder::append(const std::vector<ProjectRecord>& records, std::string& error) {
     std::error_code problem;
     if (!fs::exists(folder_ / kInfoFile, problem)) {
-        error = "The folder of this project isn't there any more: " + folder_.u8string();
+        error = isGone(folder_);
         return false;
     }
     fs::create_directories(recordsFolder(), problem);
@@ -427,10 +441,10 @@ bool ProjectFolder::writeLost(std::string& error) {
 
 bool ProjectFolder::refresh(News& news) {
     news = {};
-    if (!isOpen()) return fail("No project is open.");
+    if (!isOpen()) return fail(tr("No project is open."));
     std::error_code problem;
     if (!fs::exists(folder_ / kInfoFile, problem)) {
-        return fail("The folder of this project isn't there any more: " + folder_.u8string());
+        return fail(isGone(folder_));
     }
 
     std::map<std::string, FileState> now;
@@ -451,7 +465,8 @@ bool ProjectFolder::refresh(News& news) {
         now[name] = state;
     }
     if (problem && fs::exists(recordsFolder(), problem)) {
-        return fail("The folder " + recordsFolder().u8string() + " can't be read.");
+        return fail(tr("The folder {folder} can't be read.",
+                       {{"folder", recordsFolder().u8string()}}));
     }
     // Our own file has to be there once it has been written.
     const auto positions = database_.filePositions();
@@ -592,7 +607,7 @@ bool ProjectFolder::readCopy(const fs::path& path, ProjectCopy& out, std::string
             out.greek = std::move(entry.data);
         } else if (file == kInfoFile) {
             if (found) {
-                error = "This zip file has more than one project.";
+                error = tr("This zip file has more than one project.");
                 return false;
             }
             found = true;
@@ -601,19 +616,20 @@ bool ProjectFolder::readCopy(const fs::path& path, ProjectCopy& out, std::string
             readLines(file, entry.data, out);
         }
     }
-    if (!found) error = "There is no translation project in this zip file.";
+    if (!found) error = tr("There is no translation project in this zip file.");
     return found;
 }
 
 ProjectDatabase::PartialResult ProjectFolder::addCopy(const ProjectCopy& copy, bool trialRun) {
     ProjectDatabase::PartialResult failed;
     if (!isOpen()) {
-        failed.error = "No project is open.";
+        failed.error = tr("No project is open.");
         return failed;
     }
     // A single file of records doesn't say which project it belongs to.
     if (!copy.info.id.empty() && copy.info.id != info_.id) {
-        failed.error = "This is a copy of another project, \"" + copy.info.name + "\".";
+        failed.error =
+            tr("This is a copy of another project, \"{name}\".", {{"name", copy.info.name}});
         return failed;
     }
     return database_.addPossible(copy.records, "", trialRun);

@@ -1,7 +1,10 @@
 #include "ui/DraftLogWindow.h"
 
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "ui/HtmlWidget.h"
+#include "ui/LabelFit.h"
 #include "ui/TranslationWorkspace.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WindowSizeKeeper.h"
@@ -78,8 +81,9 @@ std::string runHtml(const std::vector<const DraftLogEntry*>& entries) {
         const DraftLogEntry& entry = *item;
         cost += entry.cost;
         seconds += entry.seconds;
-        rows << "<tr><td>" << htmlText(entry.passage) << "</td><td>"
-             << (entry.effort.empty() ? "up to the model" : htmlText(entry.effort)) << "</td><td>"
+        rows << "<tr><td>" << htmlText(referenceText(entry.passage)) << "</td><td>"
+             << (entry.effort.empty() ? tr("up to the model") : htmlText(tr(entry.effort.c_str())))
+             << "</td><td>"
              << duration(entry.seconds) << "</td><td>" << tokens(entry.inputTokens)
              << "</td><td>"
              << (entry.thinkingTokens < 0 ? "?" : tokens(entry.thinkingTokens)) << "</td><td>"
@@ -87,14 +91,21 @@ std::string runHtml(const std::vector<const DraftLogEntry*>& entries) {
                      ? tokens(entry.outputTokens)
                      : tokens(std::max<std::int64_t>(0, entry.outputTokens -
                                                             entry.thinkingTokens)))
-             << "</td><td>" << (entry.costGuessed ? "about " : "") << dollars(entry.cost)
              << "</td><td>"
-             << (entry.result == "saved"
-                     ? "saved"
-                     : "<b>" + htmlText(entry.result) + "</b> <span class=\"draft-state\">" +
-                           htmlText(entry.message) + "</span>");
+             << (entry.costGuessed ? tr("about {amount}", {{"amount", dollars(entry.cost)}})
+                                   : dollars(entry.cost))
+             << "</td><td>";
+        // The log has the English words, see resultName() in Drafter.cpp.
+        const std::string result = htmlText(tr(entry.result.c_str()));
+        if (entry.result == "saved") {
+            rows << result;
+        } else {
+            rows << "<b>" << result << "</b> <span class=\"draft-state\">"
+                 << htmlText(entry.message) << "</span>";
+        }
         if (!entry.answer.empty()) {
-            rows << "<div class=\"draft-note\">It answered: " << htmlText(shortText(entry.answer))
+            rows << "<div class=\"draft-note\">"
+                 << tr("It answered: {answer}", {{"answer", htmlText(shortText(entry.answer))}})
                  << "</div>";
         }
         rows << "</td></tr>";
@@ -103,27 +114,29 @@ std::string runHtml(const std::vector<const DraftLogEntry*>& entries) {
     std::ostringstream html;
     html << "<h3 class=\"draft-chapter\">" << htmlText(localTime(entry.time)) << ", "
          << htmlText(entry.model) << "</h3><p class=\"review-hint\">"
-         << countedText(static_cast<int>(entries.size()), "request", "requests") << ", "
+         << trn("{n} request", "{n} requests", static_cast<long long>(entries.size())) << ", "
          << duration(seconds) << ", " << dollars(cost)
-         << "</p><table class=\"draft-log\"><tr><th>Verses</th><th>Thinking level</th>"
-            "<th>Took</th><th>Tokens sent</th><th>Thinking</th><th>Answer</th><th>Cost</th>"
-            "<th>Result</th></tr>"
-         << rows.str() << "</table>";
+         << "</p><table class=\"draft-log\"><tr>";
+    for (const char* heading : {tr("Verses"), tr("Thinking level"), tr("Took"), tr("Tokens sent"),
+                                tr("Thinking"), tr("Answer"), tr("Cost"), tr("Result")}) {
+        html << "<th>" << heading << "</th>";
+    }
+    html << "</tr>" << rows.str() << "</table>";
     return html.str();
 }
 
 } // namespace
 
 DraftLogWindow::DraftLogWindow(VerdadApp* app, std::filesystem::path file)
-    : Fl_Double_Window(940, 560, "Drafting Log")
+    : Fl_Double_Window(940, 560, tr("Drafting Log"))
     , app_(app)
     , log_(std::move(file)) {
     page_ = new HtmlWidget(14, 14, w() - 28, h() - 70);
     auto* note = new Fl_Box(14, h() - 44, w() - 130, 30,
-                            "Kept only on this computer. A token is a piece of a word; the "
-                            "service charges for thinking too.");
+                            tr("Kept only on this computer. A token is a piece of a word; the "
+                               "service charges for thinking too."));
     note->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
-    auto* close = new Fl_Return_Button(w() - 104, h() - 43, 90, 28, "Close");
+    auto* close = new Fl_Return_Button(w() - 104, h() - 43, 90, 28, tr("Close"));
     close->callback([](Fl_Widget* widget, void*) { widget->window()->hide(); });
     end();
     resizable(page_);
@@ -152,6 +165,7 @@ void DraftLogWindow::refresh() {
 
 void DraftLogWindow::applyAppearance() {
     ui_font::applyCurrentAppUiFont(this);
+    fitButtons(*this);
     page_->setStyleOverrideCss(app_->textStyleOverrideCss());
     redraw();
 }
@@ -160,8 +174,9 @@ std::string DraftLogWindow::page() const {
     const auto entries = log_.entries();
     std::string html = "<html><body><div class=\"drafts\">";
     if (entries.empty()) {
-        html += "<p>Nothing has been sent yet. Every request to an AI model will be listed "
-                "here.</p>";
+        html += std::string("<p>") +
+                tr("Nothing has been sent yet. Every request to an AI model will be listed here.") +
+                "</p>";
     }
     // Models that draft at the same time take turns in the log.
     std::map<std::string, std::vector<const DraftLogEntry*>> runs;

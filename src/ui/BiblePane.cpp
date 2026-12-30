@@ -3,6 +3,7 @@
 #include "ui/BibleBookChoice.h"
 #include "ui/FocusUtils.h"
 #include "ui/HtmlWidget.h"
+#include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 #include "ui/LeftPane.h"
 #include "ui/ModuleChoiceUtils.h"
@@ -17,7 +18,9 @@
 #include "sword/ScriptureReference.h"
 #include "sword/SwordManager.h"
 #include "tags/TagManager.h"
+#include "app/BookNames.h"
 #include "app/PerfTrace.h"
+#include "app/Translations.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_SVG_Image.H>
@@ -236,20 +239,6 @@ void setToggleMenuItemValue(Fl_Menu_Button* button, int index, bool enabled) {
     button->mode(index, FL_MENU_TOGGLE | (enabled ? FL_MENU_VALUE : 0));
 }
 
-int findChoiceIndexByLabel(const Fl_Choice* choice, const std::string& label) {
-    if (!choice || label.empty()) return -1;
-    const Fl_Menu_Item* menu = choice->menu();
-    if (!menu) return -1;
-
-    for (int i = 0; i < choice->size(); ++i) {
-        const Fl_Menu_Item& item = menu[i];
-        if (item.label() && label == item.label()) {
-            return i;
-        }
-    }
-    return -1;
-}
-
 std::string htmlEscape(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -334,7 +323,7 @@ std::string buildVerseTagMarkersHtml(VerdadApp* app,
             tooltip << tagMgr.tagPath(tags[i].name);
         }
         for (const auto& range : ranges) {
-            tooltip << "\nRange: " << range;
+            tooltip << "\n" << tr("Range: {verses}", {{"verses", referenceText(range)}});
         }
 
         html << "<a class=\"verse-tag-marker"
@@ -347,7 +336,7 @@ std::string buildVerseTagMarkersHtml(VerdadApp* app,
         if (!style.empty()) {
             html << " style=\"" << htmlEscape(style) << "\"";
         }
-        html << ">Tag</a>";
+        html << ">" << trc("beside a verse", "Tag") << "</a>";
     };
 
     std::ostringstream html;
@@ -357,7 +346,7 @@ std::string buildVerseTagMarkersHtml(VerdadApp* app,
     }
     if (!coverage.continuing.empty()) {
         appendMarker(html, coverage.continuing, true,
-                     "Continued from an earlier verse:", {});
+                     tr("Continued from an earlier verse:"), {});
     }
     html << "</span>";
     return html.str();
@@ -387,6 +376,11 @@ void applyVerseHighlights(std::string& html,
     }
 }
 
+/// Shown in place of the chapter.
+std::string chapterNotice(const std::string& text) {
+    return "<div class=\"chapter\"><p><i>" + htmlEscape(text) + "</i></p></div>";
+}
+
 std::string verseElementId(int verse) {
     return verse > 0 ? "v" + std::to_string(verse) : "";
 }
@@ -401,9 +395,7 @@ std::string monthDayLabel(const std::string& isoDate) {
     if (!reading::parseIsoDate(isoDate, date)) {
         date = reading::today();
     }
-    std::string month = reading::monthName(date.month);
-    if (month.empty()) return isoDate;
-    return month + " " + std::to_string(date.day);
+    return reading::formatMonthAndDay(date);
 }
 
 std::string decodeBasicHtmlEntities(const std::string& text) {
@@ -730,7 +722,7 @@ BiblePane::BiblePane(VerdadApp* app, int X, int Y, int W, int H)
         dailyReadingBar_->y() + 5,
         kDailyReadingCompleteW,
         std::max(20, kDailyReadingBarH - 10),
-        "Completed");
+        tr("Completed"));
     dailyReadingCompleteButton_->callback(onDailyReadingComplete, this);
     dailyReadingPlanButton_ = new Fl_Button(X + W - kDailyReadingPlanButtonW - 4,
                                             dailyReadingBar_->y() + 3,
@@ -739,7 +731,7 @@ BiblePane::BiblePane(VerdadApp* app, int X, int Y, int W, int H)
                                             nullptr);
     configureBibleToolbarIcon(dailyReadingPlanButton_, BibleToolbarIcon::DailyReadingPlan);
     dailyReadingPlanButton_->callback(onDailyReadingPlanButton, this);
-    dailyReadingPlanButton_->tooltip("Reading Plan");
+    dailyReadingPlanButton_->tooltip(tr("Reading Plan"));
     dailyReadingBar_->end();
 
     htmlWidget_ = new HtmlWidget(X, contentY, W, std::max(20, contentH - kDailyReadingBarH));
@@ -1049,15 +1041,7 @@ bool BiblePane::navigateTo(const std::string& book, int chapter, int verse) {
     if (maxVerse <= 0) maxVerse = 1;
     currentVerse_ = std::max(1, std::min(verse, maxVerse));
 
-    if (bookChoice_) {
-        for (int i = 0; i < bookChoice_->size(); ++i) {
-            const Fl_Menu_Item& item = bookChoice_->menu()[i];
-            if (item.label() && currentBook_ == item.label()) {
-                bookChoice_->value(i);
-                break;
-            }
-        }
-    }
+    selectCurrentBook();
 
     updateDisplay();
     syncReferenceInput();
@@ -1156,7 +1140,7 @@ void BiblePane::toggleInterlinear() {
         if (modules.size() <= 1) {
             if (app_ && app_->mainWindow()) {
                 app_->mainWindow()->showTransientStatus(
-                    "Interlinear view needs at least two Bible modules.",
+                    tr("Interlinear view needs at least two Bible modules."),
                     4.0);
             }
             if (interlinearButton_) interlinearButton_->value(0);
@@ -1316,7 +1300,10 @@ void BiblePane::layoutDailyReadingBar() {
     const int buttonY = dailyReadingBar_->y() + std::max(2, (dailyReadingBar_->h() - buttonH) / 2);
     const int checkboxY = dailyReadingBar_->y() + std::max(2, (dailyReadingBar_->h() - checkboxH) / 2);
     const int buttonX = dailyReadingBar_->x() + dailyReadingBar_->w() - kDailyReadingPlanButtonW - 4;
-    const int checkboxX = buttonX - kDailyReadingCompleteW - 8;
+    // The box beside the text is about as wide as the text is high.
+    const int checkboxW =
+        fittingWidth(*dailyReadingCompleteButton_, kDailyReadingCompleteW - 14) + 14;
+    const int checkboxX = buttonX - checkboxW - 8;
 
     dailyReadingPlanButton_->resize(buttonX,
                                     buttonY,
@@ -1324,7 +1311,7 @@ void BiblePane::layoutDailyReadingBar() {
                                     buttonH);
     dailyReadingCompleteButton_->resize(checkboxX,
                                         checkboxY,
-                                        kDailyReadingCompleteW,
+                                        checkboxW,
                                         checkboxH);
     dailyReadingBarWidget_->resize(dailyReadingBar_->x() + 6,
                                    dailyReadingBar_->y() + 2,
@@ -1416,12 +1403,12 @@ void BiblePane::syncWordMarkerButtons() {
         }
     };
     sync(glossToggleButton_, kDisplayOptionGlosses, &SwordManager::moduleHasGlosses,
-         "Show or hide the short meaning below each word",
-         "None of the Bibles shown has glosses");
+         tr("Show or hide the short meaning below each word"),
+         tr("None of the Bibles shown has glosses"));
     sync(transliterationToggleButton_, kDisplayOptionTransliterations,
          &SwordManager::moduleHasTransliterations,
-         "Show or hide the transliteration below each word",
-         "None of the Bibles shown has transliterations");
+         tr("Show or hide the transliteration below each word"),
+         tr("None of the Bibles shown has transliterations"));
 }
 
 void BiblePane::setNavigationHistory(const std::vector<std::string>& labels,
@@ -1523,12 +1510,12 @@ void BiblePane::refreshDailyReadingPlanBar() {
         auto summaryChunks = chunksFromSummaryHtml(summaryHtml);
         chunks.insert(chunks.end(), summaryChunks.begin(), summaryChunks.end());
     } else if (!planLabel.empty()) {
-        chunks.push_back({"No readings scheduled.", ""});
+        chunks.push_back({tr("No readings scheduled."), ""});
     } else {
-        chunks.push_back({"No reading plan selected.", ""});
+        chunks.push_back({tr("No reading plan selected."), ""});
     }
 
-    dailyReadingPlanButton_->tooltip("Reading Plan");
+    dailyReadingPlanButton_->tooltip(tr("Reading Plan"));
 
     bool canComplete = false;
     bool completed = false;
@@ -1634,9 +1621,12 @@ void BiblePane::setStudyState(const std::string& module,
         if (!bibles.empty()) moduleName_ = bibles.front().name;
     }
 
-    currentBook_ = book.empty()
-        ? currentBook_
-        : scripture::canonicalBookLabelForModule(app_->swordManager(), moduleName_, book);
+    if (!book.empty()) {
+        currentBook_ =
+            scripture::canonicalBookLabelForModule(app_->swordManager(), moduleName_, book);
+        // A saved tab may have a book that doesn't exist.
+        if (currentBook_.empty()) chapter = verse = 1;
+    }
     if (currentBook_.empty()) currentBook_ = "Genesis";
 
     currentChapter_ = std::max(1, chapter);
@@ -1788,23 +1778,23 @@ void BiblePane::buildNavBar() {
 
     prevButton_ = new Fl_Button(cx, cy, 30, nh, "@<");
     prevButton_->callback(onPrev, this);
-    prevButton_->tooltip("Previous chapter");
+    prevButton_->tooltip(tr("Previous chapter"));
     cx += 32;
 
     bookChoice_ = new BibleBookChoice(cx, cy, 120, nh);
     bookChoice_->callback(onBookChange, this);
-    bookChoice_->tooltip("Select book");
+    bookChoice_->tooltip(tr("Select book"));
     bookChoice_->setBrowserLineSpacing(app_ ? app_->appearanceSettings().browserLineSpacing : 0);
     cx += 122;
 
     chapterChoice_ = new WrappingChoice(cx, cy, 50, nh);
     chapterChoice_->callback(onChapterChange, this);
-    chapterChoice_->tooltip("Select chapter");
+    chapterChoice_->tooltip(tr("Select chapter"));
     cx += 52;
 
     nextButton_ = new Fl_Button(cx, cy, 30, nh, "@>");
     nextButton_->callback(onNext, this);
-    nextButton_->tooltip("Next chapter");
+    nextButton_->tooltip(tr("Next chapter"));
     cx += 32;
 
     historyLeftSeparator_ = new Fl_Box(cx, cy + 4, 4, std::max(10, nh - 8));
@@ -1813,7 +1803,7 @@ void BiblePane::buildNavBar() {
 
     historyBackButton_ = new Fl_Button(cx, cy, 24, nh, "@undo");
     historyBackButton_->callback(onHistoryBack, this);
-    historyBackButton_->tooltip("Back in this study tab's history");
+    historyBackButton_->tooltip(tr("Back in this study tab's history"));
     historyBackButton_->box(FL_THIN_UP_BOX);
     historyBackButton_->deactivate();
     cx += historyBackButton_->w() + 2;
@@ -1823,13 +1813,15 @@ void BiblePane::buildNavBar() {
     historyChoice_->when(FL_WHEN_CHANGED | FL_WHEN_RELEASE);
     historyChoice_->input()->when(FL_WHEN_ENTER_KEY_ALWAYS);
     historyChoice_->input()->callback(onHistoryInput, this);
-    historyChoice_->tooltip("Type a reference and press Enter, or pick from this tab's history");
-    historyChoice_->input()->tooltip("Type a reference and press Enter, or pick from this tab's history");
+    const char* const historyTip =
+        tr("Type a reference and press Enter, or pick from this tab's history");
+    historyChoice_->tooltip(historyTip);
+    historyChoice_->input()->tooltip(historyTip);
     cx += kHistoryChoiceWidth + 2;
 
     historyForwardButton_ = new Fl_Button(cx, cy, 24, nh, "@redo");
     historyForwardButton_->callback(onHistoryForward, this);
-    historyForwardButton_->tooltip("Forward in this study tab's history");
+    historyForwardButton_->tooltip(tr("Forward in this study tab's history"));
     historyForwardButton_->box(FL_THIN_UP_BOX);
     historyForwardButton_->deactivate();
     cx += historyForwardButton_->w() + 2;
@@ -1840,7 +1832,7 @@ void BiblePane::buildNavBar() {
 
     moduleChoice_ = new WrappingChoice(cx, cy, 100, nh);
     moduleChoice_->callback(onModuleChange, this);
-    moduleChoice_->tooltip("Select Bible module");
+    moduleChoice_->tooltip(tr("Select Bible module"));
 
     auto bibles = app_->swordManager().getBibleModules();
     module_choice::populateChoice(moduleChoice_, bibles,
@@ -1856,27 +1848,30 @@ void BiblePane::buildNavBar() {
 
     displayOptionsMenuButton_ = new CenteredIconMenuButton(cx, cy, kDisplayOptionsMenuButtonW, nh, nullptr);
     configureBibleToolbarIcon(displayOptionsMenuButton_, BibleToolbarIcon::DisplayOptions);
-    displayOptionsMenuButton_->tooltip("Display options");
-    displayOptionsMenuButton_->add("Paragraph mode", 0, onParagraphToggle, this, FL_MENU_TOGGLE);
-    displayOptionsMenuButton_->add("Words of Jesus in red", 0, onRedWordsToggle, this, FL_MENU_TOGGLE);
-    displayOptionsMenuButton_->add("Strong's markers", 0, onStrongsToggle, this, FL_MENU_TOGGLE);
-    displayOptionsMenuButton_->add("Morphology markers", 0, onMorphToggle, this, FL_MENU_TOGGLE);
-    displayOptionsMenuButton_->add("Glosses", 0, onGlossToggle, this, FL_MENU_TOGGLE);
-    displayOptionsMenuButton_->add("Transliterations", 0, onTransliterationToggle, this, FL_MENU_TOGGLE);
-    displayOptionsMenuButton_->add("Footnotes", 0, onFootnotesToggle, this, FL_MENU_TOGGLE);
-    displayOptionsMenuButton_->add("Cross references", 0, onCrossRefsToggle, this, FL_MENU_TOGGLE);
-    displayOptionsMenuButton_->add("Highlight tagged verses", 0, onHighlightTagsToggle, this, FL_MENU_TOGGLE);
+    displayOptionsMenuButton_->tooltip(tr("Display options"));
+    const auto addOption = [this](const char* text, Fl_Callback* call) {
+        displayOptionsMenuButton_->add(text, 0, call, this, FL_MENU_TOGGLE);
+    };
+    addOption(tr("Paragraph mode"), onParagraphToggle);
+    addOption(tr("Words of Jesus in red"), onRedWordsToggle);
+    addOption(tr("Strong's markers"), onStrongsToggle);
+    addOption(tr("Morphology markers"), onMorphToggle);
+    addOption(tr("Glosses"), onGlossToggle);
+    addOption(tr("Transliterations"), onTransliterationToggle);
+    addOption(tr("Footnotes"), onFootnotesToggle);
+    addOption(tr("Cross references"), onCrossRefsToggle);
+    addOption(tr("Highlight tagged verses"), onHighlightTagsToggle);
     displayOptionsMenuButton_->hide();
 
     paragraphButton_ = new Fl_Button(cx, cy, kParagraphButtonW, nh, "\xC2\xB6");
     paragraphButton_->callback(onParagraphToggle, this);
-    paragraphButton_->tooltip("Toggle paragraph / verse-per-line display");
+    paragraphButton_->tooltip(tr("Toggle paragraph / verse-per-line display"));
     paragraphButton_->type(FL_TOGGLE_BUTTON);
     cx += paragraphButton_->w() + 2;
 
-    redWordsToggleButton_ = new Fl_Button(cx, cy, kRedWordsButtonW, nh, "Red");
+    redWordsToggleButton_ = new Fl_Button(cx, cy, kRedWordsButtonW, nh, tr("Red"));
     redWordsToggleButton_->callback(onRedWordsToggle, this);
-    redWordsToggleButton_->tooltip("Highlight or unhighlight words of Jesus in red");
+    redWordsToggleButton_->tooltip(tr("Highlight or unhighlight words of Jesus in red"));
     redWordsToggleButton_->type(FL_TOGGLE_BUTTON);
     redWordsToggleButton_->labelcolor(fl_rgb_color(170, 0, 0));
     cx += redWordsToggleButton_->w() + 2;
@@ -1884,41 +1879,42 @@ void BiblePane::buildNavBar() {
     strongsToggleButton_ = new Fl_Button(cx, cy, kStrongsButtonW, nh, nullptr);
     configureBibleToolbarIcon(strongsToggleButton_, BibleToolbarIcon::Strongs);
     strongsToggleButton_->callback(onStrongsToggle, this);
-    strongsToggleButton_->tooltip("Show or hide inline Strong's markers");
+    strongsToggleButton_->tooltip(tr("Show or hide inline Strong's markers"));
     strongsToggleButton_->type(FL_TOGGLE_BUTTON);
     cx += strongsToggleButton_->w() + 2;
 
-    morphToggleButton_ = new Fl_Button(cx, cy, kMorphButtonW, nh, "Morph");
+    morphToggleButton_ = new Fl_Button(cx, cy, kMorphButtonW, nh, tr("Morph"));
     morphToggleButton_->callback(onMorphToggle, this);
-    morphToggleButton_->tooltip("Show or hide inline morphology markers");
+    morphToggleButton_->tooltip(tr("Show or hide inline morphology markers"));
     morphToggleButton_->type(FL_TOGGLE_BUTTON);
     cx += morphToggleButton_->w() + 2;
 
-    glossToggleButton_ = new Fl_Button(cx, cy, kGlossButtonW, nh, "Gloss");
+    glossToggleButton_ = new Fl_Button(cx, cy, kGlossButtonW, nh, tr("Gloss"));
     glossToggleButton_->callback(onGlossToggle, this);
     glossToggleButton_->type(FL_TOGGLE_BUTTON);
     cx += glossToggleButton_->w() + 2;
 
-    transliterationToggleButton_ = new Fl_Button(cx, cy, kTransliterationButtonW, nh, "Translit");
+    transliterationToggleButton_ =
+        new Fl_Button(cx, cy, kTransliterationButtonW, nh, tr("Translit"));
     transliterationToggleButton_->callback(onTransliterationToggle, this);
     transliterationToggleButton_->type(FL_TOGGLE_BUTTON);
     cx += transliterationToggleButton_->w() + 2;
 
-    footnotesToggleButton_ = new Fl_Button(cx, cy, kFootnotesButtonW, nh, "Notes");
+    footnotesToggleButton_ = new Fl_Button(cx, cy, kFootnotesButtonW, nh, tr("Notes"));
     footnotesToggleButton_->callback(onFootnotesToggle, this);
-    footnotesToggleButton_->tooltip("Show or hide inline footnote markers");
+    footnotesToggleButton_->tooltip(tr("Show or hide inline footnote markers"));
     footnotesToggleButton_->type(FL_TOGGLE_BUTTON);
     cx += footnotesToggleButton_->w() + 2;
 
-    crossRefsToggleButton_ = new Fl_Button(cx, cy, kCrossRefsButtonW, nh, "Xref");
+    crossRefsToggleButton_ = new Fl_Button(cx, cy, kCrossRefsButtonW, nh, tr("Xref"));
     crossRefsToggleButton_->callback(onCrossRefsToggle, this);
-    crossRefsToggleButton_->tooltip("Show or hide inline cross-reference markers");
+    crossRefsToggleButton_->tooltip(tr("Show or hide inline cross-reference markers"));
     crossRefsToggleButton_->type(FL_TOGGLE_BUTTON);
     cx += crossRefsToggleButton_->w() + 2;
 
-    highlightToggleButton_ = new Fl_Button(cx, cy, kHighlightButtonW, nh, "Hilite");
+    highlightToggleButton_ = new Fl_Button(cx, cy, kHighlightButtonW, nh, tr("Hilite"));
     highlightToggleButton_->callback(onHighlightTagsToggle, this);
-    highlightToggleButton_->tooltip("Highlight tagged verses with their tag colors");
+    highlightToggleButton_->tooltip(tr("Highlight tagged verses with their tag colors"));
     highlightToggleButton_->type(FL_TOGGLE_BUTTON);
     cx += highlightToggleButton_->w() + 2;
 
@@ -1928,20 +1924,20 @@ void BiblePane::buildNavBar() {
 
     parallelButton_ = new Fl_Button(cx, cy, kParallelButtonW, nh, "||");
     parallelButton_->callback(onParallel, this);
-    parallelButton_->tooltip("Toggle parallel Bible view");
+    parallelButton_->tooltip(tr("Toggle parallel Bible view"));
     parallelButton_->type(FL_TOGGLE_BUTTON);
     cx += parallelButton_->w() + 2;
 
     interlinearButton_ = new Fl_Button(cx, cy, kInterlinearButtonW, nh, nullptr);
     configureBibleToolbarIcon(interlinearButton_, BibleToolbarIcon::Interlinear);
     interlinearButton_->callback(onInterlinear, this);
-    interlinearButton_->tooltip("Toggle verse-aligned interlinear Bible view");
+    interlinearButton_->tooltip(tr("Toggle verse-aligned interlinear Bible view"));
     interlinearButton_->type(FL_TOGGLE_BUTTON);
     cx += interlinearButton_->w() + 2;
 
     parallelAddButton_ = new Fl_Button(cx, cy, kParallelButtonW, nh, "+");
     parallelAddButton_->callback(onParallelAdd, this);
-    parallelAddButton_->tooltip("Add a parallel or interlinear Bible");
+    parallelAddButton_->tooltip(tr("Add a parallel or interlinear Bible"));
     parallelAddButton_->hide();
     cx += parallelAddButton_->w() + 2;
 
@@ -1961,7 +1957,7 @@ void BiblePane::updateDisplay() {
         }
     }
     if (moduleName_.empty()) {
-        htmlWidget_->setHtml("<div class=\"chapter\"><p><i>No Bible module selected.</i></p></div>");
+        htmlWidget_->setHtml(chapterNotice(tr("No Bible module selected.")));
         htmlStoredSelectedVerse_ = 0;
         htmlWidget_->scrollToTop();
         return;
@@ -1971,7 +1967,7 @@ void BiblePane::updateDisplay() {
         populateBooks();
     }
     if (currentBook_.empty()) {
-        htmlWidget_->setHtml("<div class=\"chapter\"><p><i>No books available in selected module.</i></p></div>");
+        htmlWidget_->setHtml(chapterNotice(tr("No books available in selected module.")));
         htmlStoredSelectedVerse_ = 0;
         htmlWidget_->scrollToTop();
         return;
@@ -2009,8 +2005,7 @@ void BiblePane::updateDisplay() {
         syncMainModuleFromParallel();
         const auto modules = effectiveInterlinearModules();
         if (modules.size() <= 1) {
-            html = "<div class=\"chapter\"><p><i>Interlinear view needs at "
-                   "least two Bible modules.</i></p></div>";
+            html = chapterNotice(tr("Interlinear view needs at least two Bible modules."));
             hasVerseMarkup = false;
         } else {
             html = app_->swordManager().getInterlinearText(
@@ -2034,7 +2029,7 @@ void BiblePane::updateDisplay() {
 
     if (html.empty()) {
         hasVerseMarkup = false;
-        html = "<div class=\"chapter\"><p><i>No text available for current reference.</i></p></div>";
+        html = chapterNotice(tr("No text available for current reference."));
     } else if (!verseHighlights.empty()) {
         applyVerseHighlights(html, verseHighlights);
     }
@@ -2239,7 +2234,7 @@ void BiblePane::syncReferenceInput() {
 
     std::string ref = currentBook_ + " " + std::to_string(currentChapter_) +
                       ":" + std::to_string(std::max(1, currentVerse_));
-    historyChoice_->value(ref.c_str());
+    historyChoice_->value(referenceText(ref).c_str());
 }
 
 void BiblePane::clearParallelHeader() {
@@ -2303,12 +2298,12 @@ void BiblePane::syncParallelHeader() {
                                               std::max(40, col.group->w() - 28), 24);
         populateParallelChoice(col.moduleChoice);
         col.moduleChoice->callback(onParallelModuleChange, this);
-        col.moduleChoice->tooltip("Parallel Bible module");
+        col.moduleChoice->tooltip(tr("Parallel Bible module"));
 
         col.removeButton = new Fl_Button(col.group->x() + col.group->w() - 24,
                                          col.group->y() + 2, 22, 24, "-");
         col.removeButton->callback(onParallelRemove, this);
-        col.removeButton->tooltip("Remove this parallel Bible");
+        col.removeButton->tooltip(tr("Remove this parallel Bible"));
 
         col.group->end();
         ui_focus::clearChromeFocus(col.group);
@@ -2471,14 +2466,19 @@ void BiblePane::setParallelModuleAt(int index, const std::string& module) {
     notifyContextChanged();
 }
 
+bool BiblePane::selectCurrentBook() {
+    const auto book = std::find(books_.begin(), books_.end(), currentBook_);
+    if (!bookChoice_ || book == books_.end()) return false;
+    bookChoice_->value(static_cast<int>(book - books_.begin()));
+    return true;
+}
+
 void BiblePane::populateBooks(bool force) {
     if (!bookChoice_ || moduleName_.empty()) return;
 
     bool needRebuild = force || populatedBookModule_ != moduleName_ || bookChoice_->size() <= 0;
     if (!needRebuild) {
-        int selectedIndex = findChoiceIndexByLabel(bookChoice_, currentBook_);
-        if (selectedIndex >= 0) {
-            bookChoice_->value(selectedIndex);
+        if (selectCurrentBook()) {
             populateChapters(false);
             return;
         }
@@ -2487,28 +2487,29 @@ void BiblePane::populateBooks(bool force) {
 
     if (needRebuild) {
         bookChoice_->clear();
-        auto oldTestamentBooks = app_->swordManager().getBookNamesForTestament(moduleName_, 1);
-        auto newTestamentBooks = app_->swordManager().getBookNamesForTestament(moduleName_, 2);
-        std::vector<std::string> books = oldTestamentBooks;
-        books.insert(books.end(), newTestamentBooks.begin(), newTestamentBooks.end());
-        for (const auto& book : books) {
-            bookChoice_->add(book.c_str());
+        books_.clear();
+        std::vector<std::string> shownBooks[2];
+        for (int testament : {1, 2}) {
+            for (const auto& book :
+                 app_->swordManager().getBookNamesForTestament(moduleName_, testament)) {
+                const std::string shown = referenceText(book);
+                bookChoice_->add(shown.c_str());
+                shownBooks[testament - 1].push_back(shown);
+                books_.push_back(book);
+            }
         }
-        bookChoice_->setBookColumns(oldTestamentBooks, newTestamentBooks);
+        bookChoice_->setBookColumns(shownBooks[0], shownBooks[1]);
         populatedBookModule_ = moduleName_;
 
-        if (books.empty()) {
+        if (books_.empty()) {
             currentBook_.clear();
             populatedChapterCount_ = 0;
             if (chapterChoice_) chapterChoice_->clear();
             return;
         }
 
-        int selectedIndex = findChoiceIndexByLabel(bookChoice_, currentBook_);
-        if (selectedIndex >= 0) {
-            bookChoice_->value(selectedIndex);
-        } else {
-            currentBook_ = books.front();
+        if (!selectCurrentBook()) {
+            currentBook_ = books_.front();
             bookChoice_->value(0);
         }
 
@@ -2605,7 +2606,7 @@ void BiblePane::updateDailyReadingPlanCompleted(bool completed) {
     }
 
     if (!ok) {
-        app_->mainWindow()->showTransientStatus("Failed to update reading plan completion.");
+        app_->mainWindow()->showTransientStatus(tr("Failed to update reading plan completion."));
         refreshDailyReadingPlanBar();
         return;
     }
@@ -2658,7 +2659,7 @@ void BiblePane::onHistoryChoice(Fl_Widget* /*w*/, void* data) {
     } else {
         const char* ref = self->historyChoice_->value();
         if (ref && ref[0]) {
-            self->navigateToReference(ref);
+            self->navigateToReference(englishReference(ref));
         }
     }
 
@@ -2683,7 +2684,7 @@ void BiblePane::onHistoryInput(Fl_Widget* /*w*/, void* data) {
         return;
     }
 
-    if (self->navigateToReference(ref)) {
+    if (self->navigateToReference(englishReference(ref))) {
         self->focusText();
         return;
     }
@@ -2691,7 +2692,7 @@ void BiblePane::onHistoryInput(Fl_Widget* /*w*/, void* data) {
     // Keep the entry focused with the text selected so it can be corrected.
     input->insert_position(input->size(), 0);
     if (self->app_ && self->app_->mainWindow()) {
-        self->app_->mainWindow()->showTransientStatus("Reference not found: " + ref, 3.0);
+        self->app_->mainWindow()->showReferenceNotFound(ref);
     }
 }
 
@@ -2704,9 +2705,9 @@ void BiblePane::onHistoryForward(Fl_Widget* /*w*/, void* data) {
 
 void BiblePane::onBookChange(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
-    const Fl_Menu_Item* item = self->bookChoice_->mvalue();
-    if (item && item->label()) {
-        self->navigateTo(item->label(), 1);
+    const int index = self->bookChoice_->value();
+    if (index >= 0 && index < static_cast<int>(self->books_.size())) {
+        self->navigateTo(self->books_[index], 1);
     }
     self->focusText();
 }
@@ -2929,7 +2930,7 @@ void BiblePane::onLinkClicked(const std::string& url) {
         if (refs.size() > 1) {
             if (app_->mainWindow()->leftPane()) {
                 app_->mainWindow()->leftPane()->showReferenceResults(
-                    verseModule, refs, "(linked verses)");
+                    verseModule, refs, tr("(linked verses)"));
             }
             return;
         }

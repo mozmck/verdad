@@ -1,5 +1,6 @@
 #include "project/FileUtils.h"
 
+#include "app/Translations.h"
 #include "project/Digest.h"
 
 #include <algorithm>
@@ -47,8 +48,12 @@ bool writeSafely(File file, const std::string& data) {
     return std::fclose(file.release()) == 0 && ok;
 }
 
-std::string cannot(const char* what, const fs::path& path) {
-    return std::string("Could not ") + what + " " + path.u8string() + ".";
+std::string cannotRead(const fs::path& path) {
+    return tr("Could not read {file}.", {{"file", path.u8string()}});
+}
+
+std::string cannotWrite(const fs::path& path) {
+    return tr("Could not write {file}.", {{"file", path.u8string()}});
 }
 
 /// Where the last complete line of a file ends.
@@ -86,7 +91,7 @@ bool readFileFrom(const fs::path& path,
         if (in.read(&out[0], static_cast<std::streamsize>(out.size()))) return true;
     }
     out.clear();
-    error = cannot("read", path);
+    error = cannotRead(path);
     return false;
 }
 
@@ -103,7 +108,7 @@ bool writeWholeFile(const fs::path& path, const std::string& data, std::string& 
         if (!problem) return true;
     }
     fs::remove(part, problem);
-    error = cannot("write", path);
+    error = cannotWrite(path);
     return false;
 }
 
@@ -123,7 +128,7 @@ bool writePrivateFile(const fs::path& path, const std::string& data, std::string
         if (!problem) return true;
     }
     fs::remove(part, problem);
-    error = cannot("write", path);
+    error = cannotWrite(path);
     return false;
 }
 
@@ -134,20 +139,20 @@ bool appendLines(const fs::path& path, const std::string& lines, std::string& er
         std::uintmax_t end = 0;
         size = fs::file_size(path, problem);
         if (problem || !endOfLines(path, size, end)) {
-            error = cannot("read", path);
+            error = cannotRead(path);
             return false;
         }
         if (end != size) fs::resize_file(path, end, problem);
         if (problem) {
-            error = cannot("write", path);
+            error = cannotWrite(path);
             return false;
         }
         size = end;
     }
     if (writeSafely(openFile(path, "ab"), lines)) return true;
     if (fs::exists(path, problem)) fs::resize_file(path, size, problem);
-    error = cannot("write", path) + " The disk may be full, or you may not be allowed to "
-                                    "change this folder.";
+    error = cannotWrite(path) + " " +
+            tr("The disk may be full, or you may not be allowed to change this folder.");
     return false;
 }
 

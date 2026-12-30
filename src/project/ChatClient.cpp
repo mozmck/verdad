@@ -1,5 +1,7 @@
 #include "project/ChatClient.h"
 
+#include "app/Translations.h"
+
 #include "project/AiServices.h"
 #include "project/HttpRequest.h"
 
@@ -98,18 +100,19 @@ ChatOutcome outcomeOfError(long status, const std::string& message, const Json* 
 std::string outcomeText(ChatOutcome outcome, long status) {
     switch (outcome) {
     case ChatOutcome::BadKey:
-        return "The service didn't accept the API key, or the key doesn't allow this.";
+        return tr("The service didn't accept the API key, or the key doesn't allow this.");
     case ChatOutcome::NoCredit:
-        return "The account at the service has too little credit.";
+        return tr("The account at the service has too little credit.");
     case ChatOutcome::NoModel:
-        return "The service doesn't have this model, or the address is wrong.";
+        return tr("The service doesn't have this model, or the address is wrong.");
     case ChatOutcome::Busy:
-        return status == 429 ? "The service is getting too many requests, or a quota is used up."
-                             : "The service has a problem or is too busy.";
+        return status == 429
+                   ? tr("The service is getting too many requests, or a quota is used up.")
+                   : tr("The service has a problem or is too busy.");
     case ChatOutcome::Refused:
-        return "The service refused this text.";
+        return tr("The service refused this text.");
     default:
-        return "The service didn't accept the request.";
+        return tr("The service didn't accept the request.");
     }
 }
 
@@ -125,9 +128,12 @@ ChatReply errorReply(long status, const Json* error) {
     reply.outcome = outcomeOfError(status, lowerCase(detail), error);
     reply.message = outcomeText(reply.outcome, status);
     if (detail.empty()) {
-        if (status) reply.message += " (Error " + std::to_string(status) + ")";
+        if (status) {
+            reply.message +=
+                " (" + tr("Error {number}", {{"number", std::to_string(status)}}) + ")";
+        }
     } else {
-        reply.message += " It said: " + shortened(detail);
+        reply.message += " " + tr("It said: {text}", {{"text", shortened(detail)}});
         if (!std::ispunct(static_cast<unsigned char>(reply.message.back()))) reply.message += '.';
     }
     return reply;
@@ -203,7 +209,7 @@ ChatReply readChatReply(long status, const std::string& body) {
 
     ChatReply reply;
     if (!parsed || !answer.isObject()) {
-        reply.message = "The answer isn't in the expected form. Check the address.";
+        reply.message = tr("The answer isn't in the expected form. Check the address.");
         return reply;
     }
     readUsage(answer, reply);
@@ -218,15 +224,15 @@ ChatReply readChatReply(long status, const std::string& body) {
                              "blocklist", "refus"})) {
         reply.outcome = ChatOutcome::Refused;
         reply.message = !refusal.empty()
-                            ? "The model refused: " + shortened(refusal)
+                            ? tr("The model refused: {text}", {{"text", shortened(refusal)}})
                         : containsAny(reason, {"recitation"})
-                            ? "The service held the answer back as too close to existing text."
-                            : "A safety filter of the service stopped the answer.";
+                            ? tr("The service held the answer back as too close to existing text.")
+                            : tr("A safety filter of the service stopped the answer.");
     } else if (reason == "length" || reason == "max_tokens") {
         reply.outcome = ChatOutcome::CutOff;
-        reply.message = "The answer was cut off because it became too long.";
+        reply.message = tr("The answer was cut off because it became too long.");
     } else if (reply.text.empty()) {
-        reply.message = "The answer was empty.";
+        reply.message = tr("The answer was empty.");
     } else {
         reply.outcome = ChatOutcome::Answered;
     }
@@ -239,7 +245,7 @@ bool readModelList(const std::string& body, std::vector<AiModel>& out, std::stri
     std::string problem;
     const Json* list = Json::parse(body, answer, problem) ? answer.find("data") : nullptr;
     if (!list || !list->isArray()) {
-        error = "The list of models isn't in the expected form. Check the address.";
+        error = tr("The list of models isn't in the expected form. Check the address.");
         return false;
     }
     for (const Json& item : list->items()) {
@@ -258,7 +264,7 @@ bool readModelList(const std::string& body, std::vector<AiModel>& out, std::stri
     }
     std::sort(out.begin(), out.end(),
               [](const AiModel& a, const AiModel& b) { return a.id < b.id; });
-    if (out.empty()) error = "The service has no models that can be used.";
+    if (out.empty()) error = tr("The service has no models that can be used.");
     return !out.empty();
 }
 
@@ -303,19 +309,20 @@ bool ChatClient::exchange(const std::string& path,
     answer = sendHttp(request);
     switch (answer.problem) {
     case HttpAnswer::Problem::None: break;
-    case HttpAnswer::Problem::Cancelled: return fail(ChatOutcome::Cancelled, "Stopped.");
+    case HttpAnswer::Problem::Cancelled: return fail(ChatOutcome::Cancelled, tr("Stopped."));
     case HttpAnswer::Problem::TooLong:
-        return fail(ChatOutcome::BadReply, "The answer was far too long.");
+        return fail(ChatOutcome::BadReply, tr("The answer was far too long."));
     case HttpAnswer::Problem::TooSlow:
-        return fail(ChatOutcome::TooSlow, "The service took too long to answer.");
+        return fail(ChatOutcome::TooSlow, tr("The service took too long to answer."));
     case HttpAnswer::Problem::TimedOut:
-        return fail(ChatOutcome::Offline, "The service took too long to answer.");
+        return fail(ChatOutcome::Offline, tr("The service took too long to answer."));
     case HttpAnswer::Problem::Offline:
         return fail(ChatOutcome::Offline,
-                    "The service could not be reached: " + answer.detail + ".");
+                    tr("The service could not be reached: {problem}.",
+                       {{"problem", answer.detail}}));
     }
     if (answer.status >= 300 && answer.status < 400) {
-        return fail(ChatOutcome::BadRequest, "The service has moved. Check the address.");
+        return fail(ChatOutcome::BadRequest, tr("The service has moved. Check the address."));
     }
     return true;
 }

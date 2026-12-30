@@ -1,5 +1,7 @@
 #include "ui/SearchPanel.h"
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "ui/MainWindow.h"
 #include "ui/LeftPane.h"
 #include "ui/BiblePane.h"
@@ -8,6 +10,7 @@
 #include "ui/VerseReferenceSort.h"
 #include "ui/VerseListCopyMenu.h"
 #include "ui/WrappingChoice.h"
+#include "reading/DateUtils.h"
 #include "search/SearchIndexer.h"
 #include "search/SearchSnippet.h"
 #include "search/SmartSearch.h"
@@ -118,6 +121,18 @@ std::string trimCopy(const std::string& text) {
     }
 
     return text.substr(start, end - start);
+}
+
+/// The search index has the references with English names, so a query that is only a
+/// reference, such as "Juan 3:16", needs them too. Other words stay as they are.
+std::string queryWithEnglishReference(const std::string& query) {
+    const std::string english = englishReference(query);
+    if (english == query || query.find_first_of("0123456789") == std::string::npos) {
+        return query;
+    }
+    const bool isReference = SwordManager::isValidVerseRef(english) ||
+                             SwordManager::isValidVerseRef(english + ":1");
+    return isReference ? english : query;
 }
 
 std::string normalizeStrongsQuery(const std::string& query) {
@@ -711,6 +726,15 @@ int boundedResultRefColumnWidth(int measuredWidth, int browserWidth) {
                       resultRefColumnLimit(browserWidth));
 }
 
+std::string searchingText(int percent) {
+    return tr("(searching {percent}%)", {{"percent", std::to_string(percent)}});
+}
+
+/// Short enough for the line above the results.
+std::string shortened(const std::string& text) {
+    return reading::addEllipsis(text, 67);
+}
+
 } // namespace
 
 int SearchResultBrowser::item_height(void* item) const {
@@ -789,44 +813,44 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
     int cy = Y + padding;
 
     targetChoice_ = new WrappingChoice(X + padding, cy, colW, choiceH);
-    targetChoice_->add("Bible only");
-    targetChoice_->add("Library only");
-    targetChoice_->add("All resources");
+    targetChoice_->add(tr("Bible only"));
+    targetChoice_->add(tr("Library only"));
+    targetChoice_->add(tr("All resources"));
     targetChoice_->value(0);
-    targetChoice_->tooltip("Search in: Bibles, the other resources, or all");
+    targetChoice_->tooltip(tr("Search in: Bibles, the other resources, or all"));
     targetChoice_->callback(onFilterChoiceChanged, this);
 
     moduleChoice_ = new WrappingChoice(X + padding + colW + colGap, cy, colW, choiceH);
-    moduleChoice_->tooltip("Module: search only this one");
+    moduleChoice_->tooltip(tr("Module: search only this one"));
     moduleChoice_->callback(onFilterChoiceChanged, this);
 
     cy += choiceH + padding;
 
     resourceTypeChoice_ = new WrappingChoice(X + padding, cy, colW, choiceH);
-    resourceTypeChoice_->tooltip("Type of the resources to search");
+    resourceTypeChoice_->tooltip(tr("Type of the resources to search"));
     resourceTypeChoice_->callback(onFilterChoiceChanged, this);
 
     searchType_ = new WrappingChoice(X + padding + colW + colGap, cy, colW, choiceH);
-    searchType_->add("Multi-word");
-    searchType_->add("Exact phrase");
-    searchType_->add("Regex");
+    searchType_->add(tr("Multi-word"));
+    searchType_->add(tr("Exact phrase"));
+    searchType_->add(tr("Regex"));
     searchType_->value(0);
-    searchType_->tooltip("Match: how the words are searched.\n\n"
-                         "Multi-word: rail* finds rail, railing, railer, etc.\n"
-                         "Regex: use \\brail\\w* for words starting with rail.");
+    searchType_->tooltip(tr("Match: how the words are searched.\n\n"
+                            "Multi-word: rail* finds rail, railing, railer, etc.\n"
+                            "Regex: use \\brail\\w* for words starting with rail."));
 
     cy += choiceH + padding;
 
     bibleScopeChoice_ = new WrappingChoice(X + padding, cy, colW, choiceH);
-    bibleScopeChoice_->tooltip("Scope: the part of the Bible to search");
+    bibleScopeChoice_->tooltip(tr("Scope: the part of the Bible to search"));
     bibleScopeChoice_->callback(onFilterChoiceChanged, this);
 
     sortChoice_ = new WrappingChoice(X + padding + colW + colGap, cy, colW, choiceH);
-    sortChoice_->add("Relevance");
-    sortChoice_->add("Canonical");
-    sortChoice_->add("By module");
+    sortChoice_->add(tr("Relevance"));
+    sortChoice_->add(tr("Canonical"));
+    sortChoice_->add(tr("By module"));
     sortChoice_->value(app_ ? static_cast<int>(app_->searchSettings().resultSort) : 0);
-    sortChoice_->tooltip("Sort: the order of the results");
+    sortChoice_->tooltip(tr("Sort: the order of the results"));
     sortChoice_->callback(onSortChoiceChanged, this);
 
     cy += choiceH + padding;
@@ -863,12 +887,12 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
         box->hide();
         filterLabels_.push_back({box, choice, row, column});
     };
-    addLabel("In:", targetChoice_, 0, 0);
-    addLabel("Module:", moduleChoice_, 0, 1);
-    addLabel("Type:", resourceTypeChoice_, 1, 0);
-    addLabel("Match:", searchType_, 1, 1);
-    addLabel("Scope:", bibleScopeChoice_, 2, 0);
-    addLabel("Sort:", sortChoice_, 2, 1);
+    addLabel(tr("In:"), targetChoice_, 0, 0);
+    addLabel(tr("Module:"), moduleChoice_, 0, 1);
+    addLabel(tr("Type:"), resourceTypeChoice_, 1, 0);
+    addLabel(tr("Match:"), searchType_, 1, 1);
+    addLabel(tr("Scope:"), bibleScopeChoice_, 2, 0);
+    addLabel(tr("Sort:"), sortChoice_, 2, 1);
 
     end();
     resizable(resultBrowser_);
@@ -1020,15 +1044,15 @@ void SearchPanel::finalizeSearchResults(const std::string& moduleName,
 
     std::string labelSuffix;
     if (usedDirectFallback) {
-        labelSuffix += "(direct scan)";
+        labelSuffix += tr("(direct scan)");
     }
     if (indexingPending) {
         if (!labelSuffix.empty()) labelSuffix += " ";
-        labelSuffix += "(indexing...)";
+        labelSuffix += tr("(indexing...)");
     }
     if (fallbackDeferred) {
         if (!labelSuffix.empty()) labelSuffix += " ";
-        labelSuffix += "(waiting for module index)";
+        labelSuffix += tr("(waiting for module index)");
     }
     std::string summary = resultSummarySuffix();
     if (!summary.empty()) {
@@ -1046,24 +1070,26 @@ void SearchPanel::finalizeSearchResults(const std::string& moduleName,
 
     if (app_ && app_->mainWindow()) {
         std::string mod = trimCopy(moduleName);
-        if (mod.empty()) mod = "search";
+        const std::string count =
+            trn("{n} result", "{n} results", static_cast<long long>(results_.size()));
         if (usedDirectFallback) {
             SearchIndexer* indexer = app_ ? app_->searchIndexer() : nullptr;
             std::string notice;
             if (indexer && !indexer->indexBackendAvailable()) {
                 notice = indexer->backendStatusMessage();
-                if (notice.empty()) notice = "Search index unavailable; using slower direct scan.";
+                if (notice.empty()) {
+                    notice = tr("Search index unavailable; using slower direct scan.");
+                }
             } else if (indexingPending) {
-                notice = "Search index still building; using slower direct scan.";
+                notice = tr("Search index still building; using slower direct scan.");
             } else {
-                notice = "Using slower direct scan for this search.";
+                notice = tr("Using slower direct scan for this search.");
             }
-            app_->mainWindow()->showTransientStatus(
-                notice + " " + std::to_string(results_.size()) + " result(s).",
-                3.6);
+            app_->mainWindow()->showTransientStatus(notice + " " + count + ".", 3.6);
         } else {
             app_->mainWindow()->showTransientStatus(
-                "Search (" + mod + "): " + std::to_string(results_.size()) + " result(s)",
+                (mod.empty() ? std::string(tr("Search"))
+                             : tr("Search ({module})", {{"module", mod}})) + ": " + count,
                 2.6);
         }
     }
@@ -1269,7 +1295,7 @@ void SearchPanel::startAsyncRegexSearch(const SearchIndexer::SearchRequest& requ
     }
 
     statusResultCountOverride_ = 0;
-    setResultCountLabel("(searching 0%)");
+    setResultCountLabel(searchingText(0));
     if (searchProgress_) {
         searchProgress_->minimum(0.0f);
         searchProgress_->maximum(1.0f);
@@ -1342,7 +1368,7 @@ bool SearchPanel::updateSearchProgressUi() {
     const int safeTotal = std::max(1, std::max(total, scanned));
     const int safeScanned = std::clamp(scanned, 0, safeTotal);
     const int percent = (safeScanned * 100) / safeTotal;
-    setResultCountLabel("(searching " + std::to_string(percent) + "%)");
+    setResultCountLabel(searchingText(percent));
 
     if (searchProgress_) {
         searchProgress_->minimum(0.0f);
@@ -1404,6 +1430,7 @@ void SearchPanel::search(const std::string& query,
     updateFilterControls();
 
     std::string trimmedQuery = trimCopy(query);
+    if (searchType_->value() != 2) trimmedQuery = queryWithEnglishReference(trimmedQuery);
     currentSearchQuery_ = trimmedQuery;
     if (trimmedQuery.empty()) return;
 
@@ -1460,8 +1487,8 @@ void SearchPanel::search(const std::string& query,
             highlightRegexValid_ = true;
         } catch (const std::regex_error&) {
             highlightRegexValid_ = false;
-            fl_alert("Invalid regex pattern.");
-            setResultCountLabel("(invalid regex)");
+            fl_alert("%s", tr("Invalid regex pattern."));
+            setResultCountLabel(tr("(invalid regex)"));
             return;
         }
     }
@@ -1633,7 +1660,7 @@ void SearchPanel::search(const std::string& query,
         }
     } else if (runSwordFallback && !swordQuery.empty()) {
         swordSearchInProgress_ = true;
-        setResultCountLabel("(searching...)");
+        setResultCountLabel(tr("(searching...)"));
         Fl::flush();
 
         const std::vector<std::string>& swordModules =
@@ -1663,7 +1690,7 @@ void SearchPanel::search(const std::string& query,
                     [this](float progress) {
                         int pct = static_cast<int>(
                             std::clamp(progress, 0.0f, 1.0f) * 100.0f);
-                        setResultCountLabel("(searching " + std::to_string(pct) + "%)");
+                        setResultCountLabel(searchingText(pct));
                         Fl::flush();
                     });
             }
@@ -1719,7 +1746,7 @@ void SearchPanel::showReferenceResults(const std::string& moduleName,
         module = trimCopy(app_->mainWindow()->biblePane()->currentModule());
     }
     if (module.empty()) {
-        setResultCountLabel("(no active module)");
+        setResultCountLabel(tr("(no active module)"));
         return;
     }
 
@@ -1737,7 +1764,7 @@ void SearchPanel::showReferenceResults(const std::string& moduleName,
         result.title = ref;
         result.text = search_snippet::truncateWords(
             app_->swordManager().getVersePlainText(module, ref));
-        if (result.text.empty()) result.text = ref;
+        if (result.text.empty()) result.text = referenceText(ref);
         results_.push_back(std::move(result));
     }
 
@@ -1746,7 +1773,7 @@ void SearchPanel::showReferenceResults(const std::string& moduleName,
     }
     rebuildResultBrowserItems();
 
-    setResultCountLabel(statusSuffix.empty() ? "(linked references)" : statusSuffix);
+    setResultCountLabel(statusSuffix.empty() ? tr("(linked references)") : statusSuffix);
 
     if (!results_.empty()) {
         resultBrowser_->value(1);
@@ -1845,23 +1872,23 @@ void SearchPanel::populateModules() {
         if (app_ && app_->mainWindow() && app_->mainWindow()->biblePane()) {
             currentModule = trimCopy(app_->mainWindow()->biblePane()->currentModule());
         }
-        std::string currentLabel = "Current Bible module";
+        std::string currentLabel = tr("Current Bible module");
         if (!currentModule.empty()) currentLabel += " (" + currentModule + ")";
         moduleChoice_->add(currentLabel.c_str());
         moduleChoiceModules_.push_back(kCurrentBibleModuleToken);
         moduleChoiceLabels_.push_back(std::move(currentLabel));
 
-        moduleChoice_->add("All Bible modules");
+        moduleChoice_->add(tr("All Bible modules"));
         moduleChoiceModules_.push_back(kAllModulesToken);
-        moduleChoiceLabels_.push_back("All Bible modules");
+        moduleChoiceLabels_.push_back(tr("All Bible modules"));
     } else if (domain == SearchDomain::LibraryOnly) {
-        moduleChoice_->add("All library modules");
+        moduleChoice_->add(tr("All library modules"));
         moduleChoiceModules_.push_back(kAllModulesToken);
-        moduleChoiceLabels_.push_back("All library modules");
+        moduleChoiceLabels_.push_back(tr("All library modules"));
     } else {
-        moduleChoice_->add("All searchable modules");
+        moduleChoice_->add(tr("All searchable modules"));
         moduleChoiceModules_.push_back(kAllModulesToken);
-        moduleChoiceLabels_.push_back("All searchable modules");
+        moduleChoiceLabels_.push_back(tr("All searchable modules"));
     }
 
     for (const auto& module : searchableModules_) {
@@ -1908,16 +1935,16 @@ void SearchPanel::populateResourceTypes() {
     };
 
     if (domain == SearchDomain::BibleOnly) {
-        addTypeChoice("Bible", "bible");
+        addTypeChoice(tr("Bible"), "bible");
     } else if (domain == SearchDomain::LibraryOnly) {
-        addTypeChoice("All library types", "");
-        addTypeChoice("Commentaries", "commentary");
-        addTypeChoice("General books", "general_book");
+        addTypeChoice(tr("All library types"), "");
+        addTypeChoice(tr("Commentaries"), "commentary");
+        addTypeChoice(tr("General books"), "general_book");
     } else {
-        addTypeChoice("All types", "");
-        addTypeChoice("Bible", "bible");
-        addTypeChoice("Commentaries", "commentary");
-        addTypeChoice("General books", "general_book");
+        addTypeChoice(tr("All types"), "");
+        addTypeChoice(tr("Bible"), "bible");
+        addTypeChoice(tr("Commentaries"), "commentary");
+        addTypeChoice(tr("General books"), "general_book");
     }
 
     int index = previous;
@@ -1930,13 +1957,13 @@ void SearchPanel::populateBibleScopes() {
 
     const int previous = bibleScopeChoice_->value();
     bibleScopeChoice_->clear();
-    bibleScopeChoice_->add("All Bible");
-    bibleScopeChoice_->add("Old Testament");
-    bibleScopeChoice_->add("New Testament");
+    bibleScopeChoice_->add(tr("All Bible"));
+    bibleScopeChoice_->add(tr("Old Testament"));
+    bibleScopeChoice_->add(tr("New Testament"));
 
-    std::string currentBookLabel = "Current Book";
+    std::string currentBookLabel = tr("Current Book");
     std::string currentBook = currentBibleScopeBook();
-    if (!currentBook.empty()) currentBookLabel += " (" + currentBook + ")";
+    if (!currentBook.empty()) currentBookLabel += " (" + referenceText(currentBook) + ")";
     bibleScopeChoice_->add(currentBookLabel.c_str());
 
     int index = previous;
@@ -2048,18 +2075,20 @@ std::string SearchPanel::resultLocationLabel(const SearchResult& result) const {
     return result.key;
 }
 
+std::string SearchPanel::shownLocation(const SearchResult& result) const {
+    const std::string location = resultLocationLabel(result);
+    const bool isVerse = resultIsBibleLike(result) || result.resourceType == "commentary";
+    return isVerse ? referenceText(location) : location;
+}
+
 std::string SearchPanel::resultDisplayLabel(const SearchResult& result) const {
-    std::string location = resultLocationLabel(result);
+    std::string location = shownLocation(result);
     if (resultIsBibleLike(result) && app_) {
         std::string shortKey = app_->swordManager().getShortReference(result.module, result.key);
-        if (!shortKey.empty()) location = shortKey;
+        if (!shortKey.empty()) location = shortReferenceText(shortKey);
     }
 
-    if (singleModuleResultLabels_) {
-        if (!location.empty()) return location;
-        if (!result.key.empty()) return result.key;
-        return result.title;
-    }
+    if (singleModuleResultLabels_) return location;
 
     std::string label = result.module;
     if (!label.empty()) label += " ";
@@ -2093,8 +2122,8 @@ std::string SearchPanel::resultSummarySuffix() const {
         if (shownModules >= 3) break;
     }
     if (static_cast<int>(moduleCounts.size()) > shownModules) {
-        out << ", +" << (static_cast<int>(moduleCounts.size()) - shownModules)
-            << " more";
+        out << ", " << trn("+{n} more", "+{n} more",
+                           static_cast<int>(moduleCounts.size()) - shownModules);
     }
 
     bool firstType = true;
@@ -2362,7 +2391,7 @@ void SearchPanel::setResultCountLabel(const std::string& suffix) {
     const int resultCount = (statusResultCountOverride_ >= 0)
                                 ? statusResultCountOverride_
                                 : static_cast<int>(results_.size());
-    std::string label = "Results: " + std::to_string(resultCount);
+    std::string label = tr("Results: {n}", {{"n", std::to_string(resultCount)}});
     if (!statusSuffix_.empty()) {
         label += " " + statusSuffix_;
     }
@@ -2403,9 +2432,9 @@ void SearchPanel::updateIndexingIndicator() {
     }
     if (!indexer->indexBackendAvailable()) {
         std::string status = indexer->backendStatusMessage();
-        if (status.empty()) status = "search index unavailable";
-        if (status.size() > 64) status = status.substr(0, 64) + "...";
-        setResultCountLabel("(index unavailable: " + status + ")");
+        if (status.empty()) status = tr("search index unavailable");
+        setResultCountLabel(
+            tr("(index unavailable: {problem})", {{"problem", shortened(status)}}));
         return;
     }
 
@@ -2441,16 +2470,15 @@ void SearchPanel::updateIndexingIndicator() {
         std::string selected = effectiveModuleSelection();
         std::string error = selected.empty() ? "" : indexer->moduleIndexError(selected);
         if (!error.empty()) {
-            if (error.size() > 64) error = error.substr(0, 64) + "...";
-            setResultCountLabel("(index error: " + error + ")");
+            setResultCountLabel(tr("(index error: {problem})", {{"problem", shortened(error)}}));
             return;
         }
         setResultCountLabel();
         return;
     }
 
-    setResultCountLabel("(indexing " + displayModule + ": " +
-                        std::to_string(progress) + "%)");
+    setResultCountLabel(tr("(indexing {module}: {percent}%)",
+                           {{"module", displayModule}, {"percent", std::to_string(progress)}}));
 }
 
 bool SearchPanel::isSearchTabActive() const {
@@ -2470,7 +2498,7 @@ void SearchPanel::schedulePreviewUpdate(const SearchResult& result) {
     pendingPreviewModule_ = result.module;
     pendingPreviewKey_ = result.key;
     pendingPreviewResourceType_ = result.resourceType;
-    pendingPreviewTitle_ = result.title;
+    pendingPreviewTitle_ = shownLocation(result);
     if (previewUpdateScheduled_) {
         Fl::remove_timeout(onDeferredPreviewUpdate, this);
     }

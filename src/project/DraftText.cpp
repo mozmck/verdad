@@ -1,5 +1,6 @@
 #include "project/DraftText.h"
 
+#include "app/Translations.h"
 #include "project/UnicodeText.h"
 
 #include <algorithm>
@@ -24,6 +25,18 @@ constexpr CheckVersion kChecks[] = {
 };
 
 constexpr std::size_t kSameEnglishWords = 5;
+
+// The messages of the checks. web/review/texts.js has them too.
+constexpr const char* kUnexpected = trLater("Unexpected characters: {found}");
+constexpr const char* kStillEnglish = trLater("Part of the text is still in English");
+constexpr const char* kVeryShort = trLater("Very short; something may be left out");
+constexpr const char* kVeryLong = trLater("Very long; something may be added");
+constexpr const char* kUnsure = trLater("The model is unsure of: {found}");
+
+/// A message in English that ends with what was found.
+std::string problemMessage(const std::string& text, const std::string& found) {
+    return text.substr(0, text.find('{')) + found;
+}
 
 std::vector<std::uint32_t> codePoints(const std::string& text) {
     std::vector<std::uint32_t> out;
@@ -203,27 +216,29 @@ bool readDraftAnswer(const std::string& answer,
     std::string problem;
     if (first == std::string::npos || last == std::string::npos || last < first ||
         !Json::parse(answer.substr(first, last - first + 1), json, problem)) {
-        return fail("the answer isn't in the form asked for");
+        return fail(tr("the answer isn't in the form asked for"));
     }
     const Json* verses = json.find("verses");
-    if (!verses || !verses->isArray()) return fail("the answer isn't in the form asked for");
+    if (!verses || !verses->isArray()) {
+        return fail(tr("the answer isn't in the form asked for"));
+    }
 
     std::set<int> waiting(numbers.begin(), numbers.end());
     for (const Json& item : verses->items()) {
         DraftedVerse verse;
         const Json* number = item.find("number");
         if (number) verse.number = static_cast<int>(number->integer());
-        const std::string label = "verse " + std::to_string(verse.number);
+        const TextValues label{{"verse", std::to_string(verse.number)}};
         if (!waiting.erase(verse.number)) {
-            return fail(label + " is repeated or wasn't asked for");
+            return fail(tr("verse {verse} is repeated or wasn't asked for", label));
         }
         verse.text = cleanDraftText(item.text("text"), language);
-        if (verse.text.empty()) return fail(label + " is empty");
+        if (verse.text.empty()) return fail(tr("verse {verse} is empty", label));
         const auto codes = codePoints(verse.text);
         if (std::any_of(codes.begin(), codes.end(), [](std::uint32_t c) {
                 return c < 0x20 || (c >= 0x7F && c < 0xA0) || c == 0xFFFD;
             })) {
-            return fail(label + " has damaged characters");
+            return fail(tr("verse {verse} has damaged characters", label));
         }
         if (const Json* unsure = item.find("unsure")) {
             for (const Json& word : unsure->items()) {
@@ -234,7 +249,7 @@ bool readDraftAnswer(const std::string& answer,
         out.push_back(std::move(verse));
     }
     if (!waiting.empty()) {
-        return fail("verse " + std::to_string(*waiting.begin()) + " is missing");
+        return fail(tr("verse {verse} is missing", {{"verse", std::to_string(*waiting.begin())}}));
     }
     std::sort(out.begin(), out.end(), [](const DraftedVerse& a, const DraftedVerse& b) {
         return a.number < b.number;
@@ -255,6 +270,21 @@ std::string draftCheckVersion(const std::string& check) {
     return "";
 }
 
+std::string draftProblemText(const std::string& message) {
+    for (const char* text : {kStillEnglish, kVeryShort, kVeryLong}) {
+        if (message == text) return tr(text);
+    }
+    // These end with the characters or words that are meant.
+    for (const char* text : {kUnexpected, kUnsure}) {
+        const std::string known = text;
+        const std::size_t length = known.find('{');
+        if (message.compare(0, length, known, 0, length) == 0) {
+            return tr(text, {{"found", message.substr(length)}});
+        }
+    }
+    return message;
+}
+
 std::vector<DraftProblem> checkDraft(const DraftedVerse& draft,
                                      const std::string& language,
                                      const std::string& greek,
@@ -262,27 +292,27 @@ std::vector<DraftProblem> checkDraft(const DraftedVerse& draft,
     std::vector<DraftProblem> out;
     const std::string strange = strangeCharacters(draft.text, language);
     if (!strange.empty()) {
-        out.push_back({"characters", false, "Unexpected characters: " + strange});
+        out.push_back({"characters", false, problemMessage(kUnexpected, strange)});
     }
 
     const std::size_t shared = longestSharedRun(draft.text, english);
     if (shared >= kSameEnglishWords ||
         (shared >= 2 && plainWords(draft.text) == plainWords(english))) {
-        out.push_back({"english", true, "Part of the text is still in English"});
+        out.push_back({"english", true, kStillEnglish});
     }
 
     const std::size_t length = codePoints(draft.text).size();
     const std::size_t greekLength = codePoints(greek).size();
     if (length * 5 < greekLength * 2) {
-        out.push_back({"length", false, "Very short; something may be left out"});
+        out.push_back({"length", false, kVeryShort});
     } else if (length > greekLength * 5 / 2 + 40) {
-        out.push_back({"length", false, "Very long; something may be added"});
+        out.push_back({"length", false, kVeryLong});
     }
 
     if (!draft.unsure.empty()) {
         std::string words;
         for (const auto& word : draft.unsure) words += (words.empty() ? "" : ", ") + word;
-        out.push_back({"unsure", false, "The model is unsure of: " + words});
+        out.push_back({"unsure", false, problemMessage(kUnsure, words)});
     }
     return out;
 }

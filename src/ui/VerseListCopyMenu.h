@@ -1,6 +1,8 @@
 #ifndef VERDAD_VERSE_LIST_COPY_MENU_H
 #define VERDAD_VERSE_LIST_COPY_MENU_H
 
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "ui/UiFontUtils.h"
 #include "sword/SwordManager.h"
 
@@ -80,9 +82,9 @@ inline std::string buildCopyText(SwordManager& swordManager,
 
         std::string line;
         if (format == Format::ReferenceOnly) {
-            line = formatEntry(reference, "", format);
+            line = formatEntry(referenceText(reference), "", format);
         } else {
-            line = formatEntry(reference,
+            line = formatEntry(referenceText(reference),
                                swordManager.getVersePlainText(entry.module, reference),
                                format);
         }
@@ -108,27 +110,20 @@ inline void showVerseListCopyMenu(SwordManager& swordManager,
                                   int screenY) {
     if (entries.empty()) return;
 
-    constexpr const char* kRefOnlyLabel = "Copy List: Refs only";
-    constexpr const char* kRefFirstLabel = "Copy Verses: Refs first";
-    constexpr const char* kRefLastLabel = "Copy Verses: Refs last";
 
     Fl_Menu_Button menu(screenX, screenY, 0, 0);
     ui_font::applyCurrentAppMenuFont(&menu);
-    menu.add(kRefOnlyLabel);
-    menu.add(kRefFirstLabel);
-    menu.add(kRefLastLabel);
+    const auto add = [&menu](const char* text, Format format) {
+        menu.add(text, 0, nullptr, reinterpret_cast<void*>(static_cast<fl_intptr_t>(format)));
+    };
+    add(tr("Copy List: Refs only"), Format::ReferenceOnly);
+    add(tr("Copy Verses: Refs first"), Format::ReferenceFirst);
+    add(tr("Copy Verses: Refs last"), Format::ReferenceLast);
 
     const Fl_Menu_Item* picked = menu.popup();
-    if (!picked || !picked->label()) return;
+    if (!picked) return;
 
-    Format format = Format::ReferenceOnly;
-    std::string label = picked->label();
-    if (label == kRefFirstLabel) {
-        format = Format::ReferenceFirst;
-    } else if (label == kRefLastLabel) {
-        format = Format::ReferenceLast;
-    }
-
+    const auto format = static_cast<Format>(reinterpret_cast<fl_intptr_t>(picked->user_data()));
     copyToClipboard(buildCopyText(swordManager, entries, format));
 }
 

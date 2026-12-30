@@ -1,5 +1,7 @@
 #include "HttpTransport.h"
 
+#include "app/Translations.h"
+
 #include <curl/curl.h>
 
 #include <algorithm>
@@ -283,7 +285,7 @@ char VerdadHTTPTransport::getURL(const char* destPath,
     setDiagnostics(FailureKind::None, 0, {});
 
     if (!curl_) {
-        setDiagnostics(FailureKind::Other, 0, "curl init failed");
+        setDiagnostics(FailureKind::Other, 0, tr("curl init failed"));
         return -1;
     }
 
@@ -405,7 +407,7 @@ char VerdadHTTPTransport::getURL(const char* destPath,
     switch (res) {
         case CURLE_OPERATION_TIMEDOUT: {
             setDiagnostics(FailureKind::NetworkTimeout, httpStatus,
-                           "connection timed out");
+                           tr("connection timed out"));
             return -2;
         }
         case CURLE_COULDNT_RESOLVE_HOST:
@@ -414,16 +416,16 @@ char VerdadHTTPTransport::getURL(const char* destPath,
         case CURLE_RECV_ERROR:
         case CURLE_SEND_ERROR: {
             setDiagnostics(FailureKind::NetworkTimeout, httpStatus,
-                           "connection failed");
+                           tr("connection failed"));
             return -2;
         }
         case CURLE_HTTP_RETURNED_ERROR: {
             if (httpStatus == 404 || httpStatus == 410) {
                 setDiagnostics(FailureKind::NotFound, httpStatus,
-                               "resource not found");
+                               tr("resource not found"));
             } else {
                 setDiagnostics(FailureKind::HttpStatus, httpStatus,
-                               "HTTP error");
+                               tr("HTTP error"));
             }
             return -1;
         }
@@ -435,34 +437,34 @@ char VerdadHTTPTransport::getURL(const char* destPath,
         }
         case CURLE_ABORTED_BY_CALLBACK: {
             setDiagnostics(FailureKind::Cancelled, httpStatus,
-                           "transfer cancelled");
+                           tr("transfer cancelled"));
             return -3;
         }
         case CURLE_FILESIZE_EXCEEDED: {
             setDiagnostics(FailureKind::Other, httpStatus,
-                           "response body exceeds maximum size");
+                           tr("response body exceeds maximum size"));
             return -1;
         }
         case CURLE_TOO_MANY_REDIRECTS: {
             setDiagnostics(FailureKind::Redirect, httpStatus,
-                           "too many redirects");
+                           tr("too many redirects"));
             return -1;
         }
         case CURLE_UNSUPPORTED_PROTOCOL: {
             setDiagnostics(FailureKind::Redirect, httpStatus,
-                           "redirect to unsupported protocol");
+                           tr("redirect to unsupported protocol"));
             return -1;
         }
         case CURLE_WRITE_ERROR: {
             if (wctx.writeError && maxBodyBytes_ > 0) {
                 setDiagnostics(FailureKind::Other, httpStatus,
-                               "response body exceeds maximum size");
+                               tr("response body exceeds maximum size"));
             } else if (wctx.writeError) {
                 setDiagnostics(FailureKind::Other, httpStatus,
-                               "file write error");
+                               tr("file write error"));
             } else {
                 setDiagnostics(FailureKind::Other, httpStatus,
-                               "write error");
+                               tr("write error"));
             }
             return -1;
         }

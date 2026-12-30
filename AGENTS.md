@@ -30,6 +30,9 @@ Run the app with:
 ## Coding Style & Naming Conventions
 Use C++17 and follow the existing style: 4-space indentation, opening braces on the same line, and standard library includes grouped after project headers. Types and widgets use `PascalCase`, methods use `camelCase`, and member fields use a trailing underscore, for example `commentaryHtml_`. Keep small file-local helpers in anonymous namespaces. Match existing CSS naming such as `div.commentary-verse` and keep presentation changes in `data/master.css` when possible.
 
+## Texts and Translations
+Wrap every text that users see in `tr()`, `trn()`, or `trc()` from `src/app/Translations.h`, as a whole sentence with names in braces for the values. Never translate what is stored, compared, logged, or sent to a server or AI model. After adding or changing texts, run `tools/update_translations.sh` and translate the new ones in `data/lang/es.po`; a test fails if one is missing. See `doc/translating-verdad.md`.
+
 ## HTML Rendering Notes
 Commentary, dictionary, and general-book panes can receive legacy SWORD-rendered markup that does not map cleanly to normal HTML layout, especially self-closing `<p />`, repeated `<br />`, and empty spacer elements. Prefer normalizing that markup in `src/sword/SwordManager.cpp` and styling it in `data/master.css` before changing `libs/litehtml/`. Lengths in `em` and empty blocks with a height work as in a browser. The defaults of litehtml put a whole line or more around paragraphs, lists, and headings; the rules at the top of `data/master.css` replace them with small values for every pane, so change the spacing there or in a rule for one pane. Only patch litehtml when there is a small, standards-valid repro showing an actual engine bug.
 

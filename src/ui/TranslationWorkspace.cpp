@@ -1,6 +1,7 @@
 #include "ui/TranslationWorkspace.h"
 
 #include "app/VerdadApp.h"
+#include "app/Translations.h"
 #include "project/FileUtils.h"
 #include "project/ReviewServer.h"
 #include "search/SearchIndexer.h"
@@ -9,6 +10,7 @@
 #include "sword/SwordPaths.h"
 #include "ui/BiblePane.h"
 #include "ui/FileDialogs.h"
+#include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/UiFontUtils.h"
@@ -106,6 +108,7 @@ public:
 
     bool open() {
         ui_font::applyCurrentAppUiFont(&dialog_);
+        fitButtons(dialog_);
         dialog_.show();
         while (dialog_.shown()) Fl::wait();
         return accepted_;
@@ -117,7 +120,7 @@ protected:
 
     void finish(const char* acceptLabel) {
         const int y = dialog_.h() - 44;
-        auto* cancel = new Fl_Button(dialog_.w() - 214, y, 90, 28, "Cancel");
+        auto* cancel = new Fl_Button(dialog_.w() - 214, y, 90, 28, tr("Cancel"));
         cancel->callback([](Fl_Widget* w, void*) { w->window()->hide(); });
         auto* ok = new Fl_Return_Button(dialog_.w() - 116, y, 100, 28, acceptLabel);
         ok->callback(
@@ -156,26 +159,26 @@ struct NewProject {
 class NewProjectDialog : public FormDialog {
 public:
     explicit NewProjectDialog(NewProject& project)
-        : FormDialog(620, 400, "New Translation Project")
+        : FormDialog(620, 400, tr("New Translation Project"))
         , project_(project) {
-        name_ = input(16, "Project name", project.name);
-        person_ = input(50, "Your name", project.person);
-        person_->tooltip("Goes into the history of the project with everything you do. Use the "
-                         "same name on each of your computers.");
-        language_ = input(84, "Translate into", project.language);
-        language_->tooltip("Described the way you would to a translator.");
-        code_ = input(118, "Language code", project.code);
-        code_->tooltip("The short code of the language, such as gn for Guaraní.");
-        label(16, 156, 120, 26, "Style notes");
+        name_ = input(16, tr("Project name"), project.name);
+        person_ = input(50, tr("Your name"), project.person);
+        person_->tooltip(tr("Goes into the history of the project with everything you do. Use the "
+                            "same name on each of your computers."));
+        language_ = input(84, tr("Translate into"), project.language);
+        language_->tooltip(tr("Described the way you would to a translator."));
+        code_ = input(118, tr("Language code"), project.code);
+        code_->tooltip(tr("The short code of the language, such as gn for Guaraní."));
+        label(16, 156, 120, 26, tr("Style notes"));
         style_ = new Fl_Multiline_Input(140, 152, 464, 110);
         style_->wrap(1);
         style_->tab_nav(1);
         style_->value(project.style.c_str());
         label(140, 270, 464, 74,
-              "The style notes are given to the AI. You can change them later.\n"
-              "The project gets a folder of its own in \"translations\" in your user data "
-              "folder. If that folder is synced, so is the project.");
-        finish("Create");
+              tr("The style notes are given to the AI. You can change them later.\n"
+                 "The project gets a folder of its own in \"translations\" in your user data "
+                 "folder. If that folder is synced, so is the project."));
+        finish(tr("Create"));
     }
 
 protected:
@@ -188,7 +191,8 @@ protected:
         out.style = trimmedText(style_->value());
         if (out.name.empty() || !isUsableName(out.person) || out.language.empty() ||
             out.code.empty()) {
-            fl_alert("Please fill in the project name, your name, the language and its code.");
+            fl_alert("%s",
+                     tr("Please fill in the project name, your name, the language and its code."));
             return false;
         }
         project_ = out;
@@ -215,22 +219,22 @@ private:
 class PersonDialog : public FormDialog {
 public:
     PersonDialog(std::string& person, const std::set<std::string>& known)
-        : FormDialog(460, 190, "Your Name")
+        : FormDialog(460, 190, tr("Your Name"))
         , person_(person) {
         label(16, 12, 428, 72,
-              "Your name goes into the history of the project with everything you do. Use the "
-              "same name on each of your computers, so that you count as one person.");
+              tr("Your name goes into the history of the project with everything you do. Use the "
+                 "same name on each of your computers, so that you count as one person."));
         name_ = new Fl_Input_Choice(16, 92, 428, 28);
         for (const auto& name : known) name_->add(menuText(name).c_str());
         name_->value(person.c_str());
-        finish("OK");
+        finish(tr("OK"));
     }
 
 protected:
     bool accept() override {
         const std::string name = trimmedText(name_->value());
         if (!isUsableName(name)) {
-            fl_alert("Enter your name.");
+            fl_alert("%s", tr("Enter your name."));
             return false;
         }
         person_ = name;
@@ -246,17 +250,17 @@ private:
 class ReviewersDialog : public FormDialog {
 public:
     explicit ReviewersDialog(ReviewPolicy& policy)
-        : FormDialog(520, 200, "Number of Reviewers")
+        : FormDialog(520, 200, tr("Number of Reviewers"))
         , policy_(policy) {
-        label(16, 16, 400, 26, "People who must approve each verse");
+        label(16, 16, 400, 26, tr("People who must approve each verse"));
         each_ = choice(12, policy.reviewers);
         label(16, 54, 400, 44,
-              "People who must approve a verse that has a question or a serious problem");
+              tr("People who must approve a verse that has a question or a serious problem"));
         flagged_ = choice(54, policy.reviewersFlagged);
         label(16, 106, 488, 44,
-              "This is the same for everybody who works on the project. A final decision by "
-              "one person is always enough.");
-        finish("OK");
+              tr("This is the same for everybody who works on the project. A final decision by "
+                 "one person is always enough."));
+        finish(tr("OK"));
     }
 
 protected:
@@ -285,22 +289,22 @@ public:
     /// The problem function says what is wrong with a name, or "".
     BibleDialog(bool& wanted, std::string& name,
                 std::function<std::string(const std::string&)> problem)
-        : FormDialog(560, 250, "Bible Module")
+        : FormDialog(560, 250, tr("Bible Module"))
         , wanted_(wanted)
         , name_(name)
         , problem_(std::move(problem)) {
-        check_ = new Fl_Check_Button(16, 14, 528, 26,
-                                     "Put approved verses into a Bible module on this computer");
+        check_ = new Fl_Check_Button(
+            16, 14, 528, 26, tr("Put approved verses into a Bible module on this computer"));
         check_->value(wanted ? 1 : 0);
-        label(16, 54, 100, 26, "Short name");
+        label(16, 54, 100, 26, tr("Short name"));
         input_ = new Fl_Input(120, 50, 200, 26);
         input_->value(name.c_str());
         label(16, 90, 528, 104,
-              "The module always has the verses that are approved, and no others. You find it "
-              "in the list of Bibles in the Bible pane. Other programs that use SWORD modules "
-              "can read it too.\n"
-              "The short name is the same for everybody who works on the project.");
-        finish("OK");
+              tr("The module always has the verses that are approved, and no others. You find it "
+                 "in the list of Bibles in the Bible pane. Other programs that use SWORD modules "
+                 "can read it too.\n"
+                 "The short name is the same for everybody who works on the project."));
+        finish(tr("OK"));
     }
 
 protected:
@@ -370,12 +374,9 @@ void setPlainLabel(Fl_Widget* widget, const std::string& text) {
     widget->redraw();
 }
 
-std::string countedText(int number, const char* one, const char* many) {
-    return std::to_string(number) + " " + (number == 1 ? one : many);
-}
 
 std::string dollars(double amount) {
-    if (amount > 0.0 && amount < 0.005) return "less than $0.01";
+    if (amount > 0.0 && amount < 0.005) return tr("less than $0.01");
     std::ostringstream out;
     out.imbue(std::locale::classic());
     out.setf(std::ios::fixed);
@@ -386,17 +387,17 @@ std::string dollars(double amount) {
 
 std::string verseStateText(VerseState state, const ApprovalCount& approvals) {
     if (state == VerseState::SecondReview && approvals.isPartial()) {
-        return std::to_string(approvals.given) + " of " + std::to_string(approvals.needed) +
-               " approvals";
+        return tr("{given} of {needed} approvals", {{"given", std::to_string(approvals.given)},
+                                                    {"needed", std::to_string(approvals.needed)}});
     }
     switch (state) {
-    case VerseState::NoDraft: return "no draft";
-    case VerseState::Recheck: return "the Greek has changed";
-    case VerseState::ToReview: return "to review";
-    case VerseState::ToSettle: return "to settle";
-    case VerseState::Redraft: return "needs a new draft";
-    case VerseState::SecondReview: return "needs a second review";
-    case VerseState::Approved: return "approved";
+    case VerseState::NoDraft: return tr("no draft");
+    case VerseState::Recheck: return tr("the Greek has changed");
+    case VerseState::ToReview: return tr("to review");
+    case VerseState::ToSettle: return tr("to settle");
+    case VerseState::Redraft: return tr("needs a new draft");
+    case VerseState::SecondReview: return tr("needs a second review");
+    case VerseState::Approved: return trc("a verse", "approved");
     }
     return "";
 }
@@ -609,16 +610,18 @@ bool TranslationWorkspace::tryGreek(const std::string& data, int& edition,
 std::string TranslationWorkspace::whatIsMissing() const {
     if (!folder_.isOpen()) {
         const auto projects = ProjectFolder::projectsIn(projectsFolder());
-        return projects.empty() ? "To begin, make a new project or open one with the Project menu. "
-                                  "If the project is on a review page, choose Review Page there "
-                                  "and sign in."
-                                : "Choose a project in the Project menu.";
+        return projects.empty() ? tr("To begin, make a new project or open one with the Project "
+                                     "menu. If the project is on a review page, choose Review "
+                                     "Page there and sign in.")
+                                : tr("Choose a project in the Project menu.");
     }
     if (!greek_.isOpen()) {
-        if (!greekTrouble_.empty()) return "The Greek text can't be used: " + greekTrouble_;
-        return "The project needs the Greek text. If the project is synced, it may still be on "
-               "its way. Otherwise, choose the file tr1894.sqlite3 with Greek Text in the "
-               "Project menu.";
+        if (!greekTrouble_.empty()) {
+            return tr("The Greek text can't be used: {problem}", {{"problem", greekTrouble_}});
+        }
+        return tr("The project needs the Greek text. If the project is synced, it may still be on "
+                  "its way. Otherwise, choose the file tr1894.sqlite3 with Greek Text in the "
+                  "Project menu.");
     }
     return "";
 }
@@ -634,9 +637,10 @@ bool TranslationWorkspace::refresh() {
         return false;
     }
     if (!news.problems.empty()) {
-        trouble_ = "Some of the work in the project's files can't be read: " + news.problems[0];
+        trouble_ = tr("Some of the work in the project's files can't be read: {problem}",
+                      {{"problem", news.problems[0]}});
     } else if (news.waiting > 0) {
-        trouble_ = "Some of the work from another computer is still on its way.";
+        trouble_ = tr("Some of the work from another computer is still on its way.");
     } else {
         trouble_.clear();
     }
@@ -718,7 +722,8 @@ void TranslationWorkspace::updateBible() {
         if (window) window->bibleModulesChanged(changes.removed, instead);
         app_->refreshSearchIndexCatalog();
         if (window && wanted) {
-            window->showTransientStatus("The approved verses are in the Bible " + name + " now.", 8);
+            window->showTransientStatus(
+                tr("The approved verses are in the Bible {name} now.", {{"name", name}}), 8);
         }
     }
     if (!changes.verses.empty()) {
@@ -848,9 +853,9 @@ bool TranslationWorkspace::setPerson(const std::string& name) {
     return true;
 }
 
-bool TranslationWorkspace::mayManage(const std::string& what) {
+bool TranslationWorkspace::mayManage(const char* refusal) {
     if (!folder_.isOpen() || project().setting(kOthersManage).empty()) return true;
-    fl_message("In this project, only administrators of the review page can %s.", what.c_str());
+    fl_message("%s", refusal);
     return false;
 }
 
@@ -898,28 +903,29 @@ void TranslationWorkspace::showMenu(Fl_Widget* button) {
                 if (!current) openFolder(path);
             });
     }
-    add("New Project...", 0, [this] { newProject(); });
-    add("Open a Copy or Another Folder...", FL_MENU_DIVIDER, [this] { openOther(); });
-    add("Agreed Words...", ifReady, [this] {
+    add(tr("New Project..."), 0, [this] { newProject(); });
+    add(tr("Open a Copy or Another Folder..."), FL_MENU_DIVIDER, [this] { openOther(); });
+    add(tr("Agreed Words..."), ifReady, [this] {
         if (app_->mainWindow()) app_->mainWindow()->showAgreedWords();
     });
-    add("Review Page...", 0, [this] { web_review::openDialog(*app_, *this); });
-    add("Sync with the Review Page",
+    add(tr("Review Page..."), 0, [this] { web_review::openDialog(*app_, *this); });
+    add(tr("Sync with the Review Page"),
         web_review::isSetUp(*app_) ? ifReady | FL_MENU_DIVIDER
                                    : FL_MENU_INACTIVE | FL_MENU_DIVIDER,
         [this] { web_review::sync(*app_, *this); });
-    add("Save a Copy to Send...", ifOpen, [this] { sendCopy(); });
-    add("Greek Text...", ifOpen, [this] { chooseGreek(); });
-    add("Number of Reviewers...", ifOpen, [this] { chooseReviewers(); });
-    add("Bible Module...", ifOpen, [this] { chooseBible(); });
-    add("Your Name...", FL_MENU_DIVIDER, [this] {
+    add(tr("Save a Copy to Send..."), ifOpen, [this] { sendCopy(); });
+    add(tr("Greek Text..."), ifOpen, [this] { chooseGreek(); });
+    add(tr("Number of Reviewers..."), ifOpen, [this] { chooseReviewers(); });
+    add(tr("Bible Module..."), ifOpen, [this] { chooseBible(); });
+    add(tr("Your Name..."), FL_MENU_DIVIDER, [this] {
         if (changePerson()) tellProject();
     });
     const auto shown = shownBibles();
     for (const auto& module : app_->swordManager().getBibleModules()) {
         const bool on = std::find(shown.begin(), shown.end(), module.name) != shown.end();
-        const std::string language = module.language.empty() ? "other" : module.language;
-        add("Bibles to Compare/" + menuText(language) + "/" +
+        const std::string language =
+            module.language.empty() ? trc("a language", "other") : module.language;
+        add(tr("Bibles to Compare") + ("/" + menuText(language)) + "/" +
                 menuText(module_choice::formatLabel(module)),
             FL_MENU_TOGGLE | (on ? FL_MENU_VALUE : 0),
             [this, name = module.name] { toggleBible(name); });
@@ -987,7 +993,8 @@ void TranslationWorkspace::newProject() {
     NewProject details{kDefaultName, person(), kDefaultLanguage, kDefaultCode, kDefaultStyle};
     if (!NewProjectDialog(details).open()) return;
     if (ProjectFolder::projectsIn(projectsFolder()).count(details.name)) {
-        fl_alert("There is already a project with this name. Open it, or choose another name.");
+        fl_alert("%s",
+                 tr("There is already a project with this name. Open it, or choose another name."));
         return;
     }
     const fs::path path = freeFolder(details.name);
@@ -1021,8 +1028,8 @@ void TranslationWorkspace::newProject() {
 
 void TranslationWorkspace::openOther() {
     const std::string chosen = file_dialogs::openFile(
-        "Open a Zip File, or the project.json of a Project's Folder",
-        "Translation Projects\t{*.zip,project.json,*.jsonl}");
+        tr("Open a Zip File, or the project.json of a Project's Folder"),
+        tr("Translation Projects\t{*.zip,project.json,*.jsonl}"));
     if (chosen.empty()) return;
     const fs::path path = fs::u8path(chosen);
     const bool isFolder = path.filename() == ProjectFolder::kInfoFile;
@@ -1037,7 +1044,7 @@ void TranslationWorkspace::openOther() {
     fs::path here;
     if (copy.info.id.empty()) {
         if (!folder_.isOpen()) {
-            fl_alert("Open the project that this work belongs to first.");
+            fl_alert("%s", tr("Open the project that this work belongs to first."));
             return;
         }
         here = folder_.path();
@@ -1050,9 +1057,9 @@ void TranslationWorkspace::openOther() {
         const bool same = !here.empty() && fs::equivalent(folder, here, problem);
         int answer = 1;
         if (!here.empty() && !same) {
-            answer = fl_choice("You have the project \"%s\" already, in\n%s\n\nAdd the work in this "
-                               "folder to it, or work in this folder from now on?",
-                               "Cancel", "Use This Folder", "Add Its Work",
+            answer = fl_choice(tr("You have the project \"%s\" already, in\n%s\n\nAdd the work in "
+                                  "this folder to it, or work in this folder from now on?"),
+                               tr("Cancel"), tr("Use This Folder"), tr("Add Its Work"),
                                copy.info.name.c_str(), here.u8string().c_str());
         }
         if (answer == 0) return;
@@ -1089,11 +1096,12 @@ void TranslationWorkspace::addWork(const ProjectCopy& copy) {
     const int unusable = static_cast<int>(trial.problems.size() + copy.problems.size());
     std::string text;
     if (unusable > 0) {
-        text = "\n\nSome of it can't be used: " +
-               (trial.problems.empty() ? copy.problems[0] : trial.problems[0]);
+        text = "\n\n" + tr("Some of it can't be used: {problem}",
+                           {{"problem",
+                             trial.problems.empty() ? copy.problems[0] : trial.problems[0]}});
     }
     if (trial.added == 0) {
-        fl_message("There is nothing new in this copy. \"%s\" has all of its work already.%s",
+        fl_message(tr("There is nothing new in this copy. \"%s\" has all of its work already.%s"),
                    folder_.info().name.c_str(), text.c_str());
         return;
     }
@@ -1103,9 +1111,10 @@ void TranslationWorkspace::addWork(const ProjectCopy& copy) {
         if (author.compare(0, 4, "run:") == 0) byAi += number;
         else people += "\n    " + author + ": " + std::to_string(number);
     }
-    if (byAi > 0) people += "\n    AI drafts and checks: " + std::to_string(byAi);
-    if (fl_choice("Add this work to \"%s\"?\n%s\n\nWork that is here already stays as it is.%s",
-                  "Cancel", "Add", nullptr, folder_.info().name.c_str(), people.c_str(),
+    if (byAi > 0) people += std::string("\n    ") + tr("AI drafts and checks:") + " " +
+                            std::to_string(byAi);
+    if (fl_choice(tr("Add this work to \"%s\"?\n%s\n\nWork that is here already stays as it is.%s"),
+                  tr("Cancel"), tr("Add"), nullptr, folder_.info().name.c_str(), people.c_str(),
                   text.c_str()) != 1) {
         return;
     }
@@ -1116,15 +1125,15 @@ void TranslationWorkspace::addWork(const ProjectCopy& copy) {
 
 void TranslationWorkspace::sendCopy() {
     const std::string chosen = file_dialogs::saveFile(
-        "Save a Copy to Send", "Zip Files\t*.zip",
+        tr("Save a Copy to Send"), tr("Zip Files\t*.zip"),
         fileNameFor(folder_.info().name) + " " + today() + ".zip", ".zip");
     if (chosen.empty()) return;
     const fs::path path = fs::u8path(chosen);
 
-    const int answer = fl_choice(
-        "Does the person who gets this have the project already?\n\nSomebody who gets it for "
-        "the first time also needs the Greek text. It makes the file about 6 MB larger.",
-        "Cancel", "Has It Already", "First Time");
+    const int answer = fl_choice("%s", tr("Cancel"), tr("Has It Already"), tr("First Time"),
+                                 tr("Does the person who gets this have the project already?"
+                                    "\n\nSomebody who gets it for the first time also needs the "
+                                    "Greek text. It makes the file about 6 MB larger."));
     if (answer == 0) return;
     if (!folder_.sendCopy(path, answer == 2)) {
         fl_alert("%s", folder_.lastError().c_str());
@@ -1132,14 +1141,14 @@ void TranslationWorkspace::sendCopy() {
     }
     std::error_code problem;
     const auto size = fs::file_size(path, problem);
-    fl_message("The copy is ready (%s):\n%s\n\nIn Verdad, it is opened with \"Open a Copy or "
-               "Another Folder\" in the Project menu.",
+    fl_message(tr("The copy is ready (%s):\n%s\n\nIn Verdad, it is opened with \"Open a Copy or "
+                  "Another Folder\" in the Project menu."),
                sizeText(problem ? 0 : size).c_str(), path.u8string().c_str());
 }
 
 void TranslationWorkspace::chooseGreek() {
     const fs::path chosen = fs::u8path(file_dialogs::openFile(
-        "Choose the Greek Text (tr1894.sqlite3)", "Greek Text\t*.sqlite3"));
+        tr("Choose the Greek Text (tr1894.sqlite3)"), tr("Greek Text\t*.sqlite3")));
     if (chosen.empty()) return;
 
     GreekSource check;
@@ -1158,7 +1167,10 @@ void TranslationWorkspace::chooseGreek() {
 }
 
 void TranslationWorkspace::chooseReviewers() {
-    if (!mayManage("change how many people review a verse")) return;
+    if (!mayManage(tr("In this project, only administrators of the review page can change how "
+                      "many people review a verse."))) {
+        return;
+    }
     const ReviewPolicy before = project().reviewPolicy();
     ReviewPolicy policy = before;
     if (!ReviewersDialog(policy).open() || !askPerson()) return;
@@ -1179,20 +1191,25 @@ void TranslationWorkspace::chooseBible() {
     bool wanted = app_->translationProjectSettings().makeBible;
     auto problem = [this](const std::string& text) -> std::string {
         if (!ApprovedBible::isUsableName(text)) {
-            return "The short name must begin with a letter. It can have up to 24 letters (A to Z, "
-                   "without accents) and digits.";
+            return tr("The short name must begin with a letter. It can have up to 24 letters "
+                      "(A to Z, without accents) and digits.");
         }
         for (const auto& module : app_->swordManager().getModules()) {
             if (module_choice::equalsIgnoreCaseAscii(module.name, text) &&
                 !bible_.belongsTo(module.name, folder_.info().id)) {
-                return "There is already a module with the short name " + module.name + ".";
+                return tr("There is already a module with the short name {name}.",
+                          {{"name", module.name}});
             }
         }
         return "";
     };
     if (!BibleDialog(wanted, name, problem).open()) return;
     if (name != before) {
-        if (!mayManage("change the short name of the Bible") || !askPerson()) return;
+        if (!mayManage(tr("In this project, only administrators of the review page can change "
+                          "the short name of the Bible.")) ||
+            !askPerson()) {
+            return;
+        }
         Json changes = Json::object();
         changes.set("bible_name", name);
         if (!project().changePolicy(person(), changes)) {

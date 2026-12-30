@@ -1,14 +1,18 @@
 #include "ui/DraftWindow.h"
 
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "project/ChatClient.h"
 #include "project/DraftLog.h"
+#include "project/DraftText.h"
 #include "project/Reviewer.h"
 #include "sword/SwordManager.h"
 #include "ui/AiSettingsDialog.h"
 #include "ui/BiblePane.h"
 #include "ui/DraftLogWindow.h"
 #include "ui/HtmlWidget.h"
+#include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WindowSizeKeeper.h"
@@ -52,34 +56,50 @@ constexpr const char* kEnglishModule = "KJV";
 
 /// Such as ", roughly $0.94, at worst $2.66".
 std::string costText(const DraftEstimate& estimate) {
-    if (estimate.cost <= 0.0) return ", free";
-    std::string text = ", roughly " + dollars(estimate.cost);
-    if (estimate.most > estimate.cost * 1.3) text += ", at worst " + dollars(estimate.most);
+    if (estimate.cost <= 0.0) return std::string(", ") + tr("free");
+    std::string text = ", " + tr("roughly {amount}", {{"amount", dollars(estimate.cost)}});
+    if (estimate.most > estimate.cost * 1.3) {
+        text += ", " + tr("at worst {amount}", {{"amount", dollars(estimate.most)}});
+    }
     return text;
+}
+
+std::string requestCount(int count) {
+    return trn("{n} request", "{n} requests", count);
 }
 
 /// What a plan comes to, such as "45 verses in 4 requests, roughly $0.94".
 std::string planText(const DraftEstimate& estimate) {
-    if (estimate.requests == 0) return "Nothing to draft in these chapters";
-    std::string text = countedText(estimate.verses, "verse", "verses") + " in " +
-                       countedText(estimate.requests, "request", "requests");
-    return text + costText(estimate);
+    if (estimate.requests == 0) return tr("Nothing to draft in these chapters");
+    return trn("{n} verse in {requests}", "{n} verses in {requests}", estimate.verses,
+               {{"requests", requestCount(estimate.requests)}}) +
+           costText(estimate);
+}
+
+std::string soFarText(double amount) {
+    return tr("{amount} so far.", {{"amount", dollars(amount)}});
+}
+
+std::string spentText(double amount) {
+    return tr("{amount} spent.", {{"amount", dollars(amount)}});
 }
 
 /// What a model has saved and spent.
 std::string resultText(const DraftSummary& summary) {
-    std::string text = countedText(summary.saved, "verse", "verses") + " saved";
+    std::string text = trn("{n} verse saved", "{n} verses saved", summary.saved);
     if (summary.withProblems > 0) {
-        text += ", " + std::to_string(summary.withProblems) + " with something to look at";
+        text += ", " + trn("{n} with something to look at", "{n} with something to look at",
+                           summary.withProblems);
     }
     if (!summary.failed.empty()) {
-        text += ", " + std::to_string(summary.failed.size()) + " without a draft";
+        text += ", " + trn("{n} without a draft", "{n} without a draft",
+                           static_cast<long long>(summary.failed.size()));
     }
-    text += ". " + dollars(summary.spent) + " spent.";
+    text += ". " + spentText(summary.spent);
     switch (summary.end) {
-    case DraftSummary::End::Stopped: return "Stopped. " + text;
-    case DraftSummary::End::SpendingLimit: return "Spending limit reached. " + text;
-    case DraftSummary::End::Error: return "Stopped early. " + text;
+    case DraftSummary::End::Stopped: return tr("Stopped.") + (" " + text);
+    case DraftSummary::End::SpendingLimit: return tr("Spending limit reached.") + (" " + text);
+    case DraftSummary::End::Error: return tr("Stopped early.") + (" " + text);
     case DraftSummary::End::Finished: break;
     }
     return text;
@@ -115,26 +135,27 @@ public:
                   int fontSize)
         : drafter_(drafter)
         , requests_(std::move(requests))
-        , dialog_(860, 680, "What Will Be Sent") {
+        , dialog_(860, 680, tr("What Will Be Sent")) {
         dialog_.set_modal();
         title_ = new Fl_Box(16, 10, 828, 26);
         title_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         text_ = new Fl_Text_Display(16, 42, 828, 588);
         text_->buffer(buffer_);
         text_->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
-        previous_ = new Fl_Button(16, 640, 100, 28, "Previous");
+        previous_ = new Fl_Button(16, 640, 100, 28, tr("Previous"));
         previous_->callback([](Fl_Widget*, void* data) {
             static_cast<PreviewDialog*>(data)->move(-1);
         }, this);
-        next_ = new Fl_Button(124, 640, 100, 28, "Next");
+        next_ = new Fl_Button(124, 640, 100, 28, tr("Next"));
         next_->callback([](Fl_Widget*, void* data) {
             static_cast<PreviewDialog*>(data)->move(1);
         }, this);
-        auto* close = new Fl_Return_Button(754, 640, 90, 28, "Close");
+        auto* close = new Fl_Return_Button(754, 640, 90, 28, tr("Close"));
         close->callback([](Fl_Widget* w, void*) { w->window()->hide(); });
         dialog_.end();
         dialog_.resizable(text_);
         ui_font::applyCurrentAppUiFont(&dialog_);
+        fitButtons(dialog_);
         text_->textfont(font);
         text_->textsize(fontSize);
         move(0);
@@ -152,18 +173,24 @@ private:
         shown_ += static_cast<std::size_t>(step);
         const PlannedRequest& planned = requests_[shown_];
         const ChatRequest request = drafter_.request(*planned.passage, *planned.options);
-        setPlainLabel(title_, "Request " + std::to_string(shown_ + 1) + " of " +
-                             std::to_string(requests_.size()) + ": " +
-                             drafter_.reference(*planned.passage) + ", " +
-                             draftingModelName(request.model, request.effort));
-        std::string text = "Sent to: " + planned.address + "\nModel: " + request.model + "\n";
-        if (!request.effort.empty()) text += "Thinking: " + request.effort + "\n";
-        if (!planned.isFirst) {
-            text += "(This model's drafts of the verses before this passage are added when they "
-                    "are ready.)\n";
+        setPlainLabel(title_, tr("Request {number} of {all}: {verses}, {model}",
+                                 {{"number", std::to_string(shown_ + 1)},
+                                  {"all", std::to_string(requests_.size())},
+                                  {"verses", referenceText(drafter_.reference(*planned.passage))},
+                                  {"model", draftingModelName(request.model, request.effort)}}));
+        std::string text = tr("Sent to: {address}\nModel: {model}",
+                              {{"address", planned.address}, {"model", request.model}}) +
+                           "\n";
+        if (!request.effort.empty()) {
+            text += tr("Thinking: {amount}", {{"amount", tr(request.effort.c_str())}}) + "\n";
         }
-        text += "\n=== Instructions ===\n\n" + request.instructions + "\n=== Text ===\n\n" +
-                request.text;
+        if (!planned.isFirst) {
+            text += std::string(tr("(This model's drafts of the verses before this passage are "
+                                   "added when they are ready.)")) +
+                    "\n";
+        }
+        text += std::string("\n=== ") + tr("Instructions") + " ===\n\n" + request.instructions +
+                "\n=== " + tr("Text") + " ===\n\n" + request.text;
         buffer_->text(text.c_str());
         text_->scroll(0, 0);
         shown_ > 0 ? previous_->activate() : previous_->deactivate();
@@ -205,7 +232,7 @@ void DraftWindow::on(Fl_Widget* widget) {
 }
 
 DraftWindow::DraftWindow(VerdadApp* app, std::shared_ptr<TranslationWorkspace> workspace)
-    : Fl_Double_Window(kWidth, 730, "Draft with AI")
+    : Fl_Double_Window(kWidth, 730, tr("Draft with AI"))
     , app_(app)
     , workspace_(std::move(workspace)) {
     build();
@@ -236,61 +263,61 @@ void DraftWindow::build() {
     };
 
     form_ = new Fl_Group(0, 0, w(), 316);
-    label(14, 12, 100, "Project");
+    label(14, 12, 100, tr("Project"));
     projectButton_ = new Fl_Button(118, 12, right - 118 - 200, 26);
     projectButton_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
     on<&DraftWindow::showProjectMenu>(projectButton_);
-    auto* review = new Fl_Button(right - 192, 12, 192, 26, "Review Drafts");
-    review->tooltip("Read, edit and approve the drafts of these chapters in the main window");
+    auto* review = new Fl_Button(right - 192, 12, 192, 26, tr("Review Drafts"));
+    review->tooltip(tr("Read, edit and approve the drafts of these chapters in the main window"));
     on<&DraftWindow::review>(review);
 
-    label(14, 46, 100, "AI model");
+    label(14, 46, 100, tr("AI model"));
     modelBox_ = label(118, 46, right - 118 - 200, "");
-    auto* settings = new Fl_Button(right - 192, 46, 192, 26, "AI Settings...");
+    auto* settings = new Fl_Button(right - 192, 46, 192, 26, tr("AI Settings..."));
     on<&DraftWindow::editAiSettings>(settings);
 
-    label(14, 88, 100, "Book");
+    label(14, 88, 100, tr("Book"));
     book_ = new Fl_Choice(118, 88, 190, 26);
     on<&DraftWindow::changeBook>(book_);
-    label(324, 88, 74, "Chapters");
+    label(324, 88, 74, tr("Chapters"));
     firstChapter_ = new Fl_Choice(398, 88, 66, 26);
     on<&DraftWindow::changeFirstChapter>(firstChapter_);
-    auto* to = label(466, 88, 28, "to");
+    auto* to = label(466, 88, 28, trc("from chapter 1 to 3", "to"));
     to->align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
     lastChapter_ = new Fl_Choice(496, 88, 66, 26);
     on<&DraftWindow::changeLastChapter>(lastChapter_);
     which_ = new Fl_Choice(580, 88, right - 580, 26);
-    which_->add("Verses the model hasn't drafted yet");  // in the order of DraftVerses
-    which_->add("Only verses without any draft");
-    which_->add("All verses that aren't approved yet");
+    which_->add(tr("Verses the model hasn't drafted yet"));  // in the order of DraftVerses
+    which_->add(tr("Only verses without any draft"));
+    which_->add(tr("All verses that aren't approved yet"));
     which_->value(0);
     on<&DraftWindow::changePlan>(which_);
 
-    label(14, 124, 100, "Style notes");
+    label(14, 124, 100, tr("Style notes"));
     style_ = new Fl_Multiline_Input(118, 124, right - 118, 84);
     style_->wrap(1);
-    style_->tooltip("Given to the AI with every request, and kept in the project.");
+    style_->tooltip(tr("Given to the AI with every request, and kept in the project."));
 
-    label(14, 218, 100, "Estimate");
+    label(14, 218, 100, tr("Estimate"));
     estimate_ = label(118, 218, 520, "");
-    label(right - 226, 218, 140, "Stop at  $")->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE);
+    label(right - 226, 218, 140, tr("Stop at  $"))->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE);
     limit_ = new Fl_Input(right - 80, 218, 80, 26);
     limit_->value("5.00");
-    limit_->tooltip("For all models together. Drafting stops before a passage that would "
-                    "probably go over this. If a model thinks longer than expected, that passage "
-                    "can still cost more.");
+    limit_->tooltip(tr("For all models together. Drafting stops before a passage that would "
+                       "probably go over this. If a model thinks longer than expected, that "
+                       "passage can still cost more."));
 
-    preview_ = new Fl_Button(118, 254, 200, 30, "Show What Will Be Sent...");
+    preview_ = new Fl_Button(118, 254, 200, 30, tr("Show What Will Be Sent..."));
     on<&DraftWindow::preview>(preview_);
-    start_ = new Fl_Button(right - 260, 254, 140, 30, "Start Drafting");
+    start_ = new Fl_Button(right - 260, 254, 140, 30, tr("Start Drafting"));
     on<&DraftWindow::start>(start_);
     form_->end();
 
-    log_ = new Fl_Button(326, 254, 120, 30, "Show Log...");
-    log_->tooltip("Every request to the AI on this computer: how long it took, how much the "
-                  "model thought, what it cost, and what came of it");
+    log_ = new Fl_Button(326, 254, 120, 30, tr("Show Log..."));
+    log_->tooltip(tr("Every request to the AI on this computer: how long it took, how much the "
+                     "model thought, what it cost, and what came of it"));
     on<&DraftWindow::showLog>(log_);
-    stop_ = new Fl_Button(right - 112, 254, 112, 30, "Stop");
+    stop_ = new Fl_Button(right - 112, 254, 112, 30, tr("Stop"));
     on<&DraftWindow::stop>(stop_);
     progress_ = new Fl_Progress(0, 0, 0, 0);  // layoutRows() places these
     progress_->minimum(0);
@@ -361,6 +388,21 @@ void DraftWindow::layoutRows() {
 
 void DraftWindow::applyAppearance() {
     ui_font::applyCurrentAppUiFont(this);
+    fitButtons(*this);
+    // These are in one row, but not in one group.
+    const int left = preview_->x();
+    const int right = w() - 14;
+    const auto place = [this](Fl_Button* button, int x, int width) {
+        button->resize(x, preview_->y(), width, preview_->h());
+    };
+    place(preview_, left, fittingWidth(*preview_, 200));
+    place(log_, left + preview_->w() + 8, fittingWidth(*log_, 120));
+    const int stopW = fittingWidth(*stop_, 112);
+    const int startW = fittingWidth(*start_, 140);
+    place(stop_, right - stopW, stopW);
+    place(start_, right - stopW - 8 - startW, startW);
+    form_->init_sizes();
+    init_sizes();
     const auto& palette = app_->themePalette();
     progress_->color(palette.panelBackground, palette.selectionBackground);
     for (auto& row : rows_) {
@@ -404,9 +446,9 @@ void DraftWindow::open() {
 bool DraftWindow::stopDrafting() {
     if (workers_.empty()) return true;
     if (shown()) show();
-    const int answer = fl_choice("Drafts are still being made. The ones that are ready "
-                                 "are saved.\nStop now?",
-                                 "Keep Drafting", "Stop", nullptr);
+    const int answer = fl_choice("%s", tr("Keep Drafting"), tr("Stop"), nullptr,
+                                 tr("Drafts are still being made. The ones that are ready "
+                                    "are saved.\nStop now?"));
     if (answer != 1) return false;
     if (!workers_.empty()) {
         for (auto& worker : workers_) worker->stop = Drafter::Now;
@@ -483,8 +525,9 @@ void DraftWindow::editAiSettings() {
 void DraftWindow::fillBooks() {
     const int before = std::max(0, book_->value());
     book_->clear();
-    for (const auto& book : workspace_->books()) book_->add(book.name.c_str());
-    if (!workspace_->books().empty()) book_->value(std::min(before, static_cast<int>(workspace_->books().size()) - 1));
+    for (const auto& book : workspace_->books()) book_->add(referenceText(book.name).c_str());
+    const int count = static_cast<int>(workspace_->books().size());
+    if (count > 0) book_->value(std::min(before, count - 1));
     changeBook();
 }
 
@@ -534,7 +577,7 @@ void DraftWindow::planModels() {
         if (!chosen.on) continue;
         Model model;
         model.number = i;
-        model.name = chosen.model.empty() ? "Model " + std::to_string(i + 1)
+        model.name = chosen.model.empty() ? tr("Model {n}", {{"n", std::to_string(i + 1)}})
                                           : draftingModelName(chosen.model, chosen.effort);
         model.problem = ai_.problemWith(i);
         DraftOptions& options = model.options;
@@ -588,19 +631,20 @@ void DraftWindow::sayFor(std::size_t model, const std::string& text) {
 std::string DraftWindow::whatIsMissing() const {
     const std::string first = workspace_->whatIsMissing();
     if (!first.empty()) return first;
-    if (models_.empty()) return "Open the AI Settings next, and check a model.";
+    if (models_.empty()) return tr("Open the AI Settings next, and check a model.");
     std::string skipped;
     for (const auto& model : models_) {
         if (model.problem.empty()) return "";
         skipped += (skipped.empty() ? "" : ", ") + model.problem;
     }
-    return "Open the AI Settings next. The model can't be used: " + skipped + ".";
+    return tr("Open the AI Settings next. The model can't be used: {problem}.",
+              {{"problem", skipped}});
 }
 
 void DraftWindow::showSetup() {
     const auto& folder = workspace_->folder();
-    setPlainLabel(projectButton_, (folder.isOpen() ? folder.info().name : "Choose") +
-                                      " \xE2\x96\xBE");
+    setPlainLabel(projectButton_, (folder.isOpen() ? folder.info().name : tr("Choose")) +
+                                      std::string(" \xE2\x96\xBE"));
     showPlan();
     showDrafts(false);
 }
@@ -626,7 +670,8 @@ void DraftWindow::showPlan() {
             setPlainLabel(rows_[i].name, model.name);
             rows_[i].name->copy_tooltip(
                 (ai_.serviceOf(ai_.models[model.number]).name + ": " + model.name).c_str());
-            sayFor(i, !model.problem.empty()      ? "Skipped: " + model.problem
+            sayFor(i, !model.problem.empty()
+                          ? tr("Skipped: {problem}", {{"problem", model.problem}})
                       : result != results_.end() ? result->second
                                                  : planText(model.estimate));
         }
@@ -638,30 +683,37 @@ void DraftWindow::showPlan() {
         all.most += model.estimate.most;
     }
 
-    std::string about = "No model is checked in the AI Settings";
+    std::string about = tr("No model is checked in the AI Settings");
     if (models_.size() == 1) {
         const DraftingModel& only = ai_.models[models_[0].number];
         const AiService& service = ai_.serviceOf(only);
-        about = service.name + ": " + (only.model.empty() ? "no model chosen" : models_[0].name);
-        if (!service.activeKey().empty()) about += "  (key " + keyHint(service.activeKey()) + ")";
-        else if (!service.keyPage.empty()) about += "  (no key)";
+        about = service.name + ": " +
+                    (only.model.empty() ? tr("no model chosen") : models_[0].name);
+        if (!service.activeKey().empty()) {
+            about += "  (" + tr("key {key}", {{"key", keyHint(service.activeKey())}}) + ")";
+        } else if (!service.keyPage.empty()) {
+            about += std::string("  (") + tr("no key") + ")";
+        }
     } else if (!models_.empty()) {
-        about = countedText(usable, "model", "models") + " at the same time";
+        about = trn("{n} model", "{n} models at the same time", usable);
         const int skipped = static_cast<int>(models_.size()) - usable;
-        if (skipped > 0) about += ", " + std::to_string(skipped) + " skipped (see below)";
+        if (skipped > 0) {
+            about += ", " + trn("{n} skipped (see below)", "{n} skipped (see below)", skipped);
+        }
     }
     setPlainLabel(modelBox_, about);
     setPlainLabel(estimate_, !drafter_ || usable == 0 ? ""
                              : usable == 1 || all.requests == 0
                                  ? planText(all)
-                                 : countedText(all.requests, "request", "requests") +
-                                       " to all models together" + costText(all));
+                                 : trn("{n} request to all models together",
+                                       "{n} requests to all models together", all.requests) +
+                                       costText(all));
     const std::string missing = whatIsMissing();
     say(missing);
     const bool ready = drafter_ && all.requests > 0;
     ready ? preview_->activate() : preview_->deactivate();
     ready && missing.empty() ? start_->activate() : start_->deactivate();
-    stop_->copy_label("Stop");
+    stop_->copy_label(tr("Stop"));
     stop_->deactivate();
 }
 
@@ -679,12 +731,15 @@ void DraftWindow::showDrafts(bool keepPosition) {
         auto endChapter = [&] {
             if (!chapter) return;
             const std::string key = workspace_->reference(chapter * 1000 + 1);
-            html << "<h3 class=\"draft-chapter\">" << htmlText(key.substr(0, key.rfind(':')))
+            html << "<h3 class=\"draft-chapter\">"
+                 << htmlText(referenceText(key.substr(0, key.rfind(':'))))
                  << "</h3>";
             if (models.size() > 1) {
                 html << "<p><a class=\"review-link\" href=\"compare:" << chapter * 1000 + 1
-                     << "\">Compare the drafts of the "
-                     << countedText(static_cast<int>(models.size()), "model", "models")
+                     << "\">"
+                     << trn("Compare the drafts of the "
+                            "model", "Compare the drafts of the {n} models",
+                            static_cast<long long>(models.size()))
                      << "</a></p>";
             }
             html << verses.str();
@@ -708,12 +763,12 @@ void DraftWindow::showDrafts(bool keepPosition) {
                    << "\"><span class=\"draft-number\">" << verse % 1000 << "</span> "
                    << (wording ? htmlText(wording->text) : "") << " <span class=\"draft-state\">"
                    << verseStateText(review.result.state, review.approvals)
-                   << (drafts > 1 ? ", " + std::to_string(drafts) + " drafts" : "")
+                   << (drafts > 1 ? ", " + trn("{n} draft", "{n} drafts", drafts) : "")
                    << "</span></a></div>";
             if (wording) {
                 for (const auto& problem : wording->problems) {
                     verses << "<div class=\"" << (problem.serious ? "draft-problem" : "draft-note")
-                           << "\">" << htmlText(problem.message) << "</div>";
+                           << "\">" << htmlText(draftProblemText(problem.message)) << "</div>";
                 }
             }
             const auto failure = failures_.find(verse);
@@ -734,7 +789,9 @@ void DraftWindow::showDrafts(bool keepPosition) {
 bool DraftWindow::saveStyle() {
     ProjectDatabase& project = workspace_->project();
     const std::string style = trimmedText(style_->value());
-    if (style != project.policy().text("style") && !workspace_->mayManage("change the style")) {
+    if (style != project.policy().text("style") &&
+        !workspace_->mayManage(tr("In this project, only administrators of the review page can "
+                                  "change the style notes."))) {
         return false;
     }
     Json changes = Json::object();
@@ -772,7 +829,7 @@ void DraftWindow::start() {
     }
     double limit = 0.0;
     if (!readLimit(limit)) {
-        fl_alert("Enter the most you want to spend, such as 5.00.");
+        fl_alert("%s", tr("Enter the most you want to spend, such as 5.00."));
         return;
     }
     if (!saveStyle()) return;
@@ -843,12 +900,13 @@ void DraftWindow::start() {
                 worker.summary = work();
             } catch (const std::exception& problem) {
                 worker.summary.end = DraftSummary::End::Error;
-                worker.summary.message = std::string("Something went wrong: ") + problem.what();
+                worker.summary.message =
+                    tr("Something went wrong: {problem}", {{"problem", problem.what()}});
             }
             worker.done = true;
         });
         progressOf(i)->maximum(static_cast<float>(model.estimate.verses));
-        sayFor(i, "Starting...");
+        sayFor(i, tr("Starting..."));
     }
     if (workers_.empty()) return;
 
@@ -865,13 +923,15 @@ void DraftWindow::stop() {
     });
     for (auto& worker : workers_) worker->stop = first ? Drafter::AfterPassage : Drafter::Now;
     if (first) {
-        stop_->copy_label("Stop Now");
-        say(std::string("Stopping after ") +
-            (workers_.size() > 1 ? "the passages that were sent" : "this passage") +
-            ". \"Stop Now\" doesn't wait for the answer, but it may still be charged.");
+        stop_->copy_label(tr("Stop Now"));
+        say(workers_.size() > 1
+                ? tr("Stopping after the passages that were sent. \"Stop Now\" doesn't wait for "
+                     "the answers, but they may still be charged.")
+                : tr("Stopping after this passage. \"Stop Now\" doesn't wait for the answer, but "
+                     "it may still be charged."));
     } else {
         stop_->deactivate();
-        say("Stopping...");
+        say(tr("Stopping..."));
     }
 }
 
@@ -894,11 +954,13 @@ void DraftWindow::showNews(Worker& worker) {
         changed = changed || item.kind == DraftProgress::Kind::Saved;
         // What the Stop button says matters more.
         if (!several && worker.stop != Drafter::Continue) continue;
-        std::string text = item.passage.empty() ? item.message
-                                                : item.passage + ": " + item.message;
-        if (item.kind == DraftProgress::Kind::Saved) text = item.passage + ": saved.";
+        const std::string verses = referenceText(item.passage);
+        std::string text = verses.empty() ? item.message : verses + ": " + item.message;
+        if (item.kind == DraftProgress::Kind::Saved) {
+            text = tr("{verses}: saved.", {{"verses", verses}});
+        }
         sayFor(worker.model, several ? dollars(item.spent) + "  " + text
-                                     : text + "  " + dollars(item.spent) + " so far.");
+                                     : text + "  " + soFarText(item.spent));
     }
     if (changed) {
         workspace_->workDone();
@@ -935,8 +997,8 @@ void DraftWindow::poll() {
         return worker->stop != Drafter::Continue;
     });
     if (models_.size() > 1 && !stopping) {
-        say(countedText(working, "model is", "models are") + " drafting. " + dollars(spent) +
-            " so far.");
+        say(trn("{n} model is drafting.", "{n} models are drafting.", working) + " " +
+            soFarText(spent));
     }
     Fl::repeat_timeout(kPollSeconds, onPoll, this);
 }
@@ -959,7 +1021,9 @@ void DraftWindow::finish() {
         for (const auto& [verse, reason] : summary.failed) {
             std::string& failure = failures_[verse];
             failure += (failure.empty() ? "" : " ") +
-                       (several ? "No draft by " + model.name + ": " + reason : reason);
+                       (several ? tr("No draft by {model}: {reason}",
+                                     {{"model", model.name}, {"reason", reason}})
+                                : reason);
         }
         const std::string advice = adviceText(summary);
         if (advice.empty()) continue;
@@ -973,8 +1037,7 @@ void DraftWindow::finish() {
     for (const auto& [advice, names] : reasons) {
         text += " " + (several ? names + ": " : "") + advice;
     }
-    text = (several ? countedText(saved, "draft", "drafts") + " saved. " + dollars(spent) +
-                          " spent."
+    text = (several ? trn("{n} draft saved.", "{n} drafts saved.", saved) + " " + spentText(spent)
                     : resultText(workers_.front()->summary)) + text;
     workers_.clear();
     form_->activate();

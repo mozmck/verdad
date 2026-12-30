@@ -1,4 +1,7 @@
 #include "reading/ReadingPlanUtils.h"
+
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "reading/DateUtils.h"
 
 #include <algorithm>
@@ -81,15 +84,15 @@ std::string formatReadingPlanDayLabel(const ReadingPlanDay& day) {
     if (isIsoDateInRange(day.dateIso)) {
         label << day.dateIso;
     } else {
-        label << "Day " << std::max(1, day.sequenceNumber);
+        label << tr("Day {n}", {{"n", std::to_string(std::max(1, day.sequenceNumber))}});
     }
     if (!trimCopy(day.title).empty()) {
         label << "  |  " << day.title;
     }
     if (!day.passages.empty()) {
-        label << "  |  " << joinPlanPassages(day.passages, "; ");
+        label << "  |  " << referenceText(joinPlanPassages(day.passages, "; "));
     } else {
-        label << "  |  (No passages)";
+        label << "  |  " << tr("(No passages)");
     }
     return label.str();
 }

@@ -1,5 +1,6 @@
 #include "sword/ModuleListing.h"
 
+#include "app/Translations.h"
 #include "sword/LanguageNames.h"
 
 #include <swversion.h>
@@ -68,15 +69,36 @@ bool shows(ModuleShow show, ModuleStatus status) {
 
 const char* moduleKindLabel(ModuleKind kind) {
     switch (kind) {
-    case ModuleKind::All: return "All types";
-    case ModuleKind::Bible: return "Bibles";
-    case ModuleKind::Commentary: return "Commentaries";
-    case ModuleKind::Dictionary: return "Dictionaries";
-    case ModuleKind::Devotional: return "Devotionals";
-    case ModuleKind::Book: return "Books";
-    case ModuleKind::Picture: return "Maps and Images";
+    case ModuleKind::All: return tr("All types");
+    case ModuleKind::Bible: return tr("Bibles");
+    case ModuleKind::Commentary: return tr("Commentaries");
+    case ModuleKind::Dictionary: return tr("Dictionaries");
+    case ModuleKind::Devotional: return tr("Devotionals");
+    case ModuleKind::Book: return tr("Books");
+    case ModuleKind::Picture: return tr("Maps and Images");
     }
     return "";
+}
+
+std::string moduleCategoryLabel(const std::string& category) {
+    // The categories that SWORD knows, and those of Verdad.
+    static constexpr const char* known[] = {
+        trLater("Biblical Texts"),
+        trLater("Commentaries"),
+        trLater("Lexicons / Dictionaries"),
+        trLater("Glossaries"),
+        trLater("Daily Devotional"),
+        trLater("Generic Books"),
+        trLater("Essays"),
+        trLater("Maps"),
+        trLater("Images"),
+        trLater("Cults / Unorthodox / Questionable Material"),
+        trLater("Imported Files"),
+    };
+    for (const char* name : known) {
+        if (category == name) return tr(name);
+    }
+    return category;
 }
 
 ModuleKind moduleKind(const CatalogModule& module) {

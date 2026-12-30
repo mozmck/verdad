@@ -1,3 +1,5 @@
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "tags/TagManager.h"
 
 #include <sqlite3.h>
@@ -44,7 +46,107 @@ bool execSql(sqlite3* db, const char* sql) {
 }
 }
 
-int main() {
+/// Tags that are made with windows in one language have to work in every other.
+void testLanguages(const std::string& folder, const std::filesystem::path& dbPath) {
+    using verdad::TagTarget;
+    std::filesystem::remove(dbPath);
+
+    const auto labels = [](const std::vector<TagTarget>& targets) {
+        std::vector<std::string> out;
+        for (const auto& target : targets) out.push_back(target.displayLabel());
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    const auto keys = [](const std::vector<TagTarget>& targets) {
+        std::vector<std::string> out;
+        for (const auto& target : targets) out.push_back(target.sourceKey);
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    const std::vector<std::string> english = {"I John 2:3", "Matthew 5:3-7"};
+    {
+        verdad::TagManager tags;
+        expect(tags.load(dbPath.string()), "open a database for tags in English");
+        tags.createTag("Grace");
+        tags.tagTarget(TagTarget::verse("I John 2:3"), "Grace");
+    }
+    verdad::loadLanguage(folder, "es");
+    {
+        verdad::TagManager tags;
+        expect(tags.load(dbPath.string()), "open the database in Spanish");
+        tags.tagTarget(TagTarget::verse(verdad::englishReference("mateo 5:3-7")), "Grace");
+        expect(keys(tags.getTargetsWithTag("Grace")) == english, "saved names stay English");
+        expect(labels(tags.getTargetsWithTag("Grace")) ==
+                   std::vector<std::string>{"1 Juan 2:3", "Mateo 5:3-7"},
+               "names are shown in Spanish");
+        expect(names(tags.getTagsForVerse("Matthew 5:4")) == std::vector<std::string>{"Grace"},
+               "a tag made in Spanish is found");
+
+        TagTarget commentary;
+        commentary.kind = TagTarget::Kind::Commentary;
+        commentary.moduleName = "MHC";
+        commentary.sourceKey = "I John 2:3";
+        expect(commentary.displayLabel().find("1 Juan 2:3") != std::string::npos,
+               "the place in a commentary is shown in Spanish");
+        commentary.kind = TagTarget::Kind::GeneralBook;
+        commentary.sourceKey = "Numbers";
+        expect(commentary.displayLabel().find("Numbers") != std::string::npos,
+               "a chapter of a general book keeps its name");
+    }
+    verdad::loadLanguage(folder, "en");
+    {
+        verdad::TagManager tags;
+        expect(tags.load(dbPath.string()), "open the database in English again");
+        expect(labels(tags.getTargetsWithTag("Grace")) == english, "names in English");
+    }
+    std::filesystem::remove(dbPath);
+}
+
+/// A tag is on its verse however the name of the book was typed, and stays as it is saved.
+void testSpellings(const std::filesystem::path& dbPath) {
+    using verdad::TagTarget;
+    std::filesystem::remove(dbPath);
+    const std::vector<std::string> typed = {"1 John 2:3", "I John 2:5-7", "Rev 1:4",
+                                            "Revelation 1:1-2", "gen 3"};
+    {
+        verdad::TagManager tags;
+        expect(tags.load(dbPath.string()), "open a database for spellings");
+        for (const auto& reference : typed) tags.tagVerse(reference, "Grace");
+        expect(tags.save(), "save the spellings");
+    }
+    {
+        verdad::TagManager tags;
+        expect(tags.load(dbPath.string()), "open the spellings again");
+        for (const char* verse : {"I John 2:3", "1 John 2:3", "I John 2:6", "1John 2:6",
+                                  "Revelation of John 1:4", "Revelation of John 1:2",
+                                  "Genesis 3:15"}) {
+            expect(names(tags.getTagsForVerse(verse)) == std::vector<std::string>{"Grace"},
+                   verdad::uiLanguage() + ": the tag is on " + verse);
+        }
+        for (const char* verse : {"I John 2:4", "John 2:3", "II John 2:3",
+                                  "Revelation of John 1:3", "Genesis 4:1"}) {
+            expect(tags.getTagsForVerse(verse).empty(),
+                   verdad::uiLanguage() + ": no tag is on " + verse);
+        }
+        expect(tags.getVerseTagCoverage("Revelation of John 1:1").startingRanges ==
+                   std::vector<std::string>{"Revelation 1:1-2"},
+               "a range is shown as it was typed");
+        std::vector<std::string> saved = tags.getVersesWithTag("Grace");
+        std::vector<std::string> wanted = typed;
+        std::sort(wanted.begin(), wanted.end());
+        expect(saved == wanted, "saved references aren't rewritten");
+    }
+
+    verdad::VerseRange first;
+    verdad::VerseRange second;
+    expect(verdad::VerseRange::parse("1 John 2", first) &&
+               verdad::VerseRange::parse("I John 2:3", second) && first.overlaps(second),
+           "a filter finds the other spelling");
+    std::filesystem::remove(dbPath);
+}
+
+int main(int argc, char** argv) {
+    if (argc != 2) return 2;
     using verdad::TagManager;
     using verdad::TagTarget;
     using verdad::VerseRange;
@@ -194,6 +296,10 @@ int main() {
     }
 
     std::filesystem::remove(dbPath);
+    testLanguages(argv[1], dbPath);
+    testSpellings(dbPath);
+    verdad::loadLanguage(argv[1], "es");
+    testSpellings(dbPath);
 
     if (failures) {
         std::cerr << failures << " tag manager test(s) failed\n";

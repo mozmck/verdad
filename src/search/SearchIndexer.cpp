@@ -1,5 +1,7 @@
 #include "import/ImportedModuleManager.h"
 #include "search/SearchIndexer.h"
+
+#include "app/Translations.h"
 #include "search/SearchSnippet.h"
 #include "search/SemanticSearch.h"
 #include "search/SmartSearch.h"
@@ -1010,7 +1012,7 @@ bool prepareModuleScanSource(const std::string& moduleName,
                                    out.moduleToken);
         out.importedEntries = importedModuleMgr->indexEntries(moduleName);
         if (out.importedEntries.empty()) {
-            errorOut = "Imported module has no extracted entries.";
+            errorOut = tr("Imported module has no extracted entries.");
             return false;
         }
         return true;
@@ -1025,7 +1027,7 @@ bool prepareModuleScanSource(const std::string& moduleName,
     }
     out.mod = out.mgr ? out.mgr->getModule(moduleName.c_str()) : nullptr;
     if (!out.mod) {
-        errorOut = "Module not found while rebuilding index.";
+        errorOut = tr("Module not found while rebuilding index.");
         return false;
     }
 
@@ -1034,7 +1036,7 @@ bool prepareModuleScanSource(const std::string& moduleName,
                            : searchResourceTypeTokenForModuleType(
                                  out.mod->getType() ? out.mod->getType() : "");
     if (!isSearchableResourceTypeToken(out.resourceType)) {
-        errorOut = "Unsupported searchable module type.";
+        errorOut = tr("Unsupported searchable module type.");
         return false;
     }
 
@@ -1079,8 +1081,8 @@ bool prepareModuleScanSource(const std::string& moduleName,
 
     if (out.keyedEntries.empty()) {
         errorOut = out.resourceType == "bible"
-                       ? "Bible module has no traversable entries."
-                       : "Module has no traversable entries to index.";
+                       ? tr("Bible module has no traversable entries.")
+                       : tr("Module has no traversable entries to index.");
         return false;
     }
 
@@ -1108,7 +1110,7 @@ bool prepareModuleLookupSource(const std::string& moduleName,
                                    out.moduleToken);
         out.importedEntries = importedModuleMgr->indexEntries(moduleName);
         if (out.importedEntries.empty()) {
-            errorOut = "Imported module has no extracted entries.";
+            errorOut = tr("Imported module has no extracted entries.");
             return false;
         }
         return true;
@@ -1123,7 +1125,7 @@ bool prepareModuleLookupSource(const std::string& moduleName,
     }
     out.mod = out.mgr ? out.mgr->getModule(moduleName.c_str()) : nullptr;
     if (!out.mod) {
-        errorOut = "Module not found while reading indexed search result.";
+        errorOut = tr("Module not found while reading indexed search result.");
         return false;
     }
 
@@ -1132,7 +1134,7 @@ bool prepareModuleLookupSource(const std::string& moduleName,
                            : searchResourceTypeTokenForModuleType(
                                  out.mod->getType() ? out.mod->getType() : "");
     if (!isSearchableResourceTypeToken(out.resourceType)) {
-        errorOut = "Unsupported searchable module type.";
+        errorOut = tr("Unsupported searchable module type.");
         return false;
     }
 
@@ -1662,8 +1664,9 @@ SearchIndexer::SearchIndexer(const std::string& dbPath,
     if (rc != SQLITE_OK) {
         {
             std::lock_guard<std::mutex> statusLock(backendStatusMutex_);
-            backendStatusMessage_ = std::string("Unable to open SQLite search database: ") +
-                                    (db_ ? sqlite3_errmsg(db_) : "unknown error");
+            backendStatusMessage_ =
+                tr("Unable to open SQLite search database: {problem}",
+                   {{"problem", db_ ? sqlite3_errmsg(db_) : tr("unknown error")}});
         }
         std::cerr << "SearchIndexer: unable to open database " << dbPath_
                   << " (" << (db_ ? sqlite3_errmsg(db_) : "unknown error") << ")\n";
@@ -1677,7 +1680,7 @@ SearchIndexer::SearchIndexer(const std::string& dbPath,
     if (!ensureSchema(db_)) {
         if (backendStatusMessage().empty()) {
             std::lock_guard<std::mutex> statusLock(backendStatusMutex_);
-            backendStatusMessage_ = "Unable to initialize SQLite search schema.";
+            backendStatusMessage_ = tr("Unable to initialize SQLite search schema.");
         }
         sqlite3_close(db_);
         db_ = nullptr;
@@ -4102,7 +4105,7 @@ void SearchIndexer::runSemanticIndexTask(const SemanticIndexTask& task) {
             incompleteSemanticBuilds_.insert(key);
         } else {
             semanticBuildErrors_[key] = error.empty()
-                                            ? "Semantic index build failed."
+                                            ? std::string(tr("Semantic index build failed."))
                                             : error;
             incompleteSemanticBuilds_.erase(key);
         }
@@ -4137,7 +4140,7 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
         {
             std::lock_guard<std::mutex> statusLock(backendStatusMutex_);
             if (backendStatusMessage_.empty()) {
-                backendStatusMessage_ = "Unable to initialize SQLite search schema.";
+                backendStatusMessage_ = tr("Unable to initialize SQLite search schema.");
             }
         }
         sqlite3_close(writeDb);
@@ -4279,7 +4282,7 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
         if (markIndexed) sqlite3_finalize(markIndexed);
         if (deleteError) sqlite3_finalize(deleteError);
         sqlite3_exec(writeDb, "ROLLBACK;", nullptr, nullptr, nullptr);
-        writeError("Failed to prepare indexing statements.");
+        writeError(tr("Failed to prepare indexing statements."));
         sqlite3_close(writeDb);
         return;
     }
@@ -4402,7 +4405,7 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
                                   "",
                                   entry.key)) {
                 failed = true;
-                failureMessage = "Failed to insert imported module index entry.";
+                failureMessage = tr("Failed to insert imported module index entry.");
                 break;
             }
             setProgress(static_cast<int>(((i + 1) * 100) /
@@ -4442,7 +4445,7 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
 
             if (!insertDictionaryKey(key, title, position++)) {
                 failed = true;
-                failureMessage = "Failed to insert dictionary key index entry.";
+                failureMessage = tr("Failed to insert dictionary key index entry.");
                 break;
             }
         }
@@ -4514,7 +4517,7 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
                                   strongsIndexText,
                                   keyText)) {
                 failed = true;
-                failureMessage = "Failed to insert indexed Bible verse.";
+                failureMessage = tr("Failed to insert indexed Bible verse.");
                 break;
             }
         }
@@ -4546,7 +4549,7 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
             if (plain.empty() && title.empty()) continue;
             if (!insertCurrentRow("", "", title, plain, "", key)) {
                 failed = true;
-                failureMessage = "Failed to insert indexed module entry.";
+                failureMessage = tr("Failed to insert indexed module entry.");
                 break;
             }
             if (buildNaveTopics) {
@@ -4564,7 +4567,7 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
                 cancelled = true;
             } else {
                 failed = true;
-                failureMessage = "Failed to insert spelling vocabulary index.";
+                failureMessage = tr("Failed to insert spelling vocabulary index.");
             }
         }
     }
@@ -4589,12 +4592,13 @@ void SearchIndexer::indexModuleNow(const std::string& moduleName) {
             setProgress(100);
         } else {
             sqlite3_exec(writeDb, "ROLLBACK;", nullptr, nullptr, nullptr);
-            writeError("Failed to finalize module index metadata.");
+            writeError(tr("Failed to finalize module index metadata."));
         }
     } else {
         sqlite3_exec(writeDb, "ROLLBACK;", nullptr, nullptr, nullptr);
         if (failed) {
-            writeError(failureMessage.empty() ? "Module indexing failed." : failureMessage);
+            writeError(failureMessage.empty() ? std::string(tr("Module indexing failed."))
+                                              : failureMessage);
         }
     }
 
@@ -4627,11 +4631,11 @@ bool SearchIndexer::buildSemanticIndex(
     std::atomic<bool>* cancel,
     std::string& errorOut) const {
     if (!semanticSearchService_) {
-        errorOut = "Semantic search is not initialized.";
+        errorOut = tr("Semantic search is not initialized.");
         return false;
     }
     if (language.empty() || moduleName.empty()) {
-        errorOut = "Choose a language and reference Bible first.";
+        errorOut = tr("Choose a language and reference Bible first.");
         return false;
     }
 
@@ -4640,13 +4644,13 @@ bool SearchIndexer::buildSemanticIndex(
         std::lock_guard<std::mutex> lock(catalogMutex_);
         auto it = moduleCatalog_.find(moduleName);
         if (it == moduleCatalog_.end()) {
-            errorOut = "The selected reference Bible is no longer installed.";
+            errorOut = tr("The selected reference Bible is no longer installed.");
             return false;
         }
         catalogEntry = it->second;
     }
     if (catalogEntry.resourceType != "bible") {
-        errorOut = "Semantic indexes can only be built for Bible modules.";
+        errorOut = tr("Semantic indexes can only be built for Bible modules.");
         return false;
     }
 
@@ -4662,7 +4666,7 @@ bool SearchIndexer::buildSemanticIndex(
         return false;
     }
     if (!source.mod || source.resourceType != "bible") {
-        errorOut = "The selected module is not a readable Bible.";
+        errorOut = tr("The selected module is not a readable Bible.");
         return false;
     }
 
@@ -4679,7 +4683,7 @@ bool SearchIndexer::buildSemanticIndex(
     for (size_t i = 0; i < source.keyedEntries.size(); ++i) {
         if ((cancel && cancel->load()) ||
             (progress && !progress(i, combinedTotal))) {
-            errorOut = "Semantic index build cancelled.";
+            errorOut = tr("Semantic index build cancelled.");
             return false;
         }
         source.mod->setKey(source.keyedEntries[i].c_str());
@@ -4693,7 +4697,7 @@ bool SearchIndexer::buildSemanticIndex(
         }
     }
     if (passages.empty()) {
-        errorOut = "The selected Bible did not provide any verse text.";
+        errorOut = tr("The selected Bible did not provide any verse text.");
         return false;
     }
 

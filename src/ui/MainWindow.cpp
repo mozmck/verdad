@@ -11,6 +11,7 @@
 #include "ui/AgreedWordsWindow.h"
 #include "ui/DraftWindow.h"
 #include "ui/HtmlWidget.h"
+#include "ui/LabelFit.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/RightPane.h"
 #include "ui/ReviewPanel.h"
@@ -26,6 +27,8 @@
 #include "search/SearchIndexer.h"
 #include "search/SemanticSearch.h"
 #include "app/PerfTrace.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "tags/TagManager.h"
 
 #include <sqlite3.h>
@@ -100,7 +103,7 @@ std::string lowerAsciiCopy(std::string text) {
 }
 
 std::string formatStorageSize(std::uint64_t bytes) {
-    if (bytes == 0) return "none";
+    if (bytes == 0) return trc("size of the stored files", "none");
     constexpr double kMiB = 1024.0 * 1024.0;
     constexpr double kKiB = 1024.0;
     std::ostringstream out;
@@ -192,10 +195,10 @@ std::string htmlEscape(const std::string& text) {
 std::string buildModuleRefLabel(VerdadApp* app,
                                 const std::string& module,
                                 const std::string& reference) {
-    if (!app) return module + ":" + reference;
+    if (!app) return module + ":" + referenceText(reference);
     std::string shortRef = app->swordManager().getShortReference(module, reference);
     if (shortRef.empty()) shortRef = reference;
-    return module + ":" + shortRef;
+    return module + ":" + shortReferenceText(shortRef);
 }
 
 std::string buildBibleReference(const std::string& book, int chapter, int verse) {
@@ -220,6 +223,7 @@ std::string extractStrongsToken(const std::string& query) {
     return tok;
 }
 
+// The names of the pages in English, also in the links of the other languages.
 constexpr const char* kHelpFile = "help.html";
 constexpr const char* kTranslationGuideFile = "translation-guide.html";
 
@@ -243,6 +247,15 @@ std::string readFileOrFallback(const std::string& path,
     if (!in.is_open()) return fallback;
     return std::string((std::istreambuf_iterator<char>(in)),
                        std::istreambuf_iterator<char>());
+}
+
+/// A help page in the language of the windows, such as help.es.html, or in English
+/// if there is none.
+std::string readHelpPage(const std::string& folder, const std::string& file) {
+    std::string translated = file;
+    translated.insert(translated.rfind('.'), "." + uiLanguage());
+    return readFileOrFallback(folder + "/" + translated,
+                              readFileOrFallback(folder + "/" + file, kFallbackHelpHtml));
 }
 
 std::vector<std::pair<std::string, std::string>> parseHelpTopics(
@@ -399,13 +412,14 @@ public:
     bool runModal() {
         if (!owner_ || !app_) return false;
 
-        window_ = new Fl_Double_Window(920, 560, "Import Files");
+        window_ = new Fl_Double_Window(920, 560, tr("Import Files"));
         window_->begin();
 
         int x = 14;
         int y = 12;
         auto* intro = new Fl_Box(x, y, 892, 36,
-                                 "Import PDF, TXT, or Markdown files as searchable modules in General Books.");
+                                 tr("Import PDF, TXT, or Markdown files as searchable modules in "
+                                    "General Books."));
         intro->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
         y += 40;
 
@@ -417,27 +431,27 @@ public:
         const int listsH = 22 + browserH + 8 + 28;
         auto* lists = new Fl_Group(x, y, 2 * colW + gap, listsH);
         auto* existingGroup = new Fl_Group(x, y, colW, listsH);
-        auto* existingLabel = new Fl_Box(x, y, colW, 22, "Imported files");
+        auto* existingLabel = new Fl_Box(x, y, colW, 22, tr("Imported files"));
         existingLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         existingBrowser_ = new Fl_Multi_Browser(x, y + 22, colW, browserH);
         const int listButtonsY = y + 22 + browserH + 8;
-        auto* removeImportButton = new Fl_Button(x, listButtonsY, 130, 28, "Remove import");
+        auto* removeImportButton = new Fl_Button(x, listButtonsY, 130, 28, tr("Remove import"));
         removeImportButton->callback(onRemoveImport, this);
         existingGroup->end();
         growAt(existingGroup, x + 340, y + 40, 20, 20);
 
         const int pendingX = x + colW + gap;
         auto* pendingGroup = new Fl_Group(pendingX, y, colW, listsH);
-        auto* pendingLabel = new Fl_Box(pendingX, y, colW, 22, "Pending import");
+        auto* pendingLabel = new Fl_Box(pendingX, y, colW, 22, tr("Pending import"));
         pendingLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         pendingBrowser_ = new Fl_Hold_Browser(pendingX, y + 22, colW, browserH);
-        auto* addFilesButton = new Fl_Button(pendingX, listButtonsY, 96, 28, "Add files...");
+        auto* addFilesButton = new Fl_Button(pendingX, listButtonsY, 96, 28, tr("Add files..."));
         addFilesButton->callback(onAddFiles, this);
         auto* addFolderButton =
-            new Fl_Button(pendingX + 104, listButtonsY, 102, 28, "Add folder...");
+            new Fl_Button(pendingX + 104, listButtonsY, 102, 28, tr("Add folder..."));
         addFolderButton->callback(onAddFolder, this);
         auto* clearPendingButton =
-            new Fl_Button(pendingX + 214, listButtonsY, 112, 28, "Clear pending");
+            new Fl_Button(pendingX + 214, listButtonsY, 112, 28, tr("Clear pending"));
         clearPendingButton->callback(onClearPending, this);
         pendingGroup->end();
         growAt(pendingGroup, pendingX + 340, y + 40, 20, 20);
@@ -445,27 +459,27 @@ public:
         y += listsH + 14;
 
         copyCheck_ = new Fl_Check_Button(x, y, 892, 24,
-                                         "Copy imported files to the user data directory");
+                                         tr("Copy imported files to the user data directory"));
         copyCheck_->value(1);
         y += 30;
 
-        auto* tagsLabel = new Fl_Box(x, y, 60, 24, "Tags");
+        auto* tagsLabel = new Fl_Box(x, y, 76, 24, tr("Tags"));
         tagsLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        tagsInput_ = new Fl_Input(x + 64, y, 828, 24);
+        tagsInput_ = new Fl_Input(x + 80, y, 812, 24);
         y += 32;
 
-        auto* notesLabel = new Fl_Box(x, y, 60, 24, "Notes");
+        auto* notesLabel = new Fl_Box(x, y, 76, 24, tr("Notes"));
         notesLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        notesInput_ = new Fl_Multiline_Input(x + 64, y, 828, 72);
+        notesInput_ = new Fl_Multiline_Input(x + 80, y, 812, 72);
         y += 82;
 
         statusBox_ = new Fl_Box(x, y, 892, 48, "");
         statusBox_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
 
         auto* buttons = new Fl_Group(x, 560 - 42, 892, 28);
-        auto* closeButton = new Fl_Button(920 - 204, 560 - 42, 90, 28, "Close");
+        auto* closeButton = new Fl_Button(920 - 204, 560 - 42, 90, 28, tr("Close"));
         closeButton->callback(onClose, this);
-        auto* importButton = new Fl_Return_Button(920 - 104, 560 - 42, 90, 28, "Import");
+        auto* importButton = new Fl_Return_Button(920 - 104, 560 - 42, 90, 28, tr("Import"));
         importButton->callback(onImport, this);
         buttons->end();
         growAt(buttons, x, 560 - 42, 20, 28);
@@ -474,11 +488,13 @@ public:
         window_->resizable(lists);
         window_->size_range(920, 560);
         ui_font::applyCurrentAppUiFont(window_);
+        fitButtons(*window_);
         new WindowSizeKeeper(*window_, *app_, "import");
 
         refreshExisting();
         refreshPending();
-        setStatus("Add individual files or an entire folder, then import them into the library.");
+        setStatus(tr("Add individual files or an entire folder, then import them into the "
+                     "library."));
 
         window_->set_modal();
         window_->show();
@@ -531,18 +547,18 @@ private:
 
     void addFiles() {
         const std::vector<std::string> paths = file_dialogs::openFiles(
-            "Import Files",
-            "Supported Files\t*.{pdf,PDF,txt,TXT,md,MD,markdown,MARKDOWN}");
+            tr("Import Files"),
+            tr("Supported Files\t*.{pdf,PDF,txt,TXT,md,MD,markdown,MARKDOWN}"));
         if (paths.empty()) return;
 
         for (const std::string& path : paths) addPath(path);
         refreshPending();
-        setStatus("Added files to the pending import list.");
+        setStatus(tr("Added files to the pending import list."));
     }
 
     void addFolder() {
         const std::string directory =
-            file_dialogs::chooseFolder("Choose Folder to Import");
+            file_dialogs::chooseFolder(tr("Choose Folder to Import"));
         if (directory.empty()) return;
 
         std::error_code ec;
@@ -555,18 +571,18 @@ private:
         }
 
         refreshPending();
-        setStatus("Scanned the selected folder for supported files.");
+        setStatus(tr("Scanned the selected folder for supported files."));
     }
 
     void clearPending() {
         pendingPaths_.clear();
         refreshPending();
-        setStatus("Cleared the pending import list.");
+        setStatus(tr("Cleared the pending import list."));
     }
 
     void removeImport() {
         if (!existingBrowser_) {
-            setStatus("Select one or more imported modules to remove.");
+            setStatus(tr("Select one or more imported modules to remove."));
             return;
         }
 
@@ -580,7 +596,7 @@ private:
         }
 
         if (moduleNames.empty()) {
-            setStatus("Select one or more imported modules to remove.");
+            setStatus(tr("Select one or more imported modules to remove."));
             return;
         }
 
@@ -589,14 +605,16 @@ private:
         for (const auto& moduleName : moduleNames) {
             std::string error;
             if (!app_->importedModuleManager().removeModule(moduleName, &error)) {
-                if (firstError.empty()) firstError = error.empty() ? "Failed to remove imported file." : error;
+                if (firstError.empty()) {
+                    firstError = error.empty() ? tr("Failed to remove imported file.") : error;
+                }
                 continue;
             }
             ++removedCount;
         }
 
         if (removedCount == 0) {
-            setStatus(firstError.empty() ? "Failed to remove imported file." : firstError);
+            setStatus(firstError.empty() ? tr("Failed to remove imported file.") : firstError);
             return;
         }
 
@@ -604,18 +622,12 @@ private:
         app_->refreshSearchIndexCatalog();
         owner_->refresh();
         refreshExisting();
-        if (removedCount == 1) {
-            setStatus("Removed imported file.");
-        } else {
-            std::ostringstream message;
-            message << "Removed " << removedCount << " imported files.";
-            setStatus(message.str());
-        }
+        setStatus(trn("Removed imported file.", "Removed {n} imported files.", removedCount));
     }
 
     void importPending() {
         if (pendingPaths_.empty()) {
-            setStatus("No files are queued for import.");
+            setStatus(tr("No files are queued for import."));
             return;
         }
 
@@ -631,12 +643,11 @@ private:
             owner_->refresh();
         }
 
-        std::ostringstream summary;
-        summary << "Imported " << result.importedCount()
-                << ", updated " << result.updatedCount()
-                << ", skipped " << result.skippedCount()
-                << ", failed " << result.failureCount() << ".";
-        setStatus(summary.str());
+        setStatus(tr("Imported {imported}, updated {updated}, skipped {skipped}, failed {failed}.",
+                     {{"imported", std::to_string(result.importedCount())},
+                      {"updated", std::to_string(result.updatedCount())},
+                      {"skipped", std::to_string(result.skippedCount())},
+                      {"failed", std::to_string(result.failureCount())}}));
 
         refreshExisting();
         if (result.failureCount() == 0) {
@@ -858,7 +869,7 @@ struct ColorSettingControl {
             swatch->box(FL_BORDER_FRAME);
             swatch->color(FL_DARK3);
             name->copy_label(options.emptyChoiceLabel.empty()
-                                 ? "None"
+                                 ? tr("None")
                                  : options.emptyChoiceLabel.c_str());
         }
         swatch->redraw();
@@ -1155,12 +1166,12 @@ bool openExternalUrl(const std::string& url) {
 
 std::string languageDisplayName(const std::string& languageCode) {
     const std::string name = languageName(languageCode);
-    return name.empty() ? "Default" : name;
+    return name.empty() ? tr("Default") : name;
 }
 
 std::string offlineTranslationPairsLabel(const WikDictScanReport& report) {
     std::ostringstream label;
-    label << "Detected: ";
+    label << tr("Detected:") << " ";
     bool hasDetectedResource = false;
     for (const auto& pair : report.pairs) {
         if (hasDetectedResource) label << ", ";
@@ -1169,11 +1180,23 @@ std::string offlineTranslationPairsLabel(const WikDictScanReport& report) {
     }
     for (const auto& language : report.morphologyLanguages) {
         if (hasDetectedResource) label << ", ";
-        label << language << " Apertium morphology";
+        label << tr("{language} Apertium morphology", {{"language", language}});
         hasDetectedResource = true;
     }
-    if (!hasDetectedResource) label << "No offline translation resources";
+    if (!hasDetectedResource) label << tr("No offline translation resources");
     return label.str();
+}
+
+std::string semanticModelText(const SemanticSearchService& service) {
+    return tr("Model: {state}. {details}", {{"state", semanticPackStateLabel(service.state())},
+                                            {"details", service.statusMessage()}});
+}
+
+std::string topicIndexText(const SearchIndexer* indexer) {
+    const TextValues size = {{"size", formatStorageSize(indexer ? indexer->topicIndexBytes() : 0)}};
+    return indexer && indexer->topicIndexAvailable()
+               ? tr("Nave topics: Ready ({size}).", size)
+               : tr("Nave topics: Not available ({size}).", size);
 }
 
 std::string joinDisplayValues(const std::vector<std::string>& values) {
@@ -1185,16 +1208,18 @@ std::string joinDisplayValues(const std::vector<std::string>& values) {
         joined << values[i];
     }
     if (values.size() > count) {
-        joined << ", +" << (values.size() - count) << " variants";
+        joined << ", "
+               << trn("+{n} variant", "+{n} variants",
+                      static_cast<long long>(values.size() - count));
     }
     return joined.str();
 }
 
 std::string offlineTranslationIssuesLabel(const WikDictScanReport& report) {
-    if (report.issues.empty()) return "Errors: None";
+    if (report.issues.empty()) return tr("Errors: None");
 
     std::ostringstream label;
-    label << "Errors: ";
+    label << tr("Errors:") << " ";
     constexpr size_t kDisplayedIssues = 3;
     const size_t count = std::min(report.issues.size(), kDisplayedIssues);
     for (size_t i = 0; i < count; ++i) {
@@ -1205,7 +1230,9 @@ std::string offlineTranslationIssuesLabel(const WikDictScanReport& report) {
         label << report.issues[i].message;
     }
     if (report.issues.size() > count) {
-        label << "; plus " << (report.issues.size() - count) << " more";
+        label << "; "
+              << trn("plus {n} more", "plus {n} more",
+                     static_cast<long long>(report.issues.size() - count));
     }
     return label.str();
 }
@@ -1377,7 +1404,7 @@ MainWindow::MainWindow(VerdadApp* app, int W, int H, const char* title)
                                        menuH + tabButtonPad,
                                        newTabButtonW, 21, "+");
     newStudyTabButton_->callback(onViewNewStudyTab, this);
-    newStudyTabButton_->tooltip("Duplicate current study tab");
+    newStudyTabButton_->tooltip(tr("Duplicate current study tab"));
     newStudyTabButton_->clear_visible_focus();
 
     studyTabsWidget_ = new StyledTabs(
@@ -1420,7 +1447,7 @@ MainWindow::MainWindow(VerdadApp* app, int W, int H, const char* title)
     statusBar_ = new Fl_Box(0, H - statusH, W, statusH);
     statusBar_->box(FL_THIN_UP_BOX);
     statusBar_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    statusBar_->copy_label("Ready");
+    statusBar_->copy_label(tr("Ready"));
 
     resizable(mainTile_);
     end();
@@ -1759,14 +1786,15 @@ std::string MainWindow::studyTabLabel(const StudyTabState& state) const {
     StudyHistoryEntry entry = historyEntryFromState(state);
     std::string label = historyEntryLabel(entry);
     if (!label.empty()) return label;
-    return "Bible:" + buildBibleReference(state.book, state.chapter, state.verse);
+    return "Bible:" + referenceText(
+        buildBibleReference(state.book, state.chapter, state.verse));
 }
 
 std::string MainWindow::historyEntryLabel(const StudyHistoryEntry& entry) const {
     std::string module = trimCopy(entry.module);
     std::string reference = trimCopy(entry.reference);
     if (reference.empty()) return "";
-    if (module.empty()) return reference;
+    if (module.empty()) return referenceText(reference);
     return buildModuleRefLabel(app_, module, reference);
 }
 
@@ -2269,13 +2297,21 @@ void MainWindow::applyTabState(int index) {
     applyingTabState_ = false;
 }
 
+void MainWindow::showReferenceNotFound(const std::string& reference) {
+    showTransientStatus(tr("Reference not found: {reference}",
+                           {{"reference", referenceText(reference)}}), 3.0);
+}
+
 void MainWindow::navigateTo(const std::string& reference) {
     if (biblePane_) {
-        biblePane_->navigateToReference(reference);
+        const bool found = biblePane_->navigateToReference(reference);
         std::string module = trimCopy(biblePane_->currentModule());
         std::string ref = trimCopy(reference);
-        if (!module.empty() && !ref.empty()) {
-            showTransientStatus("Opened " + buildModuleRefLabel(app_, module, ref), 2.2);
+        if (!found) {
+            showReferenceNotFound(ref);
+        } else if (!module.empty() && !ref.empty()) {
+            showTransientStatus(
+                tr("Opened {place}", {{"place", buildModuleRefLabel(app_, module, ref)}}), 2.2);
         }
         focusBiblePane();
     }
@@ -2292,7 +2328,7 @@ void MainWindow::navigateTo(const std::string& module, const std::string& refere
         if (!mod.empty() && mod != trimCopy(biblePane_->currentModule())) {
             biblePane_->setModule(mod);
         }
-        biblePane_->navigateToReference(reference);
+        const bool found = biblePane_->navigateToReference(reference);
 
         if (!alreadySuppressing) {
             suppressHistoryRecording_ = false;
@@ -2303,8 +2339,11 @@ void MainWindow::navigateTo(const std::string& module, const std::string& refere
         }
 
         std::string ref = trimCopy(reference);
-        if (!mod.empty() && !ref.empty()) {
-            showTransientStatus("Opened " + buildModuleRefLabel(app_, mod, ref), 2.2);
+        if (!found) {
+            showReferenceNotFound(ref);
+        } else if (!mod.empty() && !ref.empty()) {
+            showTransientStatus(
+                tr("Opened {place}", {{"place", buildModuleRefLabel(app_, mod, ref)}}), 2.2);
         }
         focusBiblePane();
     }
@@ -2505,7 +2544,7 @@ void MainWindow::applyPendingWordInfo() {
             for (const auto& analysis : translation->morphologyAnalyses) {
                 translationHtml
                     << "<span class=\"mag-line mag-translation-metadata\"><b>"
-                    << "From: </b>" << htmlEscape(analysis.lemma);
+                    << trc("form of a word", "From:") << " </b>" << htmlEscape(analysis.lemma);
                 if (!analysis.partOfSpeech.empty()) {
                     translationHtml << " ("
                                     << htmlEscape(analysis.partOfSpeech)
@@ -2555,8 +2594,8 @@ void MainWindow::applyPendingWordInfo() {
     }
 
     for (const auto& tok : strongTokens) {
-        html << "<span class=\"mag-line mag-label\">Strong's "
-             << htmlEscape(tok) << "</span>";
+        html << "<span class=\"mag-line mag-label\">"
+             << htmlEscape(tr("Strong's {number}", {{"number", tok}})) << "</span>";
         std::string def = app_->swordManager().getStrongsDefinition(
             tok, preferredPreviewLexicons(app_, tok), true);
         if (!def.empty()) {
@@ -2567,8 +2606,8 @@ void MainWindow::applyPendingWordInfo() {
     }
 
     if (!morphKey.empty()) {
-        html << "<span class=\"mag-line mag-morph-label\">Morph: "
-             << htmlEscape(morphKey) << "</span>";
+        html << "<span class=\"mag-line mag-morph-label\">"
+             << htmlEscape(tr("Morph: {code}", {{"code", morphKey}})) << "</span>";
         std::string def = app_->swordManager().getMorphDefinition(morphKey);
         if (!def.empty()) {
             hasDefinition = true;
@@ -2589,12 +2628,12 @@ void MainWindow::showSearchResults(const std::string& query,
     if (leftPane_) {
         std::string strongTok = extractStrongsToken(query);
         if (!strongTok.empty()) {
-            showTransientStatus("Strong's lookup: " + strongTok, 2.8);
+            showTransientStatus(tr("Strong's lookup: {number}", {{"number", strongTok}}), 2.8);
         } else {
             std::string q = trimCopy(query);
             if (!q.empty()) {
                 if (q.size() > 40) q = q.substr(0, 40) + "...";
-                showTransientStatus("Search: " + q, 2.0);
+                showTransientStatus(tr("Search: {words}", {{"words", q}}), 2.0);
             }
         }
         leftPane_->doSearch(query, moduleOverride);
@@ -3059,32 +3098,35 @@ void MainWindow::updateStatusBar() {
             semanticIndexingObserved_ = true;
             observedSemanticLanguage_ = language;
             observedSemanticModule_ = module;
-            text = "Building semantic index " + module + " (" +
-                   languageDisplayName(language) + "): " +
-                   std::to_string(pct) + "%";
+            text = tr("Building semantic index {module} ({language}): {percent}%",
+                      {{"module", module},
+                       {"language", languageDisplayName(language)},
+                       {"percent", std::to_string(pct)}});
         } else if (app_->searchIndexer()->hasSemanticIndexWork()) {
-            text = "Semantic index build queued...";
+            text = tr("Semantic index build queued...");
         } else if (semanticIndexingObserved_) {
             semanticIndexingObserved_ = false;
             const auto status = app_->searchIndexer()->semanticIndexStatus(
                 observedSemanticLanguage_, observedSemanticModule_);
             if (status.state == SearchIndexer::SemanticIndexBuildState::Ready) {
-                text = "Semantic index ready: " + observedSemanticModule_ + " (" +
-                       languageDisplayName(observedSemanticLanguage_) + ").";
+                text = tr("Semantic index ready: {module} ({language}).",
+                          {{"module", observedSemanticModule_},
+                           {"language", languageDisplayName(observedSemanticLanguage_)}});
             } else if (status.state ==
                        SearchIndexer::SemanticIndexBuildState::Error) {
-                text = "Semantic index failed: " + observedSemanticModule_ +
-                       ". See Settings > Search.";
+                text = tr("Semantic index failed: {module}. See Settings > Search.",
+                          {{"module", observedSemanticModule_}});
             } else {
-                text = "Semantic index incomplete: " + observedSemanticModule_ +
-                       ". Build indexes will resume it.";
+                text = tr("Semantic index incomplete: {module}. Build indexes will resume it.",
+                          {{"module", observedSemanticModule_}});
             }
             transientStatusText_ = text;
             transientStatusUntil_ = now + std::chrono::milliseconds(5000);
         } else if (app_->searchIndexer()->activeIndexingTask(module, pct)) {
-            text = "Indexing " + module + ": " + std::to_string(pct) + "%";
+            text = tr("Indexing {module}: {percent}%",
+                      {{"module", module}, {"percent", std::to_string(pct)}});
         } else if (app_->searchIndexer()->isIndexing()) {
-            text = "Indexing modules...";
+            text = tr("Indexing modules...");
         }
     }
 
@@ -3103,9 +3145,9 @@ void MainWindow::updateStatusBar() {
         }
 
         if (!module.empty() && !reference.empty() && app_) {
-            text = "Ready | " + buildModuleRefLabel(app_, module, reference);
+            text = std::string(tr("Ready")) + " | " + buildModuleRefLabel(app_, module, reference);
         } else {
-            text = "Ready";
+            text = tr("Ready");
         }
     }
 
@@ -3230,13 +3272,13 @@ void MainWindow::applyUserDataSyncChanges() {
 
     if (tagsChanged) {
         if (!app_->tagManager().load((userDataDir / "tags.db").string())) {
-            showTransientStatus("Failed to reload synced tags.", 8.0);
+            showTransientStatus(tr("Failed to reload synced tags."), 8.0);
         }
         refreshTagDecorations();
     }
     if (readingPlansChanged) {
         if (!app_->readingPlanManager().load((userDataDir / "reading_plans.db").string())) {
-            showTransientStatus("Failed to reload synced reading plans.", 8.0);
+            showTransientStatus(tr("Failed to reload synced reading plans."), 8.0);
         }
     }
 
@@ -3250,16 +3292,17 @@ void MainWindow::applyUserDataSyncChanges() {
 
     if (dirtyDocumentConflict) {
         if (!conflictCopyPath.empty()) {
-            showTransientStatus("Synced studypad changed; local edits were saved as a conflict copy.",
+            showTransientStatus(tr("Synced studypad changed; local edits were saved as a conflict "
+                                   "copy."),
                                 8.0);
         } else {
-            showTransientStatus("Synced studypad changed; unsaved local edits were kept.",
+            showTransientStatus(tr("Synced studypad changed; unsaved local edits were kept."),
                                 8.0);
         }
     } else if (conflictDetected) {
-        showTransientStatus("Syncthing conflict file detected in user data folder.", 8.0);
+        showTransientStatus(tr("Syncthing conflict file detected in user data folder."), 8.0);
     } else if (tagsChanged || readingPlansChanged || studypadChanged) {
-        showTransientStatus("Reloaded synced user data.", 3.5);
+        showTransientStatus(tr("Reloaded synced user data."), 3.5);
     }
 
     userDataSnapshot_ = buildUserDataSnapshot(app_);
@@ -3419,19 +3462,19 @@ bool MainWindow::exportSettingsArchive(const std::string& archivePath,
                                        std::string& errorMessage) {
     errorMessage.clear();
     if (!app_) {
-        errorMessage = "Application state is not available.";
+        errorMessage = tr("Application state is not available.");
         return false;
     }
 
     fs::path destination(archivePath);
     if (destination.empty()) {
-        errorMessage = "Choose a destination for the settings archive.";
+        errorMessage = tr("Choose a destination for the settings archive.");
         return false;
     }
 
     if (!destination.parent_path().empty() &&
         !ensureDirectoryExists(destination.parent_path().string())) {
-        errorMessage = "Failed to prepare the destination directory.";
+        errorMessage = tr("Failed to prepare the destination directory.");
         return false;
     }
 
@@ -3450,13 +3493,13 @@ bool MainWindow::exportSettingsArchive(const std::string& archivePath,
 
     std::error_code ec;
     if (!fs::exists(prefsPath, ec) || ec) {
-        errorMessage = "preferences.conf was not found in the config directory.";
+        errorMessage = tr("preferences.conf was not found in the config directory.");
         return false;
     }
 
     std::string tempDir = makeUniqueTempDir("verdad-settings-export-");
     if (tempDir.empty()) {
-        errorMessage = "Failed to create a temporary export directory.";
+        errorMessage = tr("Failed to create a temporary export directory.");
         return false;
     }
 
@@ -3468,7 +3511,7 @@ bool MainWindow::exportSettingsArchive(const std::string& archivePath,
     fs::path stagingDir(tempDir);
     if (!copyBinaryFile(prefsPath.string(), (stagingDir / "preferences.conf").string())) {
         cleanup();
-        errorMessage = "Failed to stage preferences.conf for export.";
+        errorMessage = tr("Failed to stage preferences.conf for export.");
         return false;
     }
 
@@ -3476,7 +3519,7 @@ bool MainWindow::exportSettingsArchive(const std::string& archivePath,
     if (includeTagsDb &&
         !copyBinaryFile(tagsPath.string(), (stagingDir / "tags.db").string())) {
         cleanup();
-        errorMessage = "Failed to stage tags.db for export.";
+        errorMessage = tr("Failed to stage tags.db for export.");
         return false;
     }
 
@@ -3485,7 +3528,7 @@ bool MainWindow::exportSettingsArchive(const std::string& archivePath,
         !copyBinaryFile(readingPlansPath.string(),
                         (stagingDir / "reading_plans.db").string())) {
         cleanup();
-        errorMessage = "Failed to stage reading_plans.db for export.";
+        errorMessage = tr("Failed to stage reading_plans.db for export.");
         return false;
     }
 
@@ -3493,12 +3536,12 @@ bool MainWindow::exportSettingsArchive(const std::string& archivePath,
     if (fs::exists(studypadPath, ec) && !ec) {
         if (!copyDirectoryRecursive(studypadPath.string(), stagingStudypad.string())) {
             cleanup();
-            errorMessage = "Failed to stage the studypad directory for export.";
+            errorMessage = tr("Failed to stage the studypad directory for export.");
             return false;
         }
     } else if (!ensureDirectoryExists(stagingStudypad.string())) {
         cleanup();
-        errorMessage = "Failed to create an empty studypad staging directory.";
+        errorMessage = tr("Failed to create an empty studypad staging directory.");
         return false;
     }
 
@@ -3510,7 +3553,7 @@ bool MainWindow::exportSettingsArchive(const std::string& archivePath,
                        includeTagsDb,
                        includeReadingPlansDb)) {
         cleanup();
-        errorMessage = "zip failed to create the settings archive.";
+        errorMessage = tr("zip failed to create the settings archive.");
         return false;
     }
 
@@ -3522,20 +3565,20 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
                                        std::string& errorMessage) {
     errorMessage.clear();
     if (!app_) {
-        errorMessage = "Application state is not available.";
+        errorMessage = tr("Application state is not available.");
         return false;
     }
 
     fs::path archive(archivePath);
     std::error_code ec;
     if (!fs::exists(archive, ec) || ec) {
-        errorMessage = "The selected settings archive does not exist.";
+        errorMessage = tr("The selected settings archive does not exist.");
         return false;
     }
 
     std::string tempDir = makeUniqueTempDir("verdad-settings-import-");
     if (tempDir.empty()) {
-        errorMessage = "Failed to create a temporary import directory.";
+        errorMessage = tr("Failed to create a temporary import directory.");
         return false;
     }
 
@@ -3546,7 +3589,7 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
 
     if (!runUnzipArchive(archive.string(), tempDir)) {
         cleanup();
-        errorMessage = "unzip failed to extract the selected archive.";
+        errorMessage = tr("unzip failed to extract the selected archive.");
         return false;
     }
 
@@ -3557,7 +3600,7 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
     fs::path extractedStudypad = extractedDir / "studypad";
     if (!fs::exists(extractedPrefs, ec) || ec) {
         cleanup();
-        errorMessage = "The archive does not contain preferences.conf.";
+        errorMessage = tr("The archive does not contain preferences.conf.");
         return false;
     }
 
@@ -3565,19 +3608,19 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
     fs::path userDataDir(app_->getUserDataDir());
     if (!ensureDirectoryExists(configDir.string())) {
         cleanup();
-        errorMessage = "Failed to prepare the application config directory.";
+        errorMessage = tr("Failed to prepare the application config directory.");
         return false;
     }
     if (!ensureDirectoryExists(userDataDir.string())) {
         cleanup();
-        errorMessage = "Failed to prepare the user data directory.";
+        errorMessage = tr("Failed to prepare the user data directory.");
         return false;
     }
 
     if (!copyBinaryFile(extractedPrefs.string(),
                         (configDir / "preferences.conf").string())) {
         cleanup();
-        errorMessage = "Failed to copy preferences.conf into the config directory.";
+        errorMessage = tr("Failed to copy preferences.conf into the config directory.");
         return false;
     }
 
@@ -3585,7 +3628,7 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
         if (!copyBinaryFile(extractedTags.string(),
                             (userDataDir / "tags.db").string())) {
             cleanup();
-            errorMessage = "Failed to copy tags.db into the user data directory.";
+            errorMessage = tr("Failed to copy tags.db into the user data directory.");
             return false;
         }
     }
@@ -3594,7 +3637,7 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
         if (!copyBinaryFile(extractedReadingPlans.string(),
                             (userDataDir / "reading_plans.db").string())) {
             cleanup();
-            errorMessage = "Failed to copy reading_plans.db into the user data directory.";
+            errorMessage = tr("Failed to copy reading_plans.db into the user data directory.");
             return false;
         }
     }
@@ -3603,7 +3646,8 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
         if (!copyDirectoryRecursive(extractedStudypad.string(),
                                     (userDataDir / "studypad").string())) {
             cleanup();
-            errorMessage = "Failed to copy the studypad directory into the user data directory.";
+            errorMessage =
+            tr("Failed to copy the studypad directory into the user data directory.");
             return false;
         }
     }
@@ -3620,7 +3664,7 @@ bool MainWindow::importSettingsArchive(const std::string& archivePath,
     }
 
     if (!app_->loadPreferencesFromFile((configDir / "preferences.conf").string(), true)) {
-        errorMessage = "Failed to apply the imported preferences.";
+        errorMessage = tr("Failed to apply the imported preferences.");
         return false;
     }
 
@@ -3641,21 +3685,28 @@ bool MainWindow::requestClose() {
 }
 
 void MainWindow::buildMenu() {
-    menuBar_->add("&File/&New Studypad", FL_COMMAND + 'n', onFileNewDocument, this);
-    menuBar_->add("&File/&Save Studypad", FL_COMMAND + 's', onFileSaveDocument, this);
-    menuBar_->add("&File/&Export Studypad to ODT...", 0, onFileExportDocumentOdt, this);
-    menuBar_->add("&File/&Quit", FL_COMMAND + 'q', onFileQuit, this);
-    menuBar_->add("&Tools/&Module Manager...", 0, onFileModuleManager, this);
-    menuBar_->add("&Tools/&Import Files...", 0, onToolsImportFiles, this);
-    menuBar_->add("&Tools/Show &Translation Tools", 0, onToolsTranslation, this, FL_MENU_TOGGLE);
-    menuBar_->add("&Tools/&Draft with AI...", 0, onToolsDraftWithAi, this);
-    menuBar_->add("&Tools/&Agreed Words...", 0, onToolsAgreedWords, this);
-    menuBar_->add("&Tools/&Settings...", 0, onViewSettings, this);
-    menuBar_->add("&Tools/&Import Settings...", 0, onToolsImportSettings, this);
-    menuBar_->add("&Tools/&Export Settings...", 0, onToolsExportSettings, this);
-    menuBar_->add("&Help/&Help Topics", FL_F + 1, onHelpSearch, this);
-    menuBar_->add("&Help/&Translation Guide", 0, onHelpTranslation, this);
-    menuBar_->add("&Help/&About Verdad", 0, onHelpAbout, this);
+    std::string menu;
+    const auto add = [&](const char* text, int shortcut, Fl_Callback* call, int flags = 0) {
+        menuBar_->add((menu + "/" + text).c_str(), shortcut, call, this, flags);
+    };
+    menu = tr("&File");
+    add(tr("&New Studypad"), FL_COMMAND + 'n', onFileNewDocument);
+    add(tr("&Save Studypad"), FL_COMMAND + 's', onFileSaveDocument);
+    add(tr("&Export Studypad to ODT..."), 0, onFileExportDocumentOdt);
+    add(tr("&Quit"), FL_COMMAND + 'q', onFileQuit);
+    menu = tr("&Tools");
+    add(tr("&Module Manager..."), 0, onFileModuleManager);
+    add(tr("&Import Files..."), 0, onToolsImportFiles);
+    add(tr("Show &Translation Tools"), 0, onToolsTranslation, FL_MENU_TOGGLE);
+    add(tr("&Draft with AI..."), 0, onToolsDraftWithAi);
+    add(tr("&Agreed Words..."), 0, onToolsAgreedWords);
+    add(tr("&Settings..."), 0, onViewSettings);
+    add(tr("&Import Settings..."), 0, onToolsImportSettings);
+    add(tr("&Export Settings..."), 0, onToolsExportSettings);
+    menu = tr("&Help");
+    add(tr("&Help Topics"), FL_F + 1, onHelpSearch);
+    add(tr("&Translation Guide"), 0, onHelpTranslation);
+    add(tr("&About Verdad"), 0, onHelpAbout);
     updateTranslationMenu();
 }
 
@@ -3704,7 +3755,7 @@ void MainWindow::onToolsImportFiles(Fl_Widget* /*w*/, void* data) {
     ImportFilesDialog dialog(self);
     bool changed = dialog.runModal();
     if (changed) {
-        self->showTransientStatus("Updated imported files", 2.8);
+        self->showTransientStatus(tr("Updated imported files"), 2.8);
     }
 }
 
@@ -3816,26 +3867,26 @@ void MainWindow::onToolsImportSettings(Fl_Widget* /*w*/, void* data) {
     if (!self) return;
 
     const std::string path = file_dialogs::openFile(
-        "Import Settings", "ZIP Files\t*.{zip,ZIP}\nAll Files\t*");
+        tr("Import Settings"), tr("ZIP Files\t*.{zip,ZIP}\nAll Files\t*"));
     if (path.empty()) return;
 
-    int confirm = fl_choice("Import settings from \"%s\"?\n\n"
-                            "This will replace the current preferences, tags, and studypads, "
-                            "then reopen the imported study tabs.\n"
-                            "Unsaved studypad edits will be lost.",
-                            "Cancel",
-                            "Import",
+    int confirm = fl_choice(tr("Import settings from \"%s\"?\n\n"
+                               "This will replace the current preferences, tags, and studypads, "
+                               "then reopen the imported study tabs.\n"
+                               "Unsaved studypad edits will be lost."),
+                            tr("Cancel"),
+                            tr("Import"),
                             nullptr,
                             pathLeaf(path).c_str());
     if (confirm != 1) return;
 
     std::string errorMessage;
     if (!self->importSettingsArchive(path, errorMessage)) {
-        fl_alert("Failed to import settings:\n%s", errorMessage.c_str());
+        fl_alert(tr("Failed to import settings:\n%s"), errorMessage.c_str());
         return;
     }
 
-    self->showTransientStatus("Imported settings", 2.8);
+    self->showTransientStatus(tr("Imported settings"), 2.8);
 }
 
 void MainWindow::onToolsExportSettings(Fl_Widget* /*w*/, void* data) {
@@ -3843,18 +3894,19 @@ void MainWindow::onToolsExportSettings(Fl_Widget* /*w*/, void* data) {
     if (!self) return;
 
     const std::string chosen = file_dialogs::saveFile(
-        "Export Settings", "ZIP Files\t*.{zip,ZIP}\nAll Files\t*",
+        tr("Export Settings"), tr("ZIP Files\t*.{zip,ZIP}\nAll Files\t*"),
         "verdad_settings.zip", ".zip");
     if (chosen.empty()) return;
     const fs::path archivePath(chosen);
 
     std::string errorMessage;
     if (!self->exportSettingsArchive(archivePath.string(), errorMessage)) {
-        fl_alert("Failed to export settings:\n%s", errorMessage.c_str());
+        fl_alert(tr("Failed to export settings:\n%s"), errorMessage.c_str());
         return;
     }
 
-    self->showTransientStatus("Exported " + archivePath.filename().string(), 2.8);
+    self->showTransientStatus(
+        tr("Exported {name}", {{"name", archivePath.filename().string()}}), 2.8);
 }
 
 void MainWindow::onViewParallel(Fl_Widget* /*w*/, void* data) {
@@ -3892,19 +3944,21 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     std::vector<ModuleInfo> bibleModules =
         self->app_->swordManager().getBibleModules();
 
-    constexpr int dialogW = 720;
+    // Some languages need more room for the labels than English, and so does a large font.
+    const int labelW =
+        std::max(200, 200 * self->app_->appearanceSettings().appFontSize / 14);
+    const int dialogW = labelW + 550;
     constexpr int rowStep = 34;
     constexpr int tabsX = 12;
     constexpr int tabsY = 12;
     constexpr int tabsHeaderH = 28;
     constexpr int groupPadX = 20;
     constexpr int groupPadY = 18;
-    constexpr int labelW = 170;
     constexpr int fieldW = 470;
-    constexpr int fieldXOffset = 190;
+    const int fieldXOffset = labelW + 20;
     constexpr int spinnerW = 90;
 
-    int appearanceRowCount = 8;
+    int appearanceRowCount = 9;
     int bibleRowCount = 11;
     int dictionaryRowCount = 7 + static_cast<int>(languageCodes.size());
     int searchRowCount = 15;
@@ -3920,7 +3974,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     int buttonsY = tabsY + tabsH + 12;
     int dialogH = buttonsY + 44;
 
-    Fl_Double_Window* dlg = new Fl_Double_Window(dialogW, dialogH, "Settings");
+    Fl_Double_Window* dlg = new Fl_Double_Window(dialogW, dialogH, tr("Settings"));
     dlg->set_modal();
     dlg->begin();
 
@@ -3937,27 +3991,43 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     const std::vector<std::string> fonts = self->app_->systemFontFamilies();
 
     Fl_Group* appearanceTab =
-        new Fl_Group(groupX, groupY, groupW, groupH, "Appearance");
+        new Fl_Group(groupX, groupY, groupW, groupH, tr("Appearance"));
     appearanceTab->begin();
 
     int rowY = groupY + groupPadY;
-    Fl_Box* themeLabel = new Fl_Box(labelX, rowY, labelW, 24, "Theme:");
+    Fl_Box* languageLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Language:"));
+    languageLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    Fl_Choice* languageChoice = new Fl_Choice(fieldX, rowY, spinnerW + 120, 24);
+    languageChoice->add(tr("Same as the system"));
+    languageChoice->value(0);
+    std::vector<std::string> languages = availableLanguages(self->app_->languageDir());
+    for (const std::string& code : languages) {
+        const int item = languageChoice->add(languageOwnName(code).c_str());
+        if (code == current.language) languageChoice->value(item);
+    }
+    languages.insert(languages.begin(), "");
+    auto* languageNote = new Fl_Box(fieldX + spinnerW + 130, rowY, 250, 24,
+                                    tr("Changes after a restart"));
+    languageNote->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    rowY += rowStep;
+
+    Fl_Box* themeLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Theme:"));
     themeLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Choice* themeChoice = new Fl_Choice(fieldX, rowY, spinnerW + 40, 24);
-    themeChoice->add("Light");
-    themeChoice->add("Dark");
+    themeChoice->add(tr("Light"));
+    themeChoice->add(tr("Dark"));
     themeChoice->value(current.themeMode == VerdadApp::ThemeMode::Dark ? 1 : 0);
     rowY += rowStep;
 
-    Fl_Box* appFontLabel = new Fl_Box(labelX, rowY, labelW, 24, "Application font:");
+    Fl_Box* appFontLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Application font:"));
     appFontLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     auto* appFontChoice = new FilterableChoiceWidget(fieldX, rowY, fieldW, 24);
-    appFontChoice->setNoMatchesLabel("No matching fonts");
+    appFontChoice->setNoMatchesLabel(tr("No matching fonts"));
     appFontChoice->setItems(fonts);
     appFontChoice->setSelectedValue(current.appFontName);
     rowY += rowStep;
 
-    Fl_Box* appSizeLabel = new Fl_Box(labelX, rowY, labelW, 24, "Application size:");
+    Fl_Box* appSizeLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Application size:"));
     appSizeLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Spinner* appSizeSpinner = new Fl_Spinner(fieldX, rowY, spinnerW, 24);
     appSizeSpinner->minimum(8);
@@ -3966,15 +4036,15 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     appSizeSpinner->value(current.appFontSize);
     rowY += rowStep;
 
-    Fl_Box* textFontLabel = new Fl_Box(labelX, rowY, labelW, 24, "Text font:");
+    Fl_Box* textFontLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Text font:"));
     textFontLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     auto* textFontChoice = new FilterableChoiceWidget(fieldX, rowY, fieldW, 24);
-    textFontChoice->setNoMatchesLabel("No matching fonts");
+    textFontChoice->setNoMatchesLabel(tr("No matching fonts"));
     textFontChoice->setItems(fonts);
     textFontChoice->setSelectedValue(current.textFontFamily);
     rowY += rowStep;
 
-    Fl_Box* textSizeLabel = new Fl_Box(labelX, rowY, labelW, 24, "Text size:");
+    Fl_Box* textSizeLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Text size:"));
     textSizeLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Spinner* textSizeSpinner = new Fl_Spinner(fieldX, rowY, spinnerW, 24);
     textSizeSpinner->minimum(8);
@@ -3984,7 +4054,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     rowY += rowStep;
 
     Fl_Box* textLineHeightLabel =
-        new Fl_Box(labelX, rowY, labelW, 24, "Pane line height:");
+        new Fl_Box(labelX, rowY, labelW, 24, tr("Pane line height:"));
     textLineHeightLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Spinner* textLineHeightSpinner = new Fl_Spinner(fieldX, rowY, spinnerW, 24);
     textLineHeightSpinner->minimum(1.0);
@@ -3994,7 +4064,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     rowY += rowStep;
 
     Fl_Box* browserSpacingLabel =
-        new Fl_Box(labelX, rowY, labelW, 24, "Browser line spacing:");
+        new Fl_Box(labelX, rowY, labelW, 24, tr("Browser line spacing:"));
     browserSpacingLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Spinner* browserSpacingSpinner = new Fl_Spinner(fieldX, rowY, spinnerW, 24);
     browserSpacingSpinner->minimum(0);
@@ -4003,7 +4073,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     browserSpacingSpinner->value(current.browserLineSpacing);
     rowY += rowStep;
 
-    Fl_Box* hoverLabel = new Fl_Box(labelX, rowY, labelW, 24, "Hover delay (ms):");
+    Fl_Box* hoverLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Hover delay (ms):"));
     hoverLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Spinner* hoverDelaySpinner = new Fl_Spinner(fieldX, rowY, spinnerW, 24);
     hoverDelaySpinner->minimum(100);
@@ -4015,13 +4085,13 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     appearanceTab->end();
 
     Fl_Group* bibleTab =
-        new Fl_Group(groupX, groupY, groupW, groupH, "Bible");
+        new Fl_Group(groupX, groupY, groupW, groupH, tr("Bible"));
     bibleTab->begin();
 
     rowY = groupY + groupPadY;
     auto* bibleHelp = new Fl_Box(
         labelX, rowY, groupW - (groupPadX * 2), 24,
-        "The toolbar Bible stays first; companions are added in this order.");
+        tr("The toolbar Bible stays first; companions are added in this order."));
     bibleHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     rowY += rowStep;
 
@@ -4037,10 +4107,10 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         VerdadApp::BibleSettings::kMaxDefaultParallelCompanions;
     for (size_t i = 0; i < maxDefaultParallel; ++i) {
         auto* label = new Fl_Box(labelX, rowY, labelW, 24);
-        label->copy_label(("Parallel " + std::to_string(i + 2) + ":").c_str());
+        label->copy_label(tr("Parallel {number}:", {{"number", std::to_string(i + 2)}}).c_str());
         label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         auto* choice = new WrappingChoice(fieldX, rowY, fieldW, 24);
-        choice->add("(None)");
+        choice->add(tr("(None)"));
         for (const auto& module : bibleModules) {
             choice->add(module_choice::escapeMenuLabel(
                 module_choice::formatLabel(module)).c_str());
@@ -4055,33 +4125,33 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             }
         }
         choice->tooltip(i < VerdadApp::BibleSettings::kMaxInterlinearCompanions
-                            ? "Default companion for parallel and interlinear views"
-                            : "Default companion for parallel view");
+                            ? tr("Default companion for parallel and interlinear views")
+                            : tr("Default companion for parallel view"));
         defaultParallelChoices.push_back(choice);
         rowY += rowStep;
     }
 
     auto* interlinearHelp = new Fl_Box(
         labelX, rowY, groupW - (groupPadX * 2), 24,
-        "Interlinear view uses the toolbar Bible and parallels 2 through 4.");
+        tr("Interlinear view uses the toolbar Bible and parallels 2 through 4."));
     interlinearHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     rowY += rowStep;
 
     const auto& currentOptions = self->app_->optionDisplaySettings();
     ColorSettingControl defaultTagColorControl;
     defaultTagColorControl.color = currentOptions.defaultTagColor;
-    defaultTagColorControl.options.title = "Default Tag Color";
+    defaultTagColorControl.options.title = tr("Default Tag Color");
     ColorSettingControl defaultHighlightControl;
     defaultHighlightControl.color = currentOptions.defaultTagHighlightColor;
-    defaultHighlightControl.options.title = "Default Highlight Color";
-    defaultHighlightControl.options.emptyChoiceLabel = "None";
+    defaultHighlightControl.options.title = tr("Default Highlight Color");
+    defaultHighlightControl.options.emptyChoiceLabel = tr("None");
 
     auto addColorRow = [&](const char* labelText, ColorSettingControl& control,
                            const char* tooltip) {
         auto* label = new Fl_Box(labelX, rowY, labelW, 24, labelText);
         label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         control.swatch = new Fl_Box(fieldX, rowY + 2, 36, 20);
-        auto* button = new Fl_Button(fieldX + 44, rowY, 90, 24, "Choose...");
+        auto* button = new Fl_Button(fieldX + 44, rowY, 90, 24, tr("Choose..."));
         button->callback(ColorSettingControl::onChoose, &control);
         button->tooltip(tooltip);
         control.name = new Fl_Box(fieldX + 142, rowY, 160, 24);
@@ -4089,41 +4159,41 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         control.sync();
         rowY += rowStep;
     };
-    addColorRow("Default tag color:", defaultTagColorControl,
-                "Marker color for tags whose color is set to Default");
-    addColorRow("Default highlight:", defaultHighlightControl,
-                "Highlight color for tags whose color is set to Default");
+    addColorRow(tr("Default tag color:"), defaultTagColorControl,
+                tr("Marker color for tags whose color is set to Default"));
+    addColorRow(tr("Default highlight:"), defaultHighlightControl,
+                tr("Highlight color for tags whose color is set to Default"));
     auto* tagColorHelp = new Fl_Box(
         labelX, rowY, groupW - (groupPadX * 2), 24,
-        "Tag defaults apply to every tag whose color is set to Default.");
+        tr("Tag defaults apply to every tag whose color is set to Default."));
     tagColorHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
     growAt(bibleTab, fieldX + 310, groupY + groupH - 6, 150, 4);
     bibleTab->end();
 
     Fl_Group* dictionariesTab =
-        new Fl_Group(groupX, groupY, groupW, groupH, "Dictionaries");
+        new Fl_Group(groupX, groupY, groupW, groupH, tr("Dictionaries"));
     dictionariesTab->begin();
 
     rowY = groupY + groupPadY;
-    Fl_Box* greekDictLabel = new Fl_Box(labelX, rowY, labelW, 24, "Greek Strong's dict:");
+    Fl_Box* greekDictLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Greek Strong's dict:"));
     greekDictLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Choice* greekDictChoice = new WrappingChoice(fieldX, rowY, fieldW, 24);
     bool hasGreekPreviewDictionaries = populateChoiceWithItems(
         greekDictChoice,
         greekDictionaryModules,
         self->app_->preferredPreviewDictionary('G'),
-        "No Greek dictionaries installed");
+        tr("No Greek dictionaries installed"));
     rowY += rowStep;
 
-    Fl_Box* hebrewDictLabel = new Fl_Box(labelX, rowY, labelW, 24, "Hebrew Strong's dict:");
+    Fl_Box* hebrewDictLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Hebrew Strong's dict:"));
     hebrewDictLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Choice* hebrewDictChoice = new WrappingChoice(fieldX, rowY, fieldW, 24);
     bool hasHebrewPreviewDictionaries = populateChoiceWithItems(
         hebrewDictChoice,
         hebrewDictionaryModules,
         self->app_->preferredPreviewDictionary('H'),
-        "No Hebrew dictionaries installed");
+        tr("No Hebrew dictionaries installed"));
     rowY += rowStep;
 
     struct LanguageRow {
@@ -4139,13 +4209,13 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         auto* label = new Fl_Box(labelX, rowY, labelW, 24);
         label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
         label->copy_label(labelText.c_str());
-        label->copy_tooltip(("Dictionary for words in " +
-                             languageDisplayName(code)).c_str());
+        label->copy_tooltip(tr("Dictionary for words in {language}",
+                               {{"language", languageDisplayName(code)}}).c_str());
 
         auto* choice = new WrappingChoice(fieldX, rowY, fieldW, 24);
         std::vector<std::string> modules = self->app_->wordDictionaryModules(code);
-        std::string emptyLabel = "No " + languageDisplayName(code) +
-                                 " dictionaries installed";
+        std::string emptyLabel = tr("No {language} dictionaries installed",
+                                    {{"language", languageDisplayName(code)}});
         bool hasChoices = populateChoiceWithItems(
             choice,
             modules,
@@ -4161,14 +4231,14 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         rowY,
         groupW - (groupPadX * 2),
         24,
-        "Show offline English translations on word hover");
+        tr("Show offline English translations on word hover"));
     offlineTranslationCheck->value(currentOfflineTranslation.enabled ? 1 : 0);
     rowY += rowStep;
 
     constexpr int dictionaryButtonW = 70;
     constexpr int dictionaryButtonGap = 8;
     Fl_Box* offlineDirectoryLabel =
-        new Fl_Box(labelX, rowY, labelW, 24, "Dictionary folder:");
+        new Fl_Box(labelX, rowY, labelW, 24, tr("Dictionary folder:"));
     offlineDirectoryLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     const int dictionaryInputW = fieldW - (dictionaryButtonW * 2) -
                                  (dictionaryButtonGap * 2);
@@ -4180,14 +4250,14 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         rowY,
         dictionaryButtonW,
         24,
-        "Browse");
+        tr("Browse"));
     auto* offlineRescanButton = new Fl_Button(
         fieldX + dictionaryInputW + dictionaryButtonGap + dictionaryButtonW +
             dictionaryButtonGap,
         rowY,
         dictionaryButtonW,
         24,
-        "Rescan");
+        tr("Rescan"));
     rowY += rowStep;
 
     auto* offlineDetectedBox = new Fl_Box(
@@ -4224,7 +4294,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             if (!state || !state->directoryInput) return;
 
             const std::string folder = file_dialogs::chooseFolder(
-                "Choose Offline Dictionary Folder", state->directoryInput->value());
+                tr("Choose Offline Dictionary Folder"), state->directoryInput->value());
             if (!folder.empty()) state->directoryInput->value(folder.c_str());
         },
         &offlineTranslationUiState);
@@ -4249,52 +4319,49 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     dictionariesTab->end();
 
     Fl_Group* searchTab =
-        new Fl_Group(groupX, groupY, groupW, groupH, "Search");
+        new Fl_Group(groupX, groupY, groupW, groupH, tr("Search"));
     searchTab->begin();
 
     rowY = groupY + groupPadY;
     auto* assistanceLabel = new Fl_Box(
-        labelX, rowY, labelW, 24, "Default assistance:");
+        labelX, rowY, labelW, 24, tr("Default assistance:"));
     assistanceLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     auto* assistanceChoice = new WrappingChoice(fieldX, rowY, 190, 24);
-    assistanceChoice->add("Exact");
-    assistanceChoice->add("Spelling");
-    assistanceChoice->add("Synonyms");
-    assistanceChoice->add("Smart");
+    assistanceChoice->add(tr("Exact"));
+    assistanceChoice->add(tr("Spelling"));
+    assistanceChoice->add(tr("Synonyms"));
+    assistanceChoice->add(tr("Smart"));
     assistanceChoice->value(static_cast<int>(currentSearch.assistanceMode));
     rowY += rowStep;
 
     auto* resultSortLabel = new Fl_Box(
-        labelX, rowY, labelW, 24, "Default result order:");
+        labelX, rowY, labelW, 24, tr("Default result order:"));
     resultSortLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     auto* resultSortChoice = new WrappingChoice(fieldX, rowY, 190, 24);
-    resultSortChoice->add("Relevance");
-    resultSortChoice->add("Canonical");
-    resultSortChoice->add("By module");
+    resultSortChoice->add(tr("Relevance"));
+    resultSortChoice->add(tr("Canonical"));
+    resultSortChoice->add(tr("By module"));
     resultSortChoice->value(static_cast<int>(currentSearch.resultSort));
     rowY += rowStep;
 
     auto* semanticEnabledCheck = new Fl_Check_Button(
         labelX, rowY, groupW - (groupPadX * 2), 24,
-        "Use semantic retrieval when a verified model pack and index are ready");
+        tr("Use semantic retrieval when a verified model pack and index are ready"));
     semanticEnabledCheck->value(currentSearch.semanticSearchEnabled ? 1 : 0);
     rowY += rowStep;
 
     SemanticSearchService* semanticService = self->app_->semanticSearch();
-    std::string semanticStatus = "Model: Not installed. Enhanced BM25 and Bible topics remain active.";
-    if (semanticService) {
-        semanticStatus = std::string("Model: ") +
-            semanticPackStateLabel(semanticService->state()) + ". " +
-            semanticService->statusMessage();
-    }
+    std::string semanticStatus =
+        tr("Model: Not installed. Enhanced BM25 and Bible topics remain active.");
+    if (semanticService) semanticStatus = semanticModelText(*semanticService);
     auto* semanticStatusBox = new Fl_Box(
-        labelX, rowY, groupW - (groupPadX * 2), 24);
-    semanticStatusBox->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+        labelX, rowY - 6, groupW - (groupPadX * 2), 36);
+    semanticStatusBox->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     semanticStatusBox->copy_label(semanticStatus.c_str());
     rowY += rowStep;
 
     SearchIndexer* searchIndexer = self->app_->searchIndexer();
-    std::string generatedIndexStatus = "Semantic index status is being checked.";
+    std::string generatedIndexStatus = tr("Semantic index status is being checked.");
     auto* generatedIndexStatusBox = new Fl_Box(
         labelX, rowY, groupW - (groupPadX * 2), 24);
     generatedIndexStatusBox->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
@@ -4302,12 +4369,13 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     rowY += rowStep;
 
     auto* referenceLabel = new Fl_Box(
-        labelX, rowY, labelW, 24, "Reference Bibles:");
+        labelX, rowY, labelW, 24, tr("Reference Bibles:"));
     referenceLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     auto* semanticReferenceBrowser = new Fl_Check_Browser(
         fieldX, rowY, fieldW, (rowStep * 4) - 8);
     semanticReferenceBrowser->tooltip(
-        "Select at most one reference Bible for each language. Only selected languages build vector indexes.");
+        tr("Select at most one reference Bible for each language. Only selected languages build "
+           "vector indexes."));
 
     struct SemanticReferenceRow {
         std::string language;
@@ -4325,19 +4393,20 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                 language, module.name);
             switch (status.state) {
             case SearchIndexer::SemanticIndexBuildState::Ready:
-                label += " [ready]";
+                label += std::string(" [") + tr("ready") + "]";
                 break;
             case SearchIndexer::SemanticIndexBuildState::Building:
-                label += " [building " + std::to_string(status.percent) + "%]";
+                label += " [" + tr("building {percent}%",
+                                   {{"percent", std::to_string(status.percent)}}) + "]";
                 break;
             case SearchIndexer::SemanticIndexBuildState::Queued:
-                label += " [queued]";
+                label += std::string(" [") + tr("queued") + "]";
                 break;
             case SearchIndexer::SemanticIndexBuildState::Incomplete:
-                label += " [incomplete]";
+                label += std::string(" [") + tr("incomplete") + "]";
                 break;
             case SearchIndexer::SemanticIndexBuildState::Error:
-                label += " [error]";
+                label += std::string(" [") + tr("error") + "]";
                 break;
             case SearchIndexer::SemanticIndexBuildState::NotBuilt:
                 break;
@@ -4377,18 +4446,18 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
 
     auto* semanticHelp = new Fl_Box(
         labelX, rowY, groupW - (groupPadX * 2), 54,
-        "Without the optional pack, Smart search uses enhanced BM25 plus Nave/TSK. "
-        "Upstream model files are not directly installable; create the verified ZIP "
-        "with tools/semantic/build_linux_pack.py.");
+        tr("Without the optional pack, Smart search uses enhanced BM25 plus Nave/TSK. "
+           "Upstream model files are not directly installable; create the verified ZIP "
+           "with tools/semantic/build_linux_pack.py."));
     semanticHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     rowY += 60;
 
     auto* semanticDownloadButton = new Fl_Button(
-        fieldX, rowY, 155, 26, "Model source...");
+        fieldX, rowY, 155, 26, tr("Model source..."));
     auto* semanticInstallButton = new Fl_Button(
-        fieldX + 165, rowY, 135, 26, "Install from file...");
+        fieldX + 165, rowY, 135, 26, tr("Install from file..."));
     auto* semanticRemoveButton = new Fl_Button(
-        fieldX + 310, rowY, 85, 26, "Remove");
+        fieldX + 310, rowY, 85, 26, tr("Remove"));
     if (!semanticService ||
         semanticService->packManager().state() == SemanticPackState::NotInstalled) {
         semanticRemoveButton->deactivate();
@@ -4421,17 +4490,19 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                 "https://huggingface.co/intfloat/multilingual-e5-small/tree/main/onnx");
         });
     semanticDownloadButton->tooltip(
-        "Open the upstream model files. Verdad requires the ZIP produced by tools/semantic/build_linux_pack.py.");
+        tr("Open the upstream model files. Verdad requires the ZIP produced by "
+           "tools/semantic/build_linux_pack.py."));
     semanticInstallButton->callback(
         [](Fl_Widget*, void* data) {
             auto* state = static_cast<SemanticPackUiState*>(data);
             if (!state || !state->service) return;
             if (state->indexer && state->indexer->hasSemanticIndexWork()) {
-                fl_message("Cancel the current semantic index build before replacing the model pack.");
+                fl_message("%s", tr("Cancel the current semantic index build before replacing "
+                                    "the model pack."));
                 return;
             }
             const std::string packPath = file_dialogs::openFile(
-                "Install Semantic Search Pack", "Semantic pack\t*.zip");
+                tr("Install Semantic Search Pack"), tr("Semantic pack\t*.zip"));
             if (packPath.empty()) return;
 
             std::string tempDir = makeUniqueTempDir("verdad-semantic-pack-");
@@ -4440,7 +4511,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                     std::error_code cleanupError;
                     fs::remove_all(tempDir, cleanupError);
                 }
-                fl_alert("Unable to extract the semantic search pack.");
+                fl_alert("%s", tr("Unable to extract the semantic search pack."));
                 return;
             }
             fs::path packRoot(tempDir);
@@ -4464,21 +4535,15 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                 return;
             }
             if (!state->service->reloadInstalledPack(error)) {
-                fl_alert("The pack was verified, but its worker could not start:\n%s",
+                fl_alert(tr("The pack was verified, but its worker could not start:\n%s"),
                          error.c_str());
             }
             if (state->indexer) state->indexer->clearSemanticIndexBuildStatus();
-            const std::string message = std::string("Model: ") +
-                semanticPackStateLabel(state->service->state()) + ". " +
-                state->service->statusMessage();
-            state->status->copy_label(message.c_str());
+            state->status->copy_label(semanticModelText(*state->service).c_str());
             state->status->redraw();
-            const std::string indexMessage = std::string("Nave topics: ") +
-                (state->indexer && state->indexer->topicIndexAvailable()
-                     ? "Ready (" : "Not available (") +
-                formatStorageSize(state->indexer ? state->indexer->topicIndexBytes() : 0) +
-                "). Semantic indexes: " +
-                formatStorageSize(state->service->indexBytes()) + ".";
+            const std::string indexMessage = topicIndexText(state->indexer) + " " +
+                tr("Semantic indexes: {size}.",
+                   {{"size", formatStorageSize(state->service->indexBytes())}});
             state->indexStatus->copy_label(indexMessage.c_str());
             state->indexStatus->redraw();
             state->removeButton->activate();
@@ -4492,11 +4557,12 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             auto* state = static_cast<SemanticPackUiState*>(data);
             if (!state || !state->service) return;
             if (state->indexer && state->indexer->hasSemanticIndexWork()) {
-                fl_message("Cancel the semantic index build before removing the model pack.");
+                fl_message("%s",
+                           tr("Cancel the semantic index build before removing the model pack."));
                 return;
             }
-            if (fl_choice("Remove the semantic model pack and generated indexes?",
-                          "Cancel", "Remove", nullptr) != 1) return;
+            if (fl_choice("%s", tr("Cancel"), tr("Remove"), nullptr,
+                          tr("Remove the semantic model pack and generated indexes?")) != 1) return;
             std::string error;
             state->service->deactivatePack();
             if (!state->service->removeIndexes(error) ||
@@ -4505,16 +4571,10 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                 return;
             }
             if (state->indexer) state->indexer->clearSemanticIndexBuildStatus();
-            const std::string message = std::string("Model: ") +
-                semanticPackStateLabel(state->service->state()) + ". " +
-                state->service->statusMessage();
-            state->status->copy_label(message.c_str());
+            state->status->copy_label(semanticModelText(*state->service).c_str());
             state->status->redraw();
-            const std::string indexMessage = std::string("Nave topics: ") +
-                (state->indexer && state->indexer->topicIndexAvailable()
-                     ? "Ready (" : "Not available (") +
-                formatStorageSize(state->indexer ? state->indexer->topicIndexBytes() : 0) +
-                "). Semantic indexes: none.";
+            const std::string indexMessage =
+                topicIndexText(state->indexer) + " " + tr("Semantic indexes: none.");
             state->indexStatus->copy_label(indexMessage.c_str());
             state->indexStatus->redraw();
             state->removeButton->deactivate();
@@ -4524,9 +4584,9 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     rowY += rowStep;
 
     auto* semanticBuildButton = new Fl_Button(
-        fieldX, rowY, 155, 26, "Build indexes");
+        fieldX, rowY, 155, 26, tr("Build indexes"));
     auto* semanticCancelBuildButton = new Fl_Button(
-        fieldX + 165, rowY, 135, 26, "Cancel build");
+        fieldX + 165, rowY, 135, 26, tr("Cancel build"));
     semanticPackUiState.buildButton = semanticBuildButton;
     semanticPackUiState.cancelBuildButton = semanticCancelBuildButton;
     semanticCancelBuildButton->deactivate();
@@ -4540,7 +4600,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             state->indexer->cancelSemanticIndexBuild();
             if (state->indexStatus) {
                 state->indexStatus->copy_label(
-                    "Semantic index: Cancelling; completed-book progress will be retained.");
+                    tr("Semantic index: Cancelling; completed-book progress will be retained."));
                 state->indexStatus->redraw();
             }
         },
@@ -4564,14 +4624,14 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
                 }
             }
             if (selected.empty()) {
-                fl_alert("Select at least one reference Bible first.");
+                fl_alert("%s", tr("Select at least one reference Bible first."));
                 return;
             }
 
             std::string error;
             if (!state->service->runtimeReady() &&
                 !state->service->reloadInstalledPack(error)) {
-                fl_alert("The semantic worker is unavailable:\n%s", error.c_str());
+                fl_alert(tr("The semantic worker is unavailable:\n%s"), error.c_str());
                 return;
             }
             state->service->setReferenceModules(references);
@@ -4584,10 +4644,10 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             }
             if (queued == 0) {
                 state->indexStatus->copy_label(
-                    "Semantic index: All selected reference Bibles are already ready.");
+                    tr("Semantic index: All selected reference Bibles are already ready."));
             } else {
                 state->indexStatus->copy_label(
-                    "Semantic index build queued. It will continue after Settings closes.");
+                    tr("Semantic index build queued. It will continue after Settings closes."));
             }
             state->indexStatus->redraw();
             state->buildButton->deactivate();
@@ -4602,13 +4662,14 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
 
         const SemanticPackState packState =
             semanticService->packManager().state();
-        std::string modelMessage = std::string("Model pack: ") +
-            semanticPackStateLabel(packState) + ". " +
-            semanticService->packManager().statusMessage();
+        std::string modelMessage =
+            tr("Model pack: {state}. {details}",
+               {{"state", semanticPackStateLabel(packState)},
+                {"details", semanticService->packManager().statusMessage()}});
         if (packState == SemanticPackState::Ready &&
             !semanticService->runtimeReady()) {
-            modelMessage += " Worker unavailable: " +
-                            semanticService->statusMessage();
+            modelMessage += " " + tr("Worker unavailable: {problem}",
+                                     {{"problem", semanticService->statusMessage()}});
         }
         semanticStatusBox->copy_label(modelMessage.c_str());
         semanticStatusBox->redraw();
@@ -4661,53 +4722,47 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         std::string indexMessage;
         const std::string stored = formatStorageSize(semanticService->indexBytes());
         const bool working = searchIndexer->hasSemanticIndexWork();
+        const TextValues counts = {{"ready", std::to_string(readyCount)},
+                                   {"all", std::to_string(selectedCount)},
+                                   {"size", stored}};
         if (!active.moduleName.empty()) {
-            indexMessage = "Semantic: Building " + active.moduleName + "/" +
-                           active.language + ": " +
-                           std::to_string(active.percent) + "% (" + stored +
-                           " stored).";
+            indexMessage = tr("Semantic: Building {module}: {percent}% ({size} stored).",
+                              {{"module", active.moduleName + "/" + active.language},
+                               {"percent", std::to_string(active.percent)},
+                               {"size", stored}});
         } else if (!failed.error.empty()) {
             std::string shortError = failed.error;
             if (shortError.size() > 60) shortError.resize(60);
-            indexMessage = "Semantic: Error " + failed.moduleName + "/" +
-                           failed.language + ": " + shortError;
+            indexMessage = tr("Semantic: Error {module}: {problem}",
+                              {{"module", failed.moduleName + "/" + failed.language},
+                               {"problem", shortError}});
         } else if (working && selectedCount == 0) {
-            indexMessage = "Semantic: Build queued (" + stored + " stored).";
+            indexMessage = tr("Semantic: Build queued ({size} stored).", counts);
         } else if (selectedCount == 0) {
-            indexMessage = "Semantic: Not configured (" + stored + " stored).";
+            indexMessage = tr("Semantic: Not configured ({size} stored).", counts);
         } else if (readyCount == selectedCount) {
             if (selectedCount == 1) {
                 for (size_t i = 0; i < semanticReferenceRows.size(); ++i) {
                     if (semanticReferenceBrowser->checked(static_cast<int>(i) + 1)) {
-                        indexMessage = "Semantic: Ready " +
-                            semanticReferenceRows[i].module + "/" +
-                            semanticReferenceRows[i].language + " (" + stored + ").";
+                        indexMessage = tr("Semantic: Ready {module} ({size}).",
+                                          {{"module", semanticReferenceRows[i].module + "/" +
+                                                          semanticReferenceRows[i].language},
+                                           {"size", stored}});
                         break;
                     }
                 }
             } else {
-                indexMessage = "Semantic: Ready (" +
-                               std::to_string(readyCount) + " of " +
-                               std::to_string(selectedCount) + ", " + stored + ").";
+                indexMessage = tr("Semantic: Ready ({ready} of {all}, {size}).", counts);
             }
         } else if (queued) {
-            indexMessage = "Semantic: Queued (" +
-                           std::to_string(readyCount) + " of " +
-                           std::to_string(selectedCount) + " ready).";
+            indexMessage = tr("Semantic: Queued ({ready} of {all} ready).", counts);
         } else if (incomplete) {
-            indexMessage = "Semantic: Incomplete (" +
-                           std::to_string(readyCount) + " of " +
-                           std::to_string(selectedCount) + " ready; " + stored +
-                           " stored).";
+            indexMessage = tr("Semantic: Incomplete ({ready} of {all} ready; {size} stored).",
+                              counts);
         } else {
-            indexMessage = "Semantic: Not ready (" +
-                           std::to_string(readyCount) + " of " +
-                           std::to_string(selectedCount) + "; " + stored + " stored).";
+            indexMessage = tr("Semantic: Not ready ({ready} of {all}; {size} stored).", counts);
         }
-        const std::string naveMessage = std::string("Nave: ") +
-            (searchIndexer->topicIndexAvailable() ? "Ready (" : "Not available (") +
-            formatStorageSize(searchIndexer->topicIndexBytes()) + "). ";
-        indexMessage = naveMessage + indexMessage;
+        indexMessage = topicIndexText(searchIndexer) + " " + indexMessage;
         generatedIndexStatusBox->copy_label(indexMessage.c_str());
         generatedIndexStatusBox->redraw();
 
@@ -4737,11 +4792,11 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     searchTab->end();
 
     Fl_Group* editorTab =
-        new Fl_Group(groupX, groupY, groupW, groupH, "Editor");
+        new Fl_Group(groupX, groupY, groupW, groupH, tr("Editor"));
     editorTab->begin();
 
     rowY = groupY + groupPadY;
-    Fl_Box* indentLabel = new Fl_Box(labelX, rowY, labelW, 24, "Editor tab width:");
+    Fl_Box* indentLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Editor tab width:"));
     indentLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Spinner* indentSpinner = new Fl_Spinner(fieldX, rowY, spinnerW, 24);
     indentSpinner->minimum(1);
@@ -4751,7 +4806,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     rowY += rowStep;
 
     Fl_Box* editorLineHeightLabel =
-        new Fl_Box(labelX, rowY, labelW, 24, "Studypad line height:");
+        new Fl_Box(labelX, rowY, labelW, 24, tr("Studypad line height:"));
     editorLineHeightLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     Fl_Spinner* editorLineHeightSpinner =
         new Fl_Spinner(fieldX, rowY, spinnerW, 24);
@@ -4764,18 +4819,18 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     editorTab->end();
 
     Fl_Group* dataTab =
-        new Fl_Group(groupX, groupY, groupW, groupH, "Data");
+        new Fl_Group(groupX, groupY, groupW, groupH, tr("Data"));
     dataTab->begin();
 
     rowY = groupY + groupPadY;
-    Fl_Box* userDataDirLabel = new Fl_Box(labelX, rowY, labelW, 24, "User data folder:");
+    Fl_Box* userDataDirLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("User data folder:"));
     userDataDirLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     constexpr int browseButtonW = 68;
     Fl_Input* userDataDirInput =
         new Fl_Input(fieldX, rowY, fieldW - browseButtonW - 8, 24);
     userDataDirInput->value(currentUserDataDir.c_str());
     Fl_Button* userDataBrowseButton =
-        new Fl_Button(fieldX + fieldW - browseButtonW, rowY, browseButtonW, 24, "Browse");
+        new Fl_Button(fieldX + fieldW - browseButtonW, rowY, browseButtonW, 24, tr("Browse"));
 
     growAt(dataTab, fieldX + 200, groupY + groupH - 6, 100, 4);
     dataTab->end();
@@ -4785,9 +4840,9 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     tabs->resizable(appearanceTab);
 
     auto* buttons = new Fl_Group(tabsX, buttonsY, dialogW - (tabsX * 2), 28);
-    Fl_Button* cancelBtn = new Fl_Button(dialogW - tabsX - 188, buttonsY, 90, 28, "Cancel");
+    Fl_Button* cancelBtn = new Fl_Button(dialogW - tabsX - 188, buttonsY, 90, 28, tr("Cancel"));
     Fl_Return_Button* applyBtn =
-        new Fl_Return_Button(dialogW - tabsX - 90, buttonsY, 90, 28, "OK");
+        new Fl_Return_Button(dialogW - tabsX - 90, buttonsY, 90, 28, tr("OK"));
     buttons->end();
     growAt(buttons, tabsX, buttonsY, 20, 28);
     dlg->resizable(tabs);
@@ -4825,7 +4880,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             if (!st || !st->input) return;
 
             const std::string folder = file_dialogs::chooseFolder(
-                "Choose User Data Folder", st->input->value());
+                tr("Choose User Data Folder"), st->input->value());
             if (!folder.empty()) st->input->value(folder.c_str());
         },
         browseState);
@@ -4833,6 +4888,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     dlg->end();
     new WindowSizeKeeper(*dlg, *self->app_, "settings");
     ui_font::applyCurrentAppUiFont(dlg);
+    fitButtons(*dlg);
     dlg->show();
     while (dlg->shown()) {
         Fl::wait(0.25);
@@ -4854,13 +4910,14 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             trimCopy(userDataDirInput->value() ? userDataDirInput->value() : "");
 
         if (requestedUserDataDir.empty()) {
-            fl_alert("Choose a user data folder.");
+            fl_alert("%s", tr("Choose a user data folder."));
             delete browseState;
             delete state;
             delete dlg;
             return;
         }
 
+        updated.language = languages[static_cast<size_t>(std::max(0, languageChoice->value()))];
         updated.themeMode =
             (themeChoice->value() == 1)
                 ? VerdadApp::ThemeMode::Dark
@@ -4957,11 +5014,8 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             VerdadApp::UserDataDirectoryMode dataMode =
                 VerdadApp::UserDataDirectoryMode::CopyCurrentData;
             if (self->app_->userDataDirectoryHasData(requestedUserDataDir)) {
-                int choice = fl_choice(
-                    "The selected folder already contains Verdad user data.",
-                    "Cancel",
-                    "Use Existing",
-                    "Replace");
+                int choice = fl_choice("%s", tr("Cancel"), tr("Use Existing"), tr("Replace"),
+                                       tr("The selected folder already contains Verdad user data."));
                 if (choice == 0) {
                     delete browseState;
                     delete state;
@@ -5002,7 +5056,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             if (self->translation_) self->translation_->start();
             self->refresh();
             self->resetUserDataMonitorSnapshot();
-            self->showTransientStatus("User data folder updated.", 3.0);
+            self->showTransientStatus(tr("User data folder updated."), 3.0);
         }
 
         self->app_->setPreviewDictionarySettings(updatedPreview);
@@ -5082,7 +5136,7 @@ void MainWindow::onHelpTopicSelect(Fl_Widget* /*w*/, void* data) {
 
 void MainWindow::showHelpWindow(const std::string& file, const std::string& topic) {
     if (!searchHelpWindow_) {
-        searchHelpWindow_ = new Fl_Double_Window(980, 680, "Help Topics");
+        searchHelpWindow_ = new Fl_Double_Window(980, 680, tr("Help Topics"));
         searchHelpWindow_->begin();
 
         searchHelpTopicBrowser_ = new Fl_Hold_Browser(10, 10, 270, 626);
@@ -5112,7 +5166,7 @@ void MainWindow::showHelpWindow(const std::string& file, const std::string& topi
                 }
             });
 
-        auto* closeBtn = new Fl_Return_Button(880, 646, 90, 24, "Close");
+        auto* closeBtn = new Fl_Return_Button(880, 646, 90, 24, tr("Close"));
         closeBtn->callback(
             [](Fl_Widget* w, void* /*data*/) {
                 if (w && w->window()) w->window()->hide();
@@ -5130,9 +5184,7 @@ void MainWindow::showHelpWindow(const std::string& file, const std::string& topi
         new WindowSizeKeeper(*searchHelpWindow_, *app_, "help");
     }
 
-    searchHelpDocumentHtml_ = readFileOrFallback(
-        app_->getDataDir() + "/" + file,
-        kFallbackHelpHtml);
+    searchHelpDocumentHtml_ = readHelpPage(app_->getDataDir(), file);
     searchHelpTopics_ = parseHelpTopics(searchHelpDocumentHtml_);
 
     if (searchHelpTopicBrowser_) {
@@ -5144,8 +5196,8 @@ void MainWindow::showHelpWindow(const std::string& file, const std::string& topi
     if (searchHelpHtml_) {
         searchHelpHtml_->setHtml(searchHelpDocumentHtml_);
     }
-    searchHelpWindow_->copy_label(file == kTranslationGuideFile ? "Translation Guide"
-                                                                : "Help Topics");
+    searchHelpWindow_->copy_label(file == kTranslationGuideFile ? tr("Translation Guide")
+                                                                : tr("Help Topics"));
     if (appearanceApplied_ && searchHelpWindow_) {
         Fl_Font boldFont = app_ ? app_->boldFltkFont(lastAppliedAppFont_)
                                 : lastAppliedAppFont_;
@@ -5176,7 +5228,7 @@ void MainWindow::onHelpAbout(Fl_Widget* /*w*/, void* data) {
     constexpr int kDialogH = 446;
     constexpr int kIconSize = 192;
 
-    Fl_Double_Window dialog(kDialogW, kDialogH, "About Verdad");
+    Fl_Double_Window dialog(kDialogW, kDialogH, tr("About Verdad"));
     dialog.set_modal();
     dialog.begin();
 
@@ -5193,12 +5245,13 @@ void MainWindow::onHelpAbout(Fl_Widget* /*w*/, void* data) {
         }
     }
 
-    Fl_Box titleBox(20, 220, kDialogW - 40, 30, "Verdad Bible Study");
+    Fl_Box titleBox(20, 220, kDialogW - 40, 30, tr("Verdad Bible Study"));
     titleBox.box(FL_NO_BOX);
     titleBox.align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
     titleBox.labelsize(24);
 
-    const std::string versionLabel = std::string("Version ") + build_config::kVersion;
+    const std::string versionLabel =
+        tr("Version {number}", {{"number", build_config::kVersion}});
     Fl_Box versionBox(20, 252, kDialogW - 40, 22, versionLabel.c_str());
     versionBox.box(FL_NO_BOX);
     versionBox.align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
@@ -5206,10 +5259,10 @@ void MainWindow::onHelpAbout(Fl_Widget* /*w*/, void* data) {
 
     Fl_Box detailsBox(
         44, 286, kDialogW - 88, 68,
-        "A Bible study application using:\n"
-        "FLTK for the user interface\n"
-        "litehtml for XHTML rendering\n"
-        "SWORD library for Bible modules");
+        tr("A Bible study application using:\n"
+           "FLTK for the user interface\n"
+           "litehtml for XHTML rendering\n"
+           "SWORD library for Bible modules"));
     detailsBox.box(FL_NO_BOX);
     detailsBox.align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
     detailsBox.labelsize(14);
@@ -5221,16 +5274,16 @@ void MainWindow::onHelpAbout(Fl_Widget* /*w*/, void* data) {
     projectLinkButton.align(FL_ALIGN_CENTER | FL_ALIGN_INSIDE);
     projectLinkButton.labelcolor(self->app_ ? self->app_->themePalette().link
                                             : fl_rgb_color(0, 102, 204));
-    projectLinkButton.tooltip("Open the Verdad GitHub project page.");
+    projectLinkButton.tooltip(tr("Open the Verdad GitHub project page."));
     projectLinkButton.callback(
         [](Fl_Widget* /*w*/, void* /*data*/) {
             if (!openExternalUrl(kVerdadProjectUrl)) {
-                fl_alert("Failed to open:\n%s", kVerdadProjectUrl);
+                fl_alert(tr("Failed to open:\n%s"), kVerdadProjectUrl);
             }
         },
         nullptr);
 
-    Fl_Return_Button closeButton((kDialogW - 96) / 2, 394, 96, 28, "Close");
+    Fl_Return_Button closeButton((kDialogW - 96) / 2, 394, 96, 28, tr("Close"));
     auto hideDialog = [](Fl_Widget* /*w*/, void* data) {
         auto* win = static_cast<Fl_Window*>(data);
         if (win) win->hide();

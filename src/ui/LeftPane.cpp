@@ -1,5 +1,7 @@
 #include "ui/LeftPane.h"
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "ui/ModulePanel.h"
 #include "ui/SearchPanel.h"
 #include "ui/TagPanel.h"
@@ -7,6 +9,7 @@
 #include "ui/MainWindow.h"
 #include "ui/BiblePane.h"
 #include "ui/FocusUtils.h"
+#include "ui/LabelFit.h"
 #include "ui/StyledTabs.h"
 #include "sword/SwordManager.h"
 #include "search/SemanticSearch.h"
@@ -148,10 +151,10 @@ LeftPane::LeftPane(VerdadApp* app, int X, int Y, int W, int H)
     searchInput_->color(FL_BACKGROUND2_COLOR);
     searchInput_->when(FL_WHEN_ENTER_KEY);
     searchInput_->callback(onSearchInput, this);
-    searchInput_->tooltip("Enter search text and press Enter");
+    searchInput_->tooltip(tr("Enter search text and press Enter"));
 
     searchButton_ = new Fl_Button(X + W - padding - buttonW, Y + padding,
-                                   buttonW, searchH, "Search");
+                                   buttonW, searchH, tr("Search"));
     searchButton_->callback(onSearch, this);
 
     searchGroup_->end();
@@ -182,15 +185,15 @@ LeftPane::LeftPane(VerdadApp* app, int X, int Y, int W, int H)
     };
 
     exactSearchModeButton_ = makeModeButton(
-        0, "Exact", "Search exact query terms");
+        0, tr("Exact"), tr("Search exact query terms"));
     spellingSearchModeButton_ = makeModeButton(
-        1, "Spelling", "Search exact terms plus spelling corrections");
+        1, tr("Spelling"), tr("Search exact terms plus spelling corrections"));
     synonymsSearchModeButton_ = makeModeButton(
-        2, "Synonyms", "Search spelling corrections, synonyms, and partial words");
+        2, tr("Synonyms"), tr("Search spelling corrections, synonyms, and partial words"));
     smartSearchModeButton_ = makeModeButton(
-        3, "Smart",
-        "Synonyms plus questions in plain words, Nave topics, and the optional "
-        "semantic model");
+        3, tr("Smart"),
+        tr("Synonyms plus questions in plain words, Nave topics, and the optional "
+           "semantic model"));
 
     searchModeGroup_->end();
     syncSearchAssistanceButtons();
@@ -216,17 +219,17 @@ LeftPane::LeftPane(VerdadApp* app, int X, int Y, int W, int H)
     // Modules tab
     modulePanel_ = new ModulePanel(app_, X + padding, contentY + 25,
                                    contentW, std::max(10, tabsInitH - 25));
-    modulePanel_->label("Modules");
+    modulePanel_->label(tr("Modules"));
 
     // Search results tab
     searchPanel_ = new SearchPanel(app_, X + padding, contentY + 25,
                                    contentW, std::max(10, tabsInitH - 25));
-    searchPanel_->label("Search");
+    searchPanel_->label(tr("Search"));
 
     // Tags tab
     tagPanel_ = new TagPanel(app_, X + padding, contentY + 25,
                              contentW, std::max(10, tabsInitH - 25));
-    tagPanel_->label("Tags");
+    tagPanel_->label(tr("Tags"));
 
     tabs_->end();
     tabs_->resizable(modulePanel_);
@@ -293,7 +296,7 @@ void LeftPane::resize(int X, int Y, int W, int H) {
     const int modeH = 24;
     const int minTabH = 80;
     const int minPreviewH = 60;
-    const int buttonW = 60;
+    const int buttonW = fittingWidth(*searchButton_, 60);
 
     searchGroup_->resize(X + padding, Y + padding,
                          std::max(20, W - 2 * padding), searchH);
@@ -305,17 +308,9 @@ void LeftPane::resize(int X, int Y, int W, int H) {
     const int modeY = Y + padding + searchH + padding;
     const int modeW = std::max(20, W - 2 * padding);
     searchModeGroup_->resize(X + padding, modeY, modeW, modeH);
-    Fl_Button* modeButtons[] = {
-        exactSearchModeButton_,
-        spellingSearchModeButton_,
-        synonymsSearchModeButton_,
-        smartSearchModeButton_,
-    };
-    for (int i = 0; i < 4; ++i) {
-        int bx = X + padding + (modeW * i) / 4;
-        int bw = (modeW * (i + 1)) / 4 - (modeW * i) / 4;
-        modeButtons[i]->resize(bx, modeY, bw, modeH);
-    }
+    shareRow({exactSearchModeButton_, spellingSearchModeButton_, synonymsSearchModeButton_,
+              smartSearchModeButton_},
+             X + padding, modeY, modeW, modeH, 0);
 
     int oldTabsH = tabs_->h();
     int tileY = Y + padding + searchH + padding + modeH + padding;
@@ -456,12 +451,12 @@ void LeftPane::setVersePreviewText(const std::string& html,
     previewSourceKey_ = verseKey;
     if (!previewWidget_) return;
 
-    std::string label = trimCopy(verseKey);
+    std::string label = referenceText(trimCopy(verseKey));
     // SWORD's short form drops the end of a range, so keep ranges as given.
     if (app_ && label.find('-') == std::string::npos) {
         std::string shortRef =
             trimCopy(app_->swordManager().getShortReference(verseModule, verseKey));
-        if (!shortRef.empty()) label = shortRef;
+        if (!shortRef.empty()) label = shortReferenceText(shortRef);
     }
     if (label.empty()) label = verseKey;
 
@@ -607,7 +602,7 @@ void LeftPane::onPreviewLink(const std::string& url) {
     std::vector<std::string> refs = app_->swordManager().verseReferencesFromLink(
         url, previewSourceKey_, activeBibleModule);
     if (refs.size() > 1) {
-        showReferenceResults(activeBibleModule, refs, "(linked verses)");
+        showReferenceResults(activeBibleModule, refs, tr("(linked verses)"));
         return;
     }
     if (refs.size() == 1) {

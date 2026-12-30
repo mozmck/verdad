@@ -1,5 +1,7 @@
 #include "project/HttpRequest.h"
 
+#include "app/Translations.h"
+
 #include <curl/curl.h>
 
 #include <cstddef>
@@ -53,7 +55,7 @@ HttpAnswer sendHttp(const HttpRequest& request) {
                                                                      ::curl_easy_cleanup);
     if (!curl) {
         answer.problem = HttpAnswer::Problem::Offline;
-        answer.detail = "The connection could not be prepared";
+        answer.detail = tr("The connection could not be prepared");
         return answer;
     }
     curl_slist* list = nullptr;

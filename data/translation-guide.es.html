@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Guía de traducción de Verdad</title>
+<link rel="stylesheet" href="master.css">
+</head>
+<body>
+<div class="help-doc">
+  <h1>Guía de traducción</h1>
+  <p>Esta guía explica cómo traducir el Nuevo Testamento con Verdad, desde un proyecto vacío hasta un texto aprobado. Un modelo de IA escribe los primeros borradores a partir del griego. Las personas comprueban, corrigen y aprueban cada versículo.</p>
+  <p>Si usted solo revisa, lea <a href="#review-tab">La pestaña Revisión</a>, <a href="#review-verse">Revisar un versículo</a>, <a href="#bible-pane">La Biblia y la pestaña Revisión</a> y <a href="#agreed-words">Acordar las palabras importantes</a>. No necesita una cuenta en un servicio de IA.</p>
+
+  <div class="general-book-toc">
+    <div class="general-book-toc-title">Índice</div>
+    <ul>
+      <li><a href="#path">Todo el camino</a></li>
+      <li><a href="#needs">Lo que necesita</a></li>
+      <li><a href="#project">Crear el proyecto</a></li>
+      <li><a href="#ai-service">Conectarse a un servicio de IA</a></li>
+      <li><a href="#drafts">Hacer los borradores de un capítulo</a></li>
+      <li><a href="#review-tab">La pestaña Revisión</a></li>
+      <li><a href="#review-verse">Revisar un versículo</a></li>
+      <li><a href="#bible-pane">La Biblia y la pestaña Revisión</a></li>
+      <li><a href="#compare">Elegir las Biblias para comparar</a></li>
+      <li><a href="#agreed-words">Acordar las palabras importantes</a></li>
+      <li><a href="#reviewers">Trabajar con varios revisores</a></li>
+      <li><a href="#compare-models">Comparar modelos de IA</a></li>
+      <li><a href="#better-drafts">Obtener mejores borradores</a></li>
+      <li><a href="#computers">Varias computadoras y copias</a></li>
+      <li><a href="#browser">La página de revisión</a></li>
+      <li><a href="#finishing">Terminar un capítulo</a></li>
+      <li><a href="#bible-module">La Biblia de versículos aprobados</a></li>
+      <li><a href="#hide-tools">Ocultar las herramientas</a></li>
+      <li><a href="#trouble">Cuando algo no está bien</a></li>
+    </ul>
+  </div>
+
+  <h2 id="path">Todo el camino</h2>
+  <table>
+    <tr><th>Paso</th><th>Quién</th><th>Dónde</th></tr>
+    <tr><td>1. Instalar las Biblias y conseguir el archivo griego</td><td>Todos; el archivo griego, solo quien crea el proyecto</td><td><a href="#needs">Lo que necesita</a></td></tr>
+    <tr><td>2. Crear el proyecto</td><td>Una persona</td><td><a href="#project">Crear el proyecto</a></td></tr>
+    <tr><td>3. Acordar las primeras palabras importantes, como «Dios», «Espíritu» y «arrepentirse»</td><td>Los revisores juntos</td><td><a href="#agreed-words">Acordar las palabras importantes</a></td></tr>
+    <tr><td>4. Hacer los borradores de un capítulo</td><td>Quien tiene la clave del servicio de IA</td><td><a href="#drafts">Hacer los borradores de un capítulo</a></td></tr>
+    <tr><td>5. Pasar el proyecto a los demás</td><td>Una persona</td><td><a href="#computers">Varias computadoras y copias</a>, o <a href="#browser">La página de revisión</a></td></tr>
+    <tr><td>6. Revisar cada versículo</td><td>Personas que conocen bien el idioma</td><td><a href="#review-verse">Revisar un versículo</a></td></tr>
+    <tr><td>7. Resolver preguntas y desacuerdos</td><td>Los revisores juntos</td><td><a href="#reviewers">Trabajar con varios revisores</a></td></tr>
+    <tr><td>8. Leer de corrido el capítulo terminado</td><td>Los revisores</td><td><a href="#finishing">Terminar un capítulo</a></td></tr>
+    <tr><td>9. Leer los versículos aprobados, o buscar en ellos, como en una Biblia</td><td>Todos; Verdad la crea sola</td><td><a href="#bible-module">La Biblia de versículos aprobados</a></td></tr>
+  </table>
+  <p>Después siga con el próximo capítulo. Comience con un solo capítulo y, si todavía no sabe qué modelo de IA usar, <a href="#compare-models">compare varios</a> con él. Los versículos que usted aprueba se muestran a la IA como ejemplos, así que los borradores siguientes pueden seguir lo que se decidió en los primeros.</p>
+
+  <h2 id="needs">Lo que necesita</h2>
+  <ul>
+    <li><b>La misma versión de Verdad</b> en todas las computadoras que trabajan en el proyecto.</li>
+    <li><b>La versión King James</b> (módulo <code>KJV</code>), una Biblia en inglés. Se envía a la IA junto con el griego, y con ella Verdad nota si en un borrador quedó algo en inglés.</li>
+    <li><b>Una Biblia que los revisores lean con facilidad</b>, como la Reina Valera Gómez en español (<code>SpaRVG</code>).</li>
+    <li><b>Un diccionario de Strong griego</b>, para poder hacer clic en una palabra griega y leer sobre ella.</li>
+    <li><b>El texto griego</b>, un archivo que se llama <code>tr1894.sqlite3</code>. Es el Textus Receptus como lo publicó Scrivener en 1894. Solo necesita el archivo quien crea el proyecto, porque el proyecto guarda su propia copia. No viene con Verdad. En el código fuente de Verdad, <code>doc/greek-source-text.md</code> explica, en inglés, cómo se hace.</li>
+    <li><b>Una cuenta y una clave en un servicio de IA</b>, solo para la persona que hace los borradores.</li>
+  </ul>
+  <p>Las Biblias y los diccionarios se instalan con <code>Herramientas &gt; Administrador de módulos...</code></p>
+
+  <h2 id="project">Crear el proyecto</h2>
+  <ol>
+    <li>Marque <code>Herramientas &gt; Mostrar herramientas de traducción</code>. La pestaña <b>Revisión</b> se abre al lado derecho, y <b>Borradores con IA...</b> aparece en el menú Herramientas.</li>
+    <li>Haga clic en <b>Proyecto</b>, arriba a la izquierda en la pestaña. Este botón abre el <b>menú Proyecto</b>. Cuando hay un proyecto abierto, el botón lleva el nombre del proyecto.</li>
+    <li>Elija <b>Proyecto nuevo...</b>, llene el formulario y haga clic en <b>Crear</b>.</li>
+    <li>Si la pestaña dice que el proyecto necesita el texto griego, elija <b>Texto griego...</b> en el menú Proyecto y busque <code>tr1894.sqlite3</code>.</li>
+  </ol>
+  <table>
+    <tr><th>En el formulario</th><th>Qué escribir</th></tr>
+    <tr><td><b>Proyecto</b></td><td>El nombre del proyecto, como Guaraní New Testament. Su carpeta también se llama así.</td></tr>
+    <tr><td><b>Su nombre</b></td><td>Se guarda con todo lo que usted hace. Use el mismo nombre en todas sus computadoras, para contar como una sola persona. Dos personas necesitan dos nombres distintos.</td></tr>
+    <tr><td><b>Traducir al</b></td><td>El idioma, descrito como se lo diría a un traductor, como «modern standard Paraguayan Guaraní», que es el guaraní paraguayo estándar moderno.</td></tr>
+    <tr><td><b>Código ISO</b></td><td>El código corto del idioma. Con <code>gn</code>, la pestaña Revisión tiene botones para las letras del guaraní.</td></tr>
+    <tr><td><b>Estilo</b></td><td>Notas sobre la clase de lenguaje que usted quiere. La IA recibe estas notas con cada solicitud.</td></tr>
+  </table>
+  <p>Compruebe el nombre, el idioma y el código antes de hacer clic en <b>Crear</b>, porque Verdad no puede cambiarlos después. Las notas de estilo se pueden cambiar en cualquier momento.</p>
+  <p>Después elija <b>Cantidad de revisores...</b> en el menú Proyecto. Un proyecto nuevo necesita una persona para la mayoría de los versículos, y dos para un versículo con una pregunta o un problema serio. Si usted trabaja solo o sola, ponga 1 en los dos. De otro modo, algunos versículos esperarán a una segunda persona.</p>
+
+  <h2 id="ai-service">Conectarse a un servicio de IA</h2>
+  <p>Esto lo hace solo la persona que hace los borradores, una vez en cada computadora que usa para ello.</p>
+  <ol>
+    <li>Elija <code>Herramientas &gt; Borradores con IA...</code> y después <b>Configuración de IA...</b></li>
+    <li>Elija un <b>Servicio</b>. Gemini y OpenRouter trabajan por internet y cobran lo que usted usa. Ollama usa un modelo en su propia computadora: es gratis y no envía nada afuera, pero esos modelos suelen ser mucho más débiles, sobre todo en los idiomas menos hablados.</li>
+    <li>Haga clic en <b>Obtener una clave...</b> para abrir la página donde el servicio da las claves. Una clave es una contraseña larga que le dice al servicio a qué cuenta cobrar. Péguela en <b>Clave de API</b>.</li>
+    <li>Haga clic en <b>Obtener modelos</b> y elija uno de la lista. Si su precio queda vacío, búsquelo en la página del servicio y escríbalo. Verdad lo necesita para la estimación y el límite de gasto.</li>
+    <li>Deje <b>Razonamiento</b> en <b>Lo decide el modelo</b>. Razonar más no siempre da mejores borradores, y se paga igual que la respuesta. Con <b>Alto</b>, algunos modelos razonan tanto que no queda espacio para los borradores.</li>
+    <li>Haga clic en <b>Probar</b>. Cuando diga que el modelo respondió, haga clic en <b>Guardar</b>.</li>
+  </ol>
+  <h3>Varios modelos</h3>
+  <p>Las cuatro líneas de arriba en la configuración de IA son cuatro modelos. Cada uno de los marcados hace un borrador de cada versículo, todos al mismo tiempo. Haga clic en una línea para elegir abajo su modelo, y quítele la marca para no usar un modelo sin perder su configuración.</p>
+  <ul>
+    <li><b>Ponga primero el modelo en el que más confía.</b> La pestaña Revisión comienza con sus borradores.</li>
+    <li><b>Basta una clave</b> para todos los modelos del mismo servicio.</li>
+    <li>El mismo modelo puede estar en dos líneas si su <b>Razonamiento</b> es distinto. Así se ve si vale la pena pagar por más razonamiento.</li>
+    <li>Un modelo marcado que no está listo, por ejemplo porque falta su precio, se omite. La línea dice qué falta.</li>
+    <li>Usted paga por cada modelo. Cuatro modelos cuestan cerca de cuatro veces lo que cuesta uno.</li>
+  </ul>
+  <p>La clave se guarda solo en esta computadora. Nunca se pone en el proyecto ni en un archivo de configuración exportado. No se la envíe a nadie. Ponga también un límite de gasto en el servicio, si lo ofrece.</p>
+
+  <h2 id="drafts">Hacer los borradores de un capítulo</h2>
+  <ol>
+    <li>Elija <code>Herramientas &gt; Borradores con IA...</code> y después un libro y un capítulo.</li>
+    <li>Deje la lista que está junto a los capítulos en <b>Versículos sin borrador del modelo</b>. Si usa varios modelos, cada uno trabaja en los versículos que todavía no ha hecho. Las otras opciones son solo los versículos sin borrador de ningún modelo, y todos los versículos que no están aprobados.</li>
+    <li>Lea una vez más las notas de <b>Estilo</b>. Las instrucciones cortas y precisas funcionan mejor, por ejemplo qué clase de palabras preferir.</li>
+    <li>Mire la <b>Estimación</b>, y escriba en <b>Parar en</b> lo máximo que quiere gastar esta vez. Es un solo límite para todos los modelos juntos. El costo es solo un cálculo aproximado para un modelo que todavía no ha usado. Después, Verdad se guía por lo que el modelo necesitó antes. «Como máximo» es el costo si cada respuesta llega a la mayor longitud permitida. La primera vez que pruebe un modelo, haga un solo capítulo y elija un límite bajo, como $1.</li>
+    <li>Haga clic en <b>Mostrar lo que se enviará...</b> si quiere leer antes las solicitudes. Es gratis.</li>
+    <li>Haga clic en <b>Comenzar</b>.</li>
+  </ol>
+  <p>Verdad envía hasta 12 versículos a la vez y guarda cada pasaje en cuanto llega. Mientras tanto usted puede seguir usando Verdad, y hasta revisar los versículos que ya están listos. <b>Detener</b> termina el pasaje en el que se está trabajando. Si falla la conexión o cierra Verdad, comience de nuevo más tarde, y cada modelo sigue donde se detuvo.</p>
+  <p>Con varios modelos, cada uno tiene una línea que muestra hasta dónde llegó, cuánto ha costado y, si tuvo que detenerse, qué falló. Los demás siguen. Ponga el ratón sobre una línea para leerla completa.</p>
+
+  <h3>Si el modelo razona demasiado</h3>
+  <p>Muchos modelos razonan antes de responder, y el razonamiento cuenta como parte de la respuesta. Si un modelo gasta así toda la respuesta, usted paga sin recibir un borrador. Entonces Verdad intenta el pasaje una vez más con menos razonamiento y, si funciona, sigue así. Si no, se detiene y le dice por qué. En los dos casos, elija menos razonamiento u otro modelo en la configuración de IA antes de seguir.</p>
+
+  <h3>El registro</h3>
+  <p><b>Mostrar registro...</b> muestra todas las solicitudes que se enviaron desde esta computadora, las más recientes primero: qué versículos, cuánto tardó, cuánto razonó y escribió el modelo, cuánto costó y qué resultó. Los «tokens» son partes de palabras, y según ellos cobran los servicios. «Unos» antes de un costo significa que no llegó ninguna respuesta, pero que puede que el servicio la cobre de todos modos. El registro está solo en esta computadora. No es parte del proyecto y no contiene claves.</p>
+
+  <h3>Lo que recibe la IA</h3>
+  <p>Recibe las palabras griegas con sus formas y significados breves, la versión King James, sus notas de estilo, las <a href="#agreed-words">palabras acordadas</a> que aparecen en el pasaje, versículos aprobados con palabras parecidas, los versículos que están justo antes y después del pasaje, y lo que escribieron los revisores cuando rechazaron un borrador. Si usa varios modelos, cada uno ve sus propios borradores de esos versículos, no los de los demás. No recibe las otras Biblias con las que usted compara.</p>
+
+  <h3>Avisos debajo de un borrador</h3>
+  <p>Verdad comprueba por sí sola cada borrador. Estos avisos no significan que el borrador esté mal, solo que conviene mirarlo con cuidado:</p>
+  <table>
+    <tr><th>Aviso</th><th>Qué hacer</th></tr>
+    <tr><td><b>El modelo no está seguro de</b> algunas palabras</td><td>Compruebe si cada palabra existe y significa lo correcto.</td></tr>
+    <tr><td><b>Muy corto</b> o <b>muy largo</b></td><td>Busque si algo falta o sobra.</td></tr>
+    <tr><td><b>Caracteres inesperados</b></td><td>Busque letras o signos que el idioma no usa.</td></tr>
+    <tr><td><b>Una parte del texto todavía está en inglés</b></td><td>Traduzca esa parte. Es un problema serio, así que el versículo necesita tantos revisores como uno con una pregunta.</td></tr>
+  </table>
+  <p>Un borrador sin avisos también puede estar mal. Estas comprobaciones no pueden juzgar el significado.</p>
+
+  <h2 id="review-tab">La pestaña Revisión</h2>
+  <p>La pestaña está al lado derecho, junto a Comentario y Cuaderno. Aparece en cuanto usted tiene un proyecto. Muestra la lista de un capítulo, un versículo, o los borradores de un capítulo lado a lado.</p>
+  <table>
+    <tr><th>Parte de la pestaña</th><th>Para qué sirve</th></tr>
+    <tr><td>Botón con el nombre del proyecto</td><td>Abre el menú Proyecto: otros proyectos, copias, las palabras acordadas, la cantidad de revisores, su nombre y las Biblias para comparar.</td></tr>
+    <tr><td>Lista de arriba a la derecha</td><td>Elige por qué versículos pasa usted, como <b>Pendientes para mí</b>.</td></tr>
+    <tr><td>Libro, capítulo y versículo</td><td>Van a un lugar. Un libro o un capítulo se abre como lista.</td></tr>
+    <tr><td>Flechas</td><td>Van al versículo anterior o siguiente que corresponde a lo elegido arriba a la derecha, aunque esté en otro capítulo.</td></tr>
+    <tr><td><b>Lista</b></td><td>Vuelve de un versículo a su capítulo.</td></tr>
+    <tr><td><b>Comparar</b></td><td>Muestra lado a lado los borradores de <a href="#compare-models">distintos modelos de IA</a> para el capítulo.</td></tr>
+    <tr><td>Palabras griegas</td><td>Cada una tiene debajo un significado breve de diccionario. Pase el ratón por una palabra para ver su forma, o haga clic en ella para abrir su entrada del diccionario debajo de la pestaña.</td></tr>
+    <tr><td>Palabras verdes y <b>+</b></td><td>La redacción que se <a href="#agreed-words">acordó</a> para una palabra griega. Un <b>?</b> después de ella significa que es solo una sugerencia. Si todavía no hay ninguna, <b>+</b> agrega una.</td></tr>
+    <tr><td>Biblias</td><td>El mismo versículo en las <a href="#compare">Biblias con las que usted compara</a>.</td></tr>
+    <tr><td><b>Redacciones</b></td><td>Todos los borradores y la redacción de cada revisor, los más nuevos primero, con las palabras diferentes marcadas. <b>Usar</b> pone una en el cuadro de abajo.</td></tr>
+    <tr><td><b>Notas</b></td><td>Lo que se escribió sobre el versículo.</td></tr>
+    <tr><td><b>Antes y después</b></td><td>Los versículos de los dos lados, para que usted vea si el texto fluye. Haga clic en uno para ir a él.</td></tr>
+    <tr><td>Cuadro con la redacción</td><td>Aquí se corrige el versículo. Este es el texto que usted aprueba.</td></tr>
+    <tr><td>Nota y <b>Razón</b></td><td>Lo que quiere decir a los demás revisores, o a la IA.</td></tr>
+  </table>
+
+  <h2 id="review-verse">Revisar un versículo</h2>
+  <ol>
+    <li>Abra la pestaña <b>Revisión</b> y elija <b>Pendientes para mí</b> arriba a la derecha.</li>
+    <li>Haga clic en el primer versículo de la lista.</li>
+    <li>Lea el griego con sus significados breves, y el versículo en sus Biblias. Los significados vienen de un diccionario y no siempre corresponden al pasaje. Donde las Biblias y el griego son diferentes, siga el griego.</li>
+    <li>Lea el borrador en el cuadro. Después pregúntese:
+      <ul>
+        <li>¿Dice lo que dice el griego, sin agregar ni quitar nada?</li>
+        <li>¿Es natural? ¿La gente lo diría realmente así?</li>
+        <li>¿Entenderá cada palabra un lector común?</li>
+        <li>¿Usa las palabras acordadas, que aparecen en verde debajo del griego? ¿Están los nombres igual que en los versículos anteriores?</li>
+      </ul>
+    </li>
+    <li>Corrija la redacción en el cuadro. Para el guaraní, los botones encima del cuadro escriben las letras que muchos teclados no tienen. Mantenga pulsada la tecla <code>Mayús</code> para la mayúscula.</li>
+    <li>Si los demás deben saber por qué cambió algo, escriba una nota y elija una <b>Razón</b>.</li>
+    <li>Haga clic en <b>Aprobar</b>, o pulse <code>Ctrl+Intro</code> (<code>Cmd+Intro</code> en una Mac). Verdad pasa al siguiente versículo de su lista.</li>
+  </ol>
+  <p>Aprobar significa: esta redacción exacta es correcta. Si se cambia después, hay que aprobarla de nuevo.</p>
+
+  <h3>Si todavía no quiere aprobarlo</h3>
+  <table>
+    <tr><th>Lo que quiere</th><th>Qué hacer</th></tr>
+    <tr><td>La opinión de otra persona</td><td>Escriba su pregunta en la nota y haga clic en <b>Preguntar a alguien</b>. El versículo queda abierto hasta que se resuelva.</td></tr>
+    <tr><td>Otro borrador</td><td>Escriba en la nota qué está mal y elija <b>Más &gt; Rechazar este borrador</b>. Si queda otro borrador, Verdad lo muestra enseguida. Si no, el versículo recibe uno nuevo la próxima vez que se hagan borradores de su capítulo, y la IA recibe las notas de usted.</td></tr>
+    <tr><td>Escribir el versículo usted</td><td>Escríbalo en el cuadro y apruébelo. También funciona sin un borrador.</td></tr>
+    <tr><td>Solo decir algo</td><td>Escríbalo en la nota y elija <b>Más &gt; Guardar la nota como comentario</b>. No cambia nada más.</td></tr>
+    <tr><td>Dejarlo a medias</td><td>Vaya a otro versículo o cierre Verdad. Lo que escribió queda en el cuadro de ese versículo, en esta computadora. La lista dice «con sus cambios sin terminar».</td></tr>
+    <tr><td>Comenzar de nuevo</td><td>Elija <b>Más &gt; Deshacer mis cambios</b>.</td></tr>
+    <tr><td>Cambiar lo que aprobó</td><td>Vaya al versículo, corríjalo y apruébelo de nuevo. Eso reemplaza su decisión anterior.</td></tr>
+  </table>
+
+  <h2 id="bible-pane">La Biblia y la pestaña Revisión</h2>
+  <h3>¿Qué pestaña de Biblia sigue a la pestaña Revisión?</h3>
+  <p>La que está al frente. Usted puede tener varias pestañas de Biblia, pero hay una sola pestaña Revisión, y siempre acompaña a la pestaña de Biblia que se ve:</p>
+  <ul>
+    <li>Si va a un versículo en la pestaña Revisión, la pestaña de Biblia que está al frente también va a él.</li>
+    <li>Si hace clic en un versículo en esa pestaña de Biblia, o va a otro capítulo, la pestaña Revisión va al mismo lugar.</li>
+    <li>Si trae al frente otra pestaña de Biblia, la pestaña Revisión va al versículo de esa.</li>
+  </ul>
+  <p>Las pestañas de Biblia que no están al frente se quedan donde están. Si la Biblia del frente está en un lugar que no está en el texto griego del proyecto, como Génesis, la pestaña Revisión se queda donde está.</p>
+
+  <h3>¿Para qué sirve?</h3>
+  <p>Le muestra el contexto. La pestaña Revisión tiene un solo versículo de cada Biblia. El panel de la Biblia tiene todo el pasaje, en la Biblia que usted elige en su barra de herramientas. Haga clic en el texto bíblico y pulse <code>Ctrl+P</code> para ver varias Biblias lado a lado. Entonces el botón <code>+</code> de la misma barra agrega otra. Si no ve ese botón, haga más ancho el panel de la Biblia. Estas Biblias no tienen relación con las de la pestaña Revisión, así que puede tener distintas en cada lugar.</p>
+  <p>La pestaña Comentario también acompaña. Haga clic en ella para leer sobre el versículo que está revisando, y después haga clic en <b>Revisión</b> para seguir.</p>
+
+  <h3>Consultar algo sin perder su lugar</h3>
+  <ol>
+    <li>Haga clic en <code>+</code> junto a las pestañas de Biblia, o pulse <code>Ctrl+T</code>. Se abre una segunda pestaña de Biblia.</li>
+    <li>Vaya en ella adonde quiera. La pestaña Revisión la acompaña, pero se conserva la redacción que usted no ha aprobado.</li>
+    <li>Haga clic en la primera pestaña de Biblia. Sigue en su versículo, y la pestaña Revisión también vuelve a él.</li>
+  </ol>
+
+  <h2 id="compare">Elegir las Biblias para comparar</h2>
+  <p>Usted puede elegir qué Biblias se muestran debajo del griego en la pestaña Revisión:</p>
+  <ol>
+    <li>Haga clic en el botón con el nombre del proyecto, arriba en la pestaña Revisión.</li>
+    <li>Ponga el ratón sobre <b>Biblias para comparar</b> y después sobre el código de un idioma, como <code>es</code> para el español o <code>en</code> para el inglés.</li>
+    <li>Haga clic en una Biblia para mostrarla o quitarla. Una marca indica las que se muestran.</li>
+  </ol>
+  <p>El menú se cierra después de cada clic, así que ábralo de nuevo para la próxima Biblia.</p>
+  <ul>
+    <li><b>La elección es para todos los versículos</b>, no para uno solo. Para mirar otra Biblia en un solo versículo, ábrala en el panel de la Biblia.</li>
+    <li><b>La elección es solo de usted.</b> Se guarda en esta computadora, así que cada revisor puede comparar con otras Biblias.</li>
+    <li><b>El orden</b> es aquel en el que usted las agrega. Para pasar una Biblia al final, quítela y agréguela de nuevo.</li>
+    <li><b>Mientras no elija,</b> Verdad muestra la versión King James y una Reina Valera en español, si están instaladas.</li>
+    <li><b>No cambia nada en los borradores.</b> La IA recibe la versión King James, aunque usted no la muestre, y ninguna de las otras.</li>
+  </ul>
+  <p>Si una Biblia no está en el menú, instálela primero con <code>Herramientas &gt; Administrador de módulos...</code></p>
+
+  <h2 id="agreed-words">Acordar las palabras importantes</h2>
+  <p>Algunas palabras aparecen una y otra vez, y los lectores deben reconocerlas cada vez. En la lista de palabras acordadas se escribe qué redacción usar para una palabra griega. La IA recibe con cada solicitud las entradas que necesita, y los revisores las ven debajo del griego.</p>
+  <p>Antes del primer borrador, hablen de las palabras que más importan, como las que corresponden a Dios, Señor, espíritu, fe, gracia, pecado, arrepentirse, bautizar, evangelio y reino. Para comenzar bastan diez o veinte. Agregue otras cuando note que una palabra se traduce de distintas maneras.</p>
+  <h3>Agregar una palabra</h3>
+  <ol>
+    <li>Elija <code>Herramientas &gt; Palabras acordadas...</code> O haga clic en <b>+</b> debajo de una palabra griega en la pestaña Revisión, que abre la lista en esa palabra.</li>
+    <li>Busque la palabra. Puede escribir un significado en español o en inglés, griego con o sin acentos, o un número de Strong, como <code>G3341</code>. Después haga clic en ella.</li>
+    <li>Escriba la <b>Redacción</b>. Si la palabra cambia de forma en la oración, escriba solo la parte que queda igual. En guaraní, es la raíz sin prefijos, como <code>mongarai</code> para <i>omongarai</i> y <i>ñemongarai</i>.</li>
+    <li>Use la <b>Nota</b> para decir cuándo corresponde esta redacción y qué usar en otros lugares, por ejemplo «para el Espíritu Santo; para el viento, usar otra palabra». La IA también lee la nota.</li>
+    <li>Deje marcado <b>Acordada</b> si el asunto está decidido. Quítele la marca si es una sugerencia. Todos ven una sugerencia, pero no se envía a la IA.</li>
+    <li>Haga clic en <b>Guardar</b>.</li>
+  </ol>
+  <p>Las palabras de una misma familia suelen ser varias en griego. «Bautizar» y «bautismo», por ejemplo, son dos entradas. Una búsqueda corta, como «bauti», encuentra las dos.</p>
+  <h3>Ver cómo se traduce ahora una palabra</h3>
+  <p><b>Mostrar versículos</b> muestra los versículos con esta palabra griega que tienen una traducción, primero los aprobados. La redacción acordada está marcada donde un versículo la tiene. Si no hay nada marcado, puede que el versículo use otra palabra, o una forma que se ve distinta. Haga clic en un versículo para abrirlo en la pestaña Revisión.</p>
+  <h3>Cambiar de opinión</h3>
+  <p>Puede cambiar una entrada en cualquier momento, o quitarla con <b>Quitar de la lista</b>. Esto no cambia ningún versículo. Vale para los borradores que se hagan después, así que use <b>Mostrar versículos</b> para encontrar los versículos que quiere corregir.</p>
+  <p>Si dos personas cambiaron la misma palabra en distintas computadoras, la lista muestra las dos redacciones. Haga clic en la que debe quedar y guárdela.</p>
+
+  <h2 id="reviewers">Trabajar con varios revisores</h2>
+  <p>Con <b>Cantidad de revisores...</b>, en el menú Proyecto, se elige cuántas personas deben aprobar cada versículo. Es igual para todos. Un versículo está aprobado cuando suficientes personas aprobaron la misma redacción, letra por letra. Mientras tanto, muestra cuánto lleva, como <b>1 de 2 aprobaciones</b>.</p>
+  <p>Cuando un versículo necesita una segunda persona, ella ve que alguien ya decidió, pero no quién ni qué. La lista del capítulo le muestra la redacción que había antes de esa decisión. Así se forma su propia opinión. Después de su decisión, lo ve todo.</p>
+  <h3>Resolver un versículo</h3>
+  <p>Hay que resolver un versículo cuando dos personas eligieron redacciones distintas, o cuando alguien respondió una pregunta. Ábralo y lea las redacciones y las notas. Entonces hay dos maneras:</p>
+  <ul>
+    <li><b>Ponerse de acuerdo.</b> Haga clic en <b>Usar</b> junto a la redacción que debe quedar, y apruébela. El versículo está resuelto cuando todos los que decidieron sobre él aprobaron la misma redacción, también quien hizo la pregunta.</li>
+    <li><b>Dejar que decida una persona.</b> Ponga la redacción correcta en el cuadro, escriba la razón en la nota y elija <b>Más &gt; Decisión final...</b> Reemplaza las decisiones de todos. Verdad permite que cualquiera lo haga, así que acuerden antes quién puede. En la <a href="#browser">página de revisión</a>, solo pueden los administradores.</li>
+  </ul>
+  <h3>Qué significan las palabras después de un versículo</h3>
+  <table>
+    <tr><th>Estado</th><th>Significado</th><th>Qué sigue</th></tr>
+    <tr><td><b>sin borrador</b></td><td>Todavía no hay ninguna redacción</td><td>Haga un borrador con la IA, o escriba usted el versículo</td></tr>
+    <tr><td><b>por revisar</b></td><td>Nadie ha decidido todavía</td><td>Revíselo</td></tr>
+    <tr><td><b>1 de 2 aprobaciones</b></td><td>Algunas personas lo aprobaron, pero todavía no las suficientes. Los números pueden ser otros, según <b>Cantidad de revisores...</b></td><td>Lo revisa alguien que todavía no ha decidido</td></tr>
+    <tr><td><b>necesita otra revisión</b></td><td>Alguien hizo una pregunta sobre él</td><td>Otra persona la responde y revisa el versículo</td></tr>
+    <tr><td><b>por resolver</b></td><td>Hay opiniones distintas, o una pregunta respondida</td><td>Pónganse de acuerdo, o tomen una decisión final</td></tr>
+    <tr><td><b>necesita otro borrador</b></td><td>Se rechazaron todos los borradores</td><td>Haga de nuevo borradores de su capítulo, o escriba usted el versículo</td></tr>
+    <tr><td><b>el griego cambió</b></td><td>El texto griego se corrigió después de aprobar el versículo</td><td>Compárelos y apruébelo de nuevo</td></tr>
+    <tr><td><b>aprobado</b></td><td>Suficientes personas aprobaron la misma redacción</td><td>Nada</td></tr>
+  </table>
+
+  <h2 id="compare-models">Comparar modelos de IA</h2>
+  <p>Los modelos pueden ser muy distintos en lo bien que escriben un idioma como el guaraní, y el precio no lo indica. Pida a varios de ellos borradores del mismo capítulo antes de hacer un libro entero:</p>
+  <ol>
+    <li>En la ventana <b>Borradores con IA</b>, haga clic en <b>Configuración de IA...</b>, prepare hasta cuatro modelos y márquelos.</li>
+    <li>Haga los borradores de un capítulo.</li>
+    <li>Encima de los borradores, haga clic en <b>Comparar los borradores de los ... modelos</b>. En la pestaña Revisión, el botón <b>Comparar</b> hace lo mismo.</li>
+  </ol>
+  <p>También puede agregar un modelo después. Deje la lista que está junto a los capítulos en <b>Versículos sin borrador del modelo</b>, y solo el modelo nuevo tendrá algo que hacer. Hágalo antes de revisar el capítulo: no se hacen más borradores de un versículo que alguien ha aprobado o sobre el que alguien ha preguntado.</p>
+  <p>Cada modelo tiene una columna, y a la izquierda está el primero de la configuración de IA. Si se eligió un nivel de razonamiento, está en el nombre. Debajo del nombre se ve cuántos versículos hizo y cuántos de ellos tienen algo que revisar. Donde una redacción se parece mucho a la de la izquierda, están marcadas las palabras que son diferentes. <b>Haga clic en una redacción</b> para abrir su versículo con ella en el cuadro, lista para corregir y aprobar. Así puede tomar un versículo de un modelo y el siguiente de otro.</p>
+  <p><b>Elegir qué mostrar</b> agrega y quita columnas: otros modelos, borradores anteriores del mismo modelo, la redacción aprobada y las Biblias con las que usted compara. Dos o tres columnas son las más fáciles de leer. Para cuatro, haga más ancho el lado derecho de la ventana.</p>
+  <p>No elija un modelo solo por los avisos debajo de sus borradores. Un modelo que dice dónde no está seguro puede ser mejor que uno que nunca lo dice. Pida que lea las columnas alguien que hable bien el idioma. Cuando sepa cuál modelo es el mejor, quite la marca a los demás, para no pagar borradores que nadie usa.</p>
+
+  <h2 id="better-drafts">Obtener mejores borradores</h2>
+  <ul>
+    <li><b>Apruebe antes de seguir.</b> Con cada solicitud, la IA recibe hasta 80 versículos aprobados que tienen palabras en común con el pasaje. Un capítulo bien corregido ayuda al siguiente.</li>
+    <li><b>Agregue palabras acordadas</b> cuando corrija la misma palabra una y otra vez. Vea <a href="#agreed-words">Acordar las palabras importantes</a>.</li>
+    <li><b>Cambie las notas de estilo</b> cuando haga la misma corrección en muchas palabras, por ejemplo si los borradores usan demasiadas palabras tomadas del español o suenan demasiado formales. Las notas están en la ventana <b>Borradores con IA</b>, en <b>Estilo</b>. Valen solo para los borradores nuevos y no cambian nada de lo que ya está.</li>
+    <li><b>Diga qué está mal</b> cuando rechace un borrador. «Falta la segunda mitad» ayuda a la IA más que «malo».</li>
+    <li><b>Haga borradores de nuevo</b> con <b>Todos los versículos aún sin aprobar</b>, en la lista que está junto a los capítulos. Esto hace borradores nuevos de todos los versículos de esos capítulos que no están aprobados, y cuesta tanto como la primera vez. Se conservan las redacciones anteriores y todas las decisiones.</li>
+    <li><b>Pruebe otro modelo</b> con el mismo capítulo. Vea <a href="#compare-models">Comparar modelos de IA</a>.</li>
+  </ul>
+
+  <h2 id="computers">Varias computadoras y copias</h2>
+  <h3>Con una carpeta sincronizada</h3>
+  <p>Un proyecto es una carpeta dentro de <code>translations</code>, en su carpeta de datos del usuario. En <code>Herramientas &gt; Configuración...</code> puede ver dónde está. Si un programa de sincronización copia la carpeta de datos del usuario a sus otras computadoras, el proyecto va con ella, y Verdad lo encuentra allí.</p>
+  <p>El proyecto puede estar abierto en varias computadoras al mismo tiempo. Cada una escribe solo en su propio archivo, así que el programa de sincronización nunca tiene que elegir entre dos versiones. El trabajo nuevo aparece unos segundos después de sincronizarse. Si mientras tanto dos personas decidieron sobre el mismo versículo, se conservan las dos decisiones. Si son diferentes, hay que resolver el versículo. Las palabras acordadas también se sincronizan.</p>
+  <p>La redacción que usted todavía no ha aprobado no se sincroniza. Se queda en la computadora donde la escribió.</p>
+
+  <h3>Con un archivo zip</h3>
+  <ol>
+    <li>Elija <b>Guardar una copia para enviar...</b> en el menú Proyecto. Verdad pregunta si la otra persona ya tiene el proyecto. La primera vez se incluye el texto griego, que agrega cerca de 6 MB al archivo.</li>
+    <li>Envíe el archivo zip por correo electrónico o de cualquier otra manera.</li>
+    <li>La otra persona marca <code>Herramientas &gt; Mostrar herramientas de traducción</code>, elige <b>Abrir una copia u otra carpeta...</b> en el menú Proyecto y busca el archivo zip. No hace falta descomprimirlo.</li>
+    <li>Cuando termina, le envía a usted una copia de la misma manera. Antes de agregarla, Verdad muestra de quién es el trabajo que contiene.</li>
+  </ol>
+  <p>Al agregar una copia no se pierde ni se reemplaza nada, y no hay problema si se agrega dos veces la misma. Una copia tiene el texto, las notas, las palabras acordadas y los nombres de los revisores. No tiene las Biblias ni la clave de usted.</p>
+
+  <h2 id="browser">La página de revisión</h2>
+  <p>La página de revisión es una página web donde se revisa en un navegador, en una computadora o en un teléfono. Está en español y en inglés: el idioma se elige arriba. Con él cambian los significados debajo de las palabras griegas. Por medio de la página, quienes usan Verdad intercambian su trabajo con los demás. Si alguien ya la preparó para usted, vaya a <a href="#signin">Iniciar sesión desde Verdad</a>.</p>
+  <p>La página se instala una sola vez en un servidor web. En el código fuente de Verdad, <code>doc/translation-project-design.md</code> explica, en inglés, cómo hacerlo. Después usted necesita su dirección y su clave. La clave es para la persona que cuida el servidor.</p>
+  <h3>Prepararla</h3>
+  <ol>
+    <li>Elija <b>Página de revisión...</b> en el menú Proyecto. Escriba la dirección de la página, elija <b>Clave del servidor</b>, escriba la clave y haga clic en <b>Conectar</b>. La clave se guarda solo en esta computadora.</li>
+    <li>Las Biblias que elija en <b>Biblias</b> se copian al servidor, para que los revisores comparen con ellas. Elija solo Biblias que se puedan compartir. Verdad muestra la licencia de cada una que usted agrega.</li>
+    <li>Haga clic en <b>Poner el proyecto allí...</b> La página recibe todos los borradores, revisiones y notas, y el texto griego para quienes obtienen el proyecto de allí.</li>
+    <li>Haga clic en <b>Entrar como administrador...</b> Su navegador abre la página, y allí usted elige una contraseña. Desde entonces es administrador de la página.</li>
+  </ol>
+  <h3>Agregar personas</h3>
+  <p>En la página, haga clic en su nombre, arriba, y después en <b>Usuarios</b>. Escriba el nombre de la persona nueva y haga clic en <b>Agregar usuario</b>. La página muestra un enlace. Envíelo a esa persona y a nadie más. Funciona una sola vez, dentro de 30 días, y abre la página donde se elige la contraseña. Desde entonces, la persona inicia sesión con su nombre y su contraseña.</p>
+  <ul>
+    <li>El nombre va al proyecto con todo lo que decide esta persona. Quien también revisa en Verdad necesita el mismo nombre en los dos lugares.</li>
+    <li>Si alguien olvidó su contraseña, cree para esa persona un <b>Enlace nuevo</b>. Si usted olvidó la suya, haga clic de nuevo en <b>Entrar como administrador...</b> en Verdad.</li>
+    <li><b>Hacer administrador</b> permite a alguien administrar los usuarios y tomar decisiones finales.</li>
+    <li><b>Quitar</b> termina su acceso. Lo que decidió se conserva en el proyecto.</li>
+  </ul>
+  <h3 id="signin">Iniciar sesión desde Verdad</h3>
+  <p>Necesita la dirección de la página, y el nombre y la contraseña que tiene allí. No necesita la clave.</p>
+  <ol>
+    <li>Si no ve la pestaña <b>Revisión</b>, marque <b>Herramientas &gt; Mostrar herramientas de traducción</b>.</li>
+    <li>Elija <b>Página de revisión...</b> en el menú Proyecto. Escriba la dirección, su nombre y su contraseña, y haga clic en <b>Iniciar sesión</b>. Verdad no guarda la contraseña. La sesión sigue abierta mientras usted sincronice al menos cada pocos meses.</li>
+    <li>Si todavía no tiene el proyecto, haga clic en <b>Obtener un proyecto...</b> Verdad lo obtiene con el texto griego y todo el trabajo.</li>
+  </ol>
+  <ul>
+    <li>Su nombre en Verdad tiene que ser el mismo que en la página. Verdad ofrece cambiarlo cuando usted inicia sesión.</li>
+    <li>Solo se envía su propio trabajo: sus revisiones, sus notas y los borradores que usted pidió.</li>
+    <li>Las decisiones finales, la cantidad de revisores, el estilo para la IA y las Biblias de la página están a cargo de los administradores.</li>
+    <li>Si un administrador le quita el acceso, o si usted recibe una contraseña nueva, la sincronización se detiene hasta que inicie sesión de nuevo. El proyecto se queda en su computadora.</li>
+  </ul>
+  <h3>Trabajar en la página</h3>
+  <p>La página muestra un capítulo. Haga clic en un versículo para abrirlo: verá el griego con sus glosas, las Biblias, todas las redacciones y las notas. Corrija la redacción si hace falta y haga clic en <b>Aprobar</b>. <b>Preguntar a alguien</b>, <b>Rechazar este borrador</b> y las notas funcionan como en la pestaña Revisión. <b>Mi siguiente</b> va al próximo versículo que le espera. Si sale antes de enviar su redacción, todavía estará allí cuando vuelva en el mismo dispositivo.</p>
+  <h3>Reunir el trabajo</h3>
+  <p>Haga clic en <b>Sincronizar</b>, junto al menú Proyecto en la pestaña Revisión. Verdad trae lo que hicieron los demás y envía lo que hay de nuevo de su lado, como borradores nuevos. Hágalo de vez en cuando, y después de hacer los borradores de un capítulo. No se pierde nada si se corta la conexión: sincronice de nuevo, y sigue.</p>
+  <p>La primera vez, quien tiene la clave también envía todo el texto griego, de cerca de 6 MB. La página misma no lo necesita, pero sí quienes obtienen el proyecto de ella. Con una conexión lenta tarda unos minutos. Puede cancelarlo, y la próxima sincronización sigue desde ahí.</p>
+
+  <h2 id="finishing">Terminar un capítulo</h2>
+  <p>La lista de un capítulo comienza con una cuenta, como «38 de 41 versículos aprobados, 2 pendientes para usted». Para encontrar lo que falta, elija una de estas opciones arriba a la derecha y use las flechas:</p>
+  <table>
+    <tr><th>Opción</th><th>Muestra</th></tr>
+    <tr><td><b>Pendientes para mí</b></td><td>Los versículos sobre los que usted puede decidir ahora</td></tr>
+    <tr><td><b>Por revisar otra vez</b></td><td>Preguntas abiertas, versículos que necesitan más aprobaciones, desacuerdos, y versículos en los que cambió el griego</td></tr>
+    <tr><td><b>Todavía sin aprobar</b></td><td>Todos los versículos que tienen una redacción pero no están aprobados</td></tr>
+    <tr><td><b>Aprobados</b></td><td>Solo los versículos aprobados</td></tr>
+    <tr><td><b>Todos los versículos</b></td><td>Todo, también los versículos sin borrador</td></tr>
+  </table>
+  <p>Cuando todos los versículos estén aprobados, elija <b>Todos los versículos</b>, haga clic en <b>Lista</b> y lea todo el capítulo en voz alta. Algunas cosas solo se notan así, como un nombre escrito de dos maneras o una oración que no se une bien con la siguiente. Haga clic en un versículo para corregirlo.</p>
+  <h3>Sacar el texto</h3>
+  <p>Los versículos aprobados están en <a href="#bible-module">una Biblia propia</a>, en la que puede leer, buscar y copiar. Verdad todavía no puede crear archivos para una Biblia impresa.</p>
+  <h3>Guardarlo en un lugar seguro</h3>
+  <p>El proyecto conserva cada borrador, redacción y decisión con su nombre y su fecha. Sincronizar no es una copia de seguridad, porque una carpeta que se borra en una computadora también se borra en las demás. De vez en cuando, use <b>Guardar una copia para enviar...</b> y guarde el archivo zip en otro lugar. <code>Herramientas &gt; Exportar configuración...</code> no incluye los proyectos de traducción.</p>
+
+  <h2 id="bible-module">La Biblia de versículos aprobados</h2>
+  <p>Con el primer versículo que se aprueba, Verdad crea un módulo de Biblia del proyecto. Está en la lista de Biblias, como cualquier otra. Su abreviatura viene del nombre del proyecto: Guaraní New Testament se convierte en <code>GuaraniNT</code>.</p>
+  <ul>
+    <li><b>Sigue el avance del trabajo.</b> Un versículo se agrega en cuanto se aprueba, también cuando alguien lo aprobó en otra computadora. Si la Biblia está abierta, el versículo nuevo aparece en ella.</li>
+    <li><b>Tiene solo versículos aprobados.</b> Si hay que revisar de nuevo un versículo, se quita hasta que se apruebe otra vez. Los versículos que todavía no están se omiten, y un capítulo sin ninguno está vacío.</li>
+    <li><b>Funciona como las demás Biblias.</b> Puede buscar en ella y mostrarla junto a otra Biblia en la vista paralela. Los versículos recién aprobados pueden tardar medio minuto en aparecer en una búsqueda.</li>
+    <li><b>Cada computadora crea la suya</b> a partir del proyecto, así que no hay nada que sincronizar ni enviar.</li>
+  </ul>
+  <p>Con <b>Módulo de Biblia...</b>, en el menú Proyecto, se cambian dos cosas:</p>
+  <ul>
+    <li><b>Abreviatura:</b> hasta 24 caracteres: letras sin acentos, y números. El primero es una letra. Es la misma para todos los que trabajan en el proyecto.</li>
+    <li><b>Crear aquí un módulo de Biblia con los versículos aprobados:</b> quite esta marca si no quiere el módulo en esta computadora. Se quita solo de ella. El proyecto conserva todos sus versículos, y el módulo se crea de nuevo cuando vuelva a marcarlo.</li>
+  </ul>
+  <p>No use el Administrador de módulos para quitarlo, porque Verdad lo crea de nuevo. El módulo está en la carpeta habitual de los módulos de SWORD, así que también lo pueden leer otros programas bíblicos que usan esa carpeta.</p>
+
+  <h2 id="hide-tools">Ocultar las herramientas</h2>
+  <p>Quite la marca de <code>Herramientas &gt; Mostrar herramientas de traducción</code> cuando no esté traduciendo. Desaparecen la pestaña Revisión, <b>Borradores con IA...</b> y <b>Palabras acordadas...</b>, y Verdad lo recuerda la próxima vez que se abre. No se pierde nada: se conservan el proyecto, la redacción que usted no ha terminado y el módulo de Biblia. Mientras las herramientas están ocultas, el trabajo de otras computadoras no se agrega al módulo. Verdad se pone al día cuando las muestra de nuevo.</p>
+
+  <h2 id="trouble">Cuando algo no está bien</h2>
+  <table>
+    <tr><th>Lo que ve</th><th>Por qué, y qué hacer</th></tr>
+    <tr><td>No está la pestaña Revisión</td><td>Las herramientas de traducción están ocultas, o esta computadora todavía no tiene un proyecto. Marque <code>Herramientas &gt; Mostrar herramientas de traducción</code>.</td></tr>
+    <tr><td>Falta un versículo en la Biblia del proyecto</td><td>No está aprobado, o hay que revisarlo de nuevo. La pestaña Revisión lo indica. Si falta toda la Biblia, mire <b>Módulo de Biblia...</b> en el menú Proyecto.</td></tr>
+    <tr><td>«El proyecto necesita el texto griego»</td><td>Si el proyecto se sincroniza, espere a que llegue el archivo. Si no, elíjalo con <b>Texto griego...</b> en el menú Proyecto.</td></tr>
+    <tr><td>«Ningún versículo de este capítulo está en la lista»</td><td>En este capítulo no hay nada que corresponda a lo elegido arriba a la derecha. Siga el enlace al próximo versículo que sí corresponde, o elija <b>Todos los versículos</b>.</td></tr>
+    <tr><td>Aprobé un versículo, pero dice «1 de 2 aprobaciones»</td><td>Necesita a otra persona, por la cantidad de revisores o porque el borrador tenía un problema serio. Si usted trabaja solo o sola, cambie <b>Cantidad de revisores...</b> o tome una decisión final.</td></tr>
+    <tr><td>Aprobé un versículo, pero dice «por resolver»</td><td>Alguien eligió otra redacción, o hizo una pregunta y todavía no está de acuerdo. Vea <a href="#reviewers">Resolver un versículo</a>.</td></tr>
+    <tr><td>Un borrador no usa la redacción acordada</td><td>Puede que el borrador sea anterior a la entrada, o que la entrada no esté marcada como acordada. <b>Mostrar lo que se enviará...</b> muestra lo que recibe la IA. También puede pasar que un modelo no obedezca, así que mire las palabras verdes mientras revisa.</td></tr>
+    <tr><td><b>Comparar</b> muestra un solo modelo</td><td>Solo uno ha hecho borradores de este capítulo. Vea <a href="#compare-models">Comparar modelos de IA</a>.</td></tr>
+    <tr><td>Mi otra computadora no muestra mi trabajo</td><td>Mire si el programa de sincronización ya terminó, y si las dos computadoras tienen abierto el mismo proyecto. El aviso «Una parte del trabajo de otra computadora todavía está en camino» desaparece solo cuando llega el resto.</td></tr>
+    <tr><td>Cuento como dos personas</td><td>Su nombre está escrito de manera distinta en sus computadoras. Corríjalo con <b>Su nombre...</b> en el menú Proyecto. Lo que hizo antes conserva el nombre anterior.</td></tr>
+    <tr><td>Los borradores se detuvieron antes del final</td><td>La razón aparece debajo de los botones. Casi siempre es el límite de gasto, la conexión, el saldo en el servicio o un modelo que razona demasiado. <b>Mostrar registro...</b> tiene los detalles. Comience de nuevo, y sigue con los versículos que faltan.</td></tr>
+    <tr><td>Los borradores tardan o cuestan mucho más de lo esperado</td><td>Mire <b>Razonamiento</b> en el registro. Si los números de ahí son mucho más grandes que los de <b>Respuesta</b>, elija menos razonamiento en la configuración de IA, u otro modelo.</td></tr>
+    <tr><td>Uno de mis modelos no hace borradores</td><td>Mire su línea en la ventana <b>Borradores con IA</b>. Si no tiene línea, no está marcado en la configuración de IA. Después de «Se omite» dice qué falta. «En estos capítulos no hay nada para hacer borradores» significa que ya los hizo.</td></tr>
+    <tr><td>Un versículo no recibió borrador</td><td>El modelo lo rechazó o no dio una respuesta que se pueda usar. La razón está debajo del versículo en la ventana <b>Borradores con IA</b>. Inténtelo de nuevo, pruebe otro modelo o escriba usted el versículo.</td></tr>
+    <tr><td>No se puede hacer clic en <b>Comenzar</b></td><td>Falta algo, como la clave o el precio del modelo, y la ventana dice qué. Si la estimación dice «En estos capítulos no hay nada para hacer borradores», el modelo ya hizo todos los versículos. Para que los haga de nuevo, elija <b>Todos los versículos aún sin aprobar</b> en la lista que está junto a los capítulos.</td></tr>
+  </table>
+  <p>Para el resto del programa, vea la <a href="help.html">Ayuda de Verdad</a>.</p>
+</div>
+</body>
+</html>

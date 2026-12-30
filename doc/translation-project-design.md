@@ -342,8 +342,9 @@ Verdad.
 **Languages.** The page is in English and Spanish. It starts in the language of the browser,
 and a choice at the top is kept on the device. The glosses under the Greek change with it:
 the server has them in every language that the source text has, so an older source text
-gives English ones only. Everything else in `api.php`, `rules.php`, the records and Verdad
-stays in English, and the page translates the messages that it shows. To add a language, add
+gives English ones only. Everything else in `api.php`, `rules.php` and the records
+stays in English, and the page and Verdad translate the messages that they show. Verdad's
+own windows are in English and Spanish too (see [translating-verdad.md](translating-verdad.md)). To add a language, add
 it in `texts.js`. `tests/test_review_page_texts.py` finds every text that has no translation,
 and translations that aren't used any more.
 
@@ -581,7 +582,7 @@ are shown if there is a project. While they are hidden, the project is closed.
 - **Place:** the tab and the Bible pane follow each other. **List** shows a chapter
   at a glance, and the choice at the top right limits the list and the arrows to
   verses that wait for this person, need a second look, and so on.
-- **Source:** the Greek words with glosses. Hovering shows the form and the dictionary
+- **Source:** the Greek words with glosses in the language of Verdad's windows. Hovering shows the form and the dictionary
   entry, and a click opens the entry. The Bibles to compare are read from the modules
   installed on that computer, normally the KJV and the RVG, and never leave it.
 - **Agreed words:** under each Greek word is the wording from the list, with a question

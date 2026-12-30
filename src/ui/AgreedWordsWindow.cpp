@@ -1,7 +1,10 @@
 #include "ui/AgreedWordsWindow.h"
 
 #include "app/VerdadApp.h"
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "ui/HtmlWidget.h"
+#include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WindowSizeKeeper.h"
@@ -32,8 +35,10 @@ constexpr int kHeadingH = 42;
 constexpr std::size_t kMostWords = 100;   // of a search
 constexpr std::size_t kMostVerses = 200;  // of each kind
 
-constexpr const char* kWholeListLink =
-    "<p><a class=\"review-link\" href=\"list:\">Show the whole list</a></p>";
+std::string wholeListLink() {
+    return std::string("<p><a class=\"review-link\" href=\"list:\">") + tr("Show the whole list") +
+           "</a></p>";
+}
 
 std::string wordingsText(const AgreedWord& word) {
     std::string out;
@@ -52,7 +57,7 @@ void AgreedWordsWindow::on(Fl_Widget* widget) {
 
 AgreedWordsWindow::AgreedWordsWindow(VerdadApp* app,
                                      std::shared_ptr<TranslationWorkspace> workspace)
-    : Fl_Double_Window(780, 660, "Agreed Words")
+    : Fl_Double_Window(780, 660, tr("Agreed Words"))
     , app_(app)
     , workspace_(std::move(workspace)) {
     build();
@@ -73,10 +78,10 @@ void AgreedWordsWindow::build() {
         box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         return box;
     };
-    findLabel_ = label("Find a word");
+    findLabel_ = label(tr("Find a word"));
     find_ = new Fl_Input(0, 0, 10, kRowH);
-    find_->tooltip("Greek with or without accents, an English meaning, a wording of the "
-                   "translation, or a Strong's number");
+    find_->tooltip(tr("Greek with or without accents, an English meaning, a wording of the "
+                      "translation, or a Strong's number"));
     find_->when(FL_WHEN_CHANGED);
     on<&AgreedWordsWindow::search>(find_);
     page_ = new HtmlWidget(0, 0, 10, 10);
@@ -90,31 +95,31 @@ void AgreedWordsWindow::build() {
     form_ = new Fl_Group(0, 0, 10, 10);
     heading_ = new Fl_Box(0, 0, 10, kHeadingH);
     heading_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP | FL_ALIGN_CLIP);
-    wordingLabel_ = label("Wording");
+    wordingLabel_ = label(tr("Wording"));
     wording_ = new WordingInput(0, 0, 10, kRowH);
-    wording_->tooltip("The word itself, or only the part of it that is the same in every form");
+    wording_->tooltip(tr("The word itself, or only the part of it that is the same in every form"));
     wording_->setFinishCallback([this] { save(); }, true);
     letters_ = new LetterBar(0, 0, 10, kRowH);
-    noteLabel_ = label("Note");
+    noteLabel_ = label(tr("Note"));
     note_ = new WordingInput(0, 0, 10, kRowH);
-    note_->tooltip("When to use this wording, and what to use elsewhere. The AI is given the "
-                   "note too.");
+    note_->tooltip(tr("When to use this wording, and what to use elsewhere. The AI is given the "
+                      "note too."));
     note_->setFinishCallback([this] { save(); }, true);
     letters_->setInputs({wording_, note_});
-    agreed_ = new Fl_Check_Button(0, 0, 10, kRowH, "Agreed: the AI has to use this wording");
-    agreed_->tooltip("Leave this off for a suggestion that you still want to talk about. It "
-                     "stays in the list, but the AI isn't told.");
-    save_ = new Fl_Button(0, 0, 10, kRowH, "Save");
+    agreed_ = new Fl_Check_Button(0, 0, 10, kRowH, tr("Agreed: the AI has to use this wording"));
+    agreed_->tooltip(tr("Leave this off for a suggestion that you still want to talk about. It "
+                        "stays in the list, but the AI isn't told."));
+    save_ = new Fl_Button(0, 0, 10, kRowH, tr("Save"));
     on<&AgreedWordsWindow::save>(save_);
-    remove_ = new Fl_Button(0, 0, 10, kRowH, "Take Out of the List");
+    remove_ = new Fl_Button(0, 0, 10, kRowH, tr("Take Out of the List"));
     on<&AgreedWordsWindow::remove>(remove_);
-    verses_ = new Fl_Button(0, 0, 10, kRowH, "Show Verses");
-    verses_->tooltip("Show how the verses with this Greek word are translated now");
+    verses_ = new Fl_Button(0, 0, 10, kRowH, tr("Show Verses"));
+    verses_->tooltip(tr("Show how the verses with this Greek word are translated now"));
     on<&AgreedWordsWindow::showVerses>(verses_);
     form_->end();
     message_ = new Fl_Box(0, 0, 10, kRowH);
     message_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP | FL_ALIGN_CLIP);
-    close_ = new Fl_Button(0, 0, 10, kRowH, "Close");
+    close_ = new Fl_Button(0, 0, 10, kRowH, tr("Close"));
     close_->callback(
         [](Fl_Widget*, void* data) { static_cast<AgreedWordsWindow*>(data)->requestClose(); },
         this);
@@ -131,32 +136,42 @@ void AgreedWordsWindow::resize(int X, int Y, int W, int H) {
 
 void AgreedWordsWindow::layout() {
     const int width = w() - 2 * kMargin;
-    const int fields = kMargin + kLabelW;
-    findLabel_->resize(kMargin, kMargin, kLabelW, kRowH);
-    find_->resize(fields, kMargin, width - kLabelW, kRowH);
+    int labelW = kLabelW;
+    for (const auto* label : {findLabel_, wordingLabel_, noteLabel_}) {
+        labelW = std::max(labelW, fittingWidth(*label) - 6);
+    }
+    const int fields = kMargin + labelW;
+    findLabel_->resize(kMargin, kMargin, labelW, kRowH);
+    find_->resize(fields, kMargin, width - labelW, kRowH);
 
     int bottom = h() - kMargin - kRowH;
-    close_->resize(w() - kMargin - 90, bottom, 90, kRowH);
-    message_->resize(kMargin, bottom, width - 90 - kGap, kRowH);
+    const int closeW = fittingWidth(*close_, 90);
+    close_->resize(w() - kMargin - closeW, bottom, closeW, kRowH);
+    message_->resize(kMargin, bottom, width - closeW - kGap, kRowH);
 
     const int below = bottom - kGap;
     bottom = below - kRowH;
-    save_->resize(fields, bottom, 110, kRowH);
-    remove_->resize(fields + 110 + kGap, bottom, 180, kRowH);
-    verses_->resize(fields + 290 + 2 * kGap, bottom, 130, kRowH);
+    int next = fields;
+    const auto place = [&](Fl_Button* button, int least) {
+        button->resize(next, bottom, fittingWidth(*button, least), kRowH);
+        next += button->w() + kGap;
+    };
+    place(save_, 110);
+    place(remove_, 180);
+    place(verses_, 130);
     bottom -= kRowH + 2;
-    agreed_->resize(fields, bottom, width - kLabelW, kRowH);
+    agreed_->resize(fields, bottom, width - labelW, kRowH);
     const int inputH = std::max(kRowH, wording_->textsize() * 14 / 10 + 8);
     bottom -= inputH + 2;
-    noteLabel_->resize(kMargin, bottom, kLabelW, inputH);
-    note_->resize(fields, bottom, width - kLabelW, inputH);
+    noteLabel_->resize(kMargin, bottom, labelW, inputH);
+    note_->resize(fields, bottom, width - labelW, inputH);
     if (letters_->visible()) {
         bottom -= kRowH + 4;
-        letters_->resize(fields, bottom, width - kLabelW, kRowH);
+        letters_->resize(fields, bottom, width - labelW, kRowH);
     }
     bottom -= inputH + 2;
-    wordingLabel_->resize(kMargin, bottom, kLabelW, inputH);
-    wording_->resize(fields, bottom, width - kLabelW, inputH);
+    wordingLabel_->resize(kMargin, bottom, labelW, inputH);
+    wording_->resize(fields, bottom, width - labelW, inputH);
     bottom -= kHeadingH;
     heading_->resize(kMargin, bottom, width, kHeadingH);
     form_->Fl_Widget::resize(kMargin, bottom, width, below - bottom);
@@ -233,11 +248,12 @@ void AgreedWordsWindow::workChanged() {
 // --- The list and the verses -----------------------------------------------------
 
 void AgreedWordsWindow::render(bool keepPosition) {
-    const std::string html = "<html><body><div class=\"review\">" +
-                             (!words_          ? "<p>" + htmlText(workspace_->whatIsMissing()) + "</p>"
-                              : showingVerses_ ? versesPage()
-                                               : listPage()) +
-                             "</div></body></html>";
+    const std::string page =
+        !words_          ? "<p>" + htmlText(workspace_->whatIsMissing()) + "</p>"
+        : showingVerses_ ? versesPage()
+                         : listPage();
+    const std::string html =
+        "<html><body><div class=\"review\">" + page + "</div></body></html>";
     const int position = page_->scrollY();
     page_->setHtml(html);
     page_->setScrollY(keepPosition ? position : 0);
@@ -247,14 +263,20 @@ std::string AgreedWordsWindow::listPage() const {
     const std::string query = trimmedText(find_->value());
     const auto words = query.empty() ? words_->list() : words_->find(query);
     if (words.empty()) {
-        return query.empty()
-                   ? "<h3 class=\"review-title\">There are no agreed words yet</h3>"
-                     "<p>Put a word in this list when the whole translation should use the same "
-                     "wording for it, such as the words for faith, grace, repent or baptize. The "
-                     "AI is given the wordings with every passage that has the word.</p>"
-                     "<p>To begin, type an English meaning or a Greek word above. In the Review "
-                     "tab you can also click the + beside a word.</p>"
-                   : "<p>No word of the Greek text fits \"" + htmlText(query) + "\".</p>" + kWholeListLink;
+        if (!query.empty()) {
+            return "<p>" +
+                   tr("No word of the Greek text fits \"{text}\".", {{"text", htmlText(query)}}) +
+                   "</p>" + wholeListLink();
+        }
+        return std::string("<h3 class=\"review-title\">") + tr("There are no agreed words yet") +
+               "</h3><p>" +
+               tr("Put a word in this list when the whole translation should use the same wording "
+                  "for it, such as the words for faith, grace, repent or baptize. The AI is given "
+                  "the wordings with every passage that has the word.") +
+               "</p><p>" +
+               tr("To begin, type an English meaning or a Greek word above. In the Review tab you "
+                  "can also click the + beside a word.") +
+               "</p>";
     }
 
     std::ostringstream html;
@@ -266,21 +288,25 @@ std::string AgreedWordsWindow::listPage() const {
         html << "<tr" << (word.word.strong == word_.word.strong ? " class=\"review-selected\"" : "")
              << "><td id=\"" << htmlText(word.word.strong) << "\" class=\"agreed-greek\">" << open
              << htmlText(word.word.lemma.empty() ? word.word.strong : word.word.lemma)
-             << "</a></td><td class=\"agreed-meaning\">" << open << htmlText(word.word.gloss)
+             << "</a></td><td class=\"agreed-meaning\">" << open
+             << htmlText(word.word.meaning(uiLanguage()))
              << "</a> <span class=\"review-state\">"
-             << countedText(word.word.verses, "verse", "verses") << "</span></td><td>";
+             << trn("{n} verse", "{n} verses", word.word.verses) << "</span></td><td>";
         if (word.entries.empty()) {
-            html << open << "<span class=\"review-state\">no wording yet</span></a>";
+            html << open << "<span class=\"review-state\">" << tr("no wording yet")
+                 << "</span></a>";
         }
         for (std::size_t n = 0; n < word.entries.size(); ++n) {
             const WordingEntry& entry = word.entries[n];
             html << "<div><a class=\"review-open\" href=\"word:" << htmlText(word.word.strong)
                  << ":" << n << "\"><span class=\"review-number\">" << htmlText(entry.wording)
                  << "</span></a>";
-            if (!entry.agreed) html << " <span class=\"review-state\">not agreed yet</span>";
+            if (!entry.agreed) {
+                html << " <span class=\"review-state\">" << tr("not agreed yet") << "</span>";
+            }
             if (word.entries.size() > 1) {
-                html << " <span class=\"review-state\">by " << htmlText(entry.author)
-                     << "</span>";
+                html << " <span class=\"review-state\">"
+                     << tr("by {author}", {{"author", htmlText(entry.author)}}) << "</span>";
             }
             if (!entry.note.empty()) {
                 html << "<div class=\"review-note\">" << htmlText(entry.note) << "</div>";
@@ -288,30 +314,38 @@ std::string AgreedWordsWindow::listPage() const {
             html << "</div>";
         }
         if (word.entries.size() > 1) {
-            html << "<div class=\"review-problem\">This word was changed in two places. Click the "
-                    "wording that should stay, and save it.</div>";
+            html << "<div class=\"review-problem\">"
+                 << tr("This word was changed in two places. Click the wording that should stay, "
+                       "and save it.")
+                 << "</div>";
         }
         html << "</td></tr>";
     }
     html << "</table>";
     if (words.size() > kMostWords) {
-        html << "<p class=\"review-state\">There are " << words.size() - kMostWords
-             << " more. Type more of the word.</p>";
+        html << "<p class=\"review-state\">"
+             << trn("There is {n} more. Type more of the word.",
+                    "There are {n} more. Type more of the word.",
+                    static_cast<long long>(words.size() - kMostWords))
+             << "</p>";
     }
-    if (!query.empty()) html << kWholeListLink;
+    if (!query.empty()) html << wholeListLink();
     return html.str();
 }
 
 std::string AgreedWordsWindow::versesPage() const {
     std::ostringstream html;
-    html << "<p><a class=\"review-link\" href=\"back:\">Back to the list</a></p>"
-         << "<h3 class=\"review-title\">Verses with " << htmlText(word_.word.lemma) << "</h3>";
+    html << "<p><a class=\"review-link\" href=\"back:\">" << tr("Back to the list") << "</a></p>"
+         << "<h3 class=\"review-title\">"
+         << tr("Verses with {word}", {{"word", htmlText(word_.word.lemma)}}) << "</h3>";
     const auto uses = words_->uses(word_.word.strong, workspace_->person());
     if (uses.empty()) {
-        html << "<p>None of the verses with this word is translated yet.</p>";
+        html << "<p>" << tr("None of the verses with this word is translated yet.") << "</p>";
     } else if (!word_.entries.empty()) {
-        html << "<div class=\"review-state\">The wording of the list is marked where a verse has "
-                "it. Click a verse to open it in the Review tab.</div>";
+        html << "<div class=\"review-state\">"
+             << tr("The wording of the list is marked where a verse has it. Click a verse to open "
+                   "it in the Review tab.")
+             << "</div>";
     }
     for (const bool approved : {true, false}) {
         std::size_t count = 0;
@@ -319,16 +353,19 @@ std::string AgreedWordsWindow::versesPage() const {
             if ((use.state == VerseState::Approved) != approved) continue;
             if (count++ == 0) {
                 html << "<h4 class=\"review-heading\">"
-                     << (approved ? "Approved" : "Not approved yet") << "</h4>";
+                     << (approved ? tr("Approved") : tr("Not approved yet")) << "</h4>";
             }
             if (count > kMostVerses) continue;
             html << "<div class=\"review-line\"><a class=\"review-open\" href=\"verse:"
                  << use.verse << "\"><span class=\"review-number\">"
-                 << htmlText(workspace_->reference(use.verse)) << "</span> "
+                 << htmlText(referenceText(workspace_->reference(use.verse))) << "</span> "
                  << markedHtml(markWording(use.text, word_.entries)) << "</a></div>";
         }
         if (count > kMostVerses) {
-            html << "<p class=\"review-state\">There are " << count - kMostVerses << " more.</p>";
+            html << "<p class=\"review-state\">"
+                 << trn("There is {n} more.", "There are {n} more.",
+                        static_cast<long long>(count - kMostVerses))
+                 << "</p>";
         }
     }
     return html.str();
@@ -383,10 +420,12 @@ const WordingEntry* AgreedWordsWindow::entry() const {
 
 void AgreedWordsWindow::fillForm() {
     const GreekLexeme& word = word_.word;
-    std::string heading = "Choose a word in the list, or find another one, to give it a wording.";
+    std::string heading = tr("Choose a word in the list, or find another "
+                             "one, to give it a wording.");
     if (!word.strong.empty()) {
         heading = word.lemma + " (" + word.strong + ")";
-        if (!word.gloss.empty()) heading += ": " + word.gloss;
+        const std::string& meaning = word.meaning(uiLanguage());
+        if (!meaning.empty()) heading += ": " + meaning;
     }
     setPlainLabel(heading_, heading);
     const WordingEntry* shown = entry();
@@ -412,8 +451,9 @@ bool AgreedWordsWindow::isTouched() const {
 bool AgreedWordsWindow::mayLeaveWord() {
     if (!isTouched()) return true;
     show();
-    const int answer = fl_choice("The changes to %s aren't saved yet.", "Go Back", "Save",
-                                 "Don't Save", word_.word.lemma.c_str());
+    const int answer = fl_choice(tr("The changes to %s aren't saved "
+                                    "yet."), tr("Go Back"), tr("Save"),
+                                 tr("Don't Save"), word_.word.lemma.c_str());
     return answer == 2 || (answer == 1 && saveWord());
 }
 
@@ -440,17 +480,18 @@ std::string AgreedWordsWindow::usesText() const {
     const int drafts = static_cast<int>(uses.size()) - static_cast<int>(approved);
     std::string out;
     if (approved > 0) {
-        out = countedText(static_cast<int>(approved), "approved verse", "approved verses");
+        out = trn("{n} approved verse", "{n} approved verses", static_cast<long long>(approved));
     }
     if (drafts > 0) {
-        out += (out.empty() ? "" : " and ") + countedText(drafts, "draft", "drafts");
+        const std::string more = trn("{n} draft", "{n} drafts", drafts);
+        out = out.empty() ? more : tr("{one} and {other}", {{"one", out}, {"other", more}});
     }
-    return "The Greek word is in " + out + ": see \"Show Verses\".";
+    return tr("The Greek word is in {places}: see \"Show Verses\".", {{"places", out}});
 }
 
 void AgreedWordsWindow::save() {
     if (!saveWord()) return;
-    setPlainLabel(message_, "Saved. " + usesText());
+    setPlainLabel(message_, tr("Saved.") + (" " + usesText()));
     page_->scrollToAnchor(word_.word.strong);
     // Ready for the next word.
     find_->take_focus();
@@ -460,9 +501,10 @@ void AgreedWordsWindow::save() {
 void AgreedWordsWindow::remove() {
     if (!words_ || word_.entries.empty() || !workspace_->askPerson()) return;
     const std::string lemma = word_.word.lemma;
-    if (fl_choice("Take %s (%s) out of the list? The verses that are translated stay as they "
-                  "are.",
-                  "Cancel", "Take Out", nullptr, lemma.c_str(), wordingsText(word_).c_str()) != 1) {
+    if (fl_choice(tr("Take %s (%s) out of the list? The verses that are translated stay as they "
+                     "are."),
+                  tr("Cancel"), tr("Take Out"), nullptr, lemma.c_str(),
+                  wordingsText(word_).c_str()) != 1) {
         return;
     }
     if (!words_->remove(workspace_->person(), word_.word.strong)) {
@@ -473,7 +515,7 @@ void AgreedWordsWindow::remove() {
     showingVerses_ = false;
     fillForm();
     workspace_->workDone();
-    setPlainLabel(message_, lemma + " isn't in the list any more.");
+    setPlainLabel(message_, tr("{word} isn't in the list any more.", {{"word", lemma}}));
 }
 
 void AgreedWordsWindow::showVerses() {

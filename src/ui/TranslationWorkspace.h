@@ -106,9 +106,9 @@ public:
     /// Tell every view that the name is another one now.
     void personChanged() { tellProject(); }
 
-    /// Whether this user may decide something for everybody in the project,
-    /// such as "make final decisions". If not, it says why.
-    bool mayManage(const std::string& what);
+    /// Whether this user may decide something for everybody in the project. If
+    /// not, it shows this message.
+    bool mayManage(const char* refusal);
 
     /// Whether this computer has the project with an ID.
     bool hasProject(const std::string& id) const;
@@ -183,8 +183,6 @@ std::string markedHtml(const std::vector<TextPart>& parts);
 /// Set a label that may have an "@", which FLTK takes for a symbol.
 void setPlainLabel(Fl_Widget* widget, const std::string& text);
 
-/// "1 verse" or "2 verses".
-std::string countedText(int number, const char* one, const char* many);
 
 /// An amount of money, such as "$0.45".
 std::string dollars(double amount);

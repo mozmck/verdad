@@ -15,6 +15,8 @@ enum class ModuleKind { All, Bible, Commentary, Dictionary, Devotional, Book, Pi
 constexpr size_t kModuleKindCount = 7;
 
 const char* moduleKindLabel(ModuleKind kind);
+/// The name of a category that a module gives for itself.
+std::string moduleCategoryLabel(const std::string& category);
 ModuleKind moduleKind(const CatalogModule& module);
 
 /// Damaged modules are installed, but their files are missing or empty.

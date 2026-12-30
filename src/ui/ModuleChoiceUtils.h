@@ -70,7 +70,7 @@ inline std::string escapeMenuLabel(const std::string& label) {
 inline std::string previewMenuLabel(const std::string& prefix,
                                     const std::string& text,
                                     size_t maxChars = 60) {
-    std::string label = prefix;
+    std::string label = prefix.empty() ? prefix : prefix + " ";
     size_t chars = 0;
     bool pendingSpace = false;
     bool truncated = false;

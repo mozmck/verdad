@@ -12,6 +12,7 @@
 #include "ui/FocusUtils.h"
 #include "ui/HtmlEditorWidget.h"
 #include "ui/HtmlWidget.h"
+#include "ui/LabelFit.h"
 #include "ui/LeftPane.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
@@ -22,7 +23,9 @@
 #include "ui/WrappingChoice.h"
 #include "sword/ScriptureLink.h"
 #include "sword/SwordManager.h"
+#include "app/BookNames.h"
 #include "app/PerfTrace.h"
+#include "app/Translations.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Input.H>
@@ -32,6 +35,7 @@
 #include <FL/Fl_Scroll.H>
 #include <FL/Fl_SVG_Image.H>
 #include <FL/fl_ask.H>
+#include <FL/fl_draw.H>
 
 #include <algorithm>
 #include <chrono>
@@ -68,6 +72,7 @@ constexpr int kGeneralBookMaxLoadedSections = 12;
 constexpr int kDailyNavButtonW = 28;
 constexpr int kDailyCalendarDrawerH = 252;
 constexpr int kDailyActionButtonW = 112;
+constexpr int kPlanLabelW = 64;
 constexpr int kDailyReadingPlanBottomMinH = 180;
 constexpr int kDailyReadingPlanBottomMaxH = 260;
 
@@ -483,6 +488,17 @@ void configureStudypadToolbarButton(Fl_Button* button, StudypadToolbarIcon icon)
     }
 }
 
+/// Wide enough for the date in every month.
+int dateButtonWidth(const Fl_Button& button) {
+    int width = 120;
+    fl_font(button.labelfont(), button.labelsize());
+    for (int month = 1; month <= 12; ++month) {
+        const std::string date = reading::formatLongDate({2000, month, 28});
+        width = std::max(width, static_cast<int>(fl_width(date.c_str())));
+    }
+    return width + 16;
+}
+
 int studypadToolbarButtonsWidth() {
     return (kStudypadToolbarButtonW * 4) + (kStudypadToolbarButtonGap * 3);
 }
@@ -697,9 +713,9 @@ std::string abbreviatedCalendarReference(VerdadApp* app,
         if (app && !verseModule.empty()) {
             std::string shortRef = trimCopy(
                 app->swordManager().getShortReference(verseModule, trimmed));
-            if (!shortRef.empty()) return shortRef;
+            if (!shortRef.empty()) return shortReferenceText(shortRef);
         }
-        return trimmed;
+        return shortReferenceText(trimmed);
     }
 
     std::string abbreviatedBook = parsed.book;
@@ -722,11 +738,16 @@ std::string abbreviatedCalendarReference(VerdadApp* app,
             out << "-" << parsed.verseEnd;
         }
     }
-    return out.str();
+    return shortReferenceText(out.str());
+}
+
+/// Shown in place of an entry.
+std::string noticeHtml(const char* text) {
+    return "<p><i>" + htmlEscape(text) + "</i></p>\n";
 }
 
 std::string readingPlanDayCalendarSummary(VerdadApp* app, const ReadingPlanDay& day) {
-    if (day.passages.empty()) return "(No passages)";
+    if (day.passages.empty()) return tr("(No passages)");
 
     const std::string verseModule = preferredCalendarVerseModule(app);
     std::ostringstream summary;
@@ -812,7 +833,7 @@ std::string swordReadingPlanCalendarSummary(VerdadApp* app,
         std::ostringstream summary;
         for (size_t i = 0; i < refs.size(); ++i) {
             if (i) summary << "\n";
-            summary << refs[i];
+            summary << shortReferenceText(refs[i]);
         }
         return summary.str();
     }
@@ -908,6 +929,15 @@ std::string rewriteSwordReadingPlanLinks(const std::string& html,
         }
 
         cursor = pos + len;
+        if (compactRef.empty()) continue;
+
+        // The text of the link has the name of the book in the language of the module.
+        const size_t text = html.find('>', cursor);
+        if (text == std::string::npos) continue;
+        const size_t textEnd = std::min(html.find('<', text), html.size());
+        out.append(html, cursor, text - cursor);
+        out += referenceText(html.substr(text, textEnd - text));
+        cursor = textEnd;
     }
 
     out.append(html, cursor, std::string::npos);
@@ -974,7 +1004,7 @@ std::string buildReadingPlanPassageLinkHtml(const std::string& reference) {
     std::ostringstream html;
     html << "<a href=\""
          << scripture::readingPlanOpenUrl(trimmedReference) << "\">"
-         << htmlEscape(trimmedReference) << "</a>";
+         << htmlEscape(referenceText(trimmedReference)) << "</a>";
     return html.str();
 }
 
@@ -1022,7 +1052,7 @@ std::string buildReadingPlanDayHtml(const ReadingPlan& plan,
     }
 
     if (!day) {
-        html << "<p><i>No readings are scheduled for this date.</i></p>\n";
+        html << noticeHtml(tr("No readings are scheduled for this date."));
         html << "</div>\n";
         return html.str();
     }
@@ -1031,18 +1061,18 @@ std::string buildReadingPlanDayHtml(const ReadingPlan& plan,
         html << "<h3>" << htmlEscape(day->title) << "</h3>\n";
     }
 
-    html << "<p><b>Status:</b> "
-         << (day->completed ? "Completed" : "Incomplete")
+    html << "<p><b>" << tr("Status:") << "</b> "
+         << (day->completed ? tr("Completed") : tr("Incomplete"))
          << "</p>\n";
 
     if (day->passages.empty()) {
-        html << "<p><i>No passages assigned.</i></p>\n";
+        html << noticeHtml(tr("No passages assigned."));
     } else {
         html << "<ul>\n";
         for (const auto& passage : day->passages) {
             html << "<li><a href=\""
                  << scripture::readingPlanOpenUrl(passage.reference) << "\">"
-                 << htmlEscape(passage.reference) << "</a></li>\n";
+                 << htmlEscape(referenceText(passage.reference)) << "</a></li>\n";
         }
         html << "</ul>\n";
     }
@@ -1063,19 +1093,20 @@ std::string buildSwordReadingPlanDayHtml(const std::string& moduleName,
     if (!trimCopy(description).empty()) {
         html << "<p>" << htmlEscape(description) << "</p>\n";
     }
-    html << "<p><b>Source:</b> Read-only SWORD reading plan</p>\n";
+    html << "<p><b>" << tr("Source:") << "</b> " << tr("Read-only SWORD reading plan")
+         << "</p>\n";
 
     std::string rewrittenBody = extractDailyEntryBodyHtml(entryHtml);
     std::vector<std::string> itemHtml = extractSwordReadingPlanItemHtml(rewrittenBody);
     if (!itemHtml.empty()) {
-        html << "<h3>Readings</h3>\n";
+        html << "<h3>" << tr("Readings") << "</h3>\n";
         html << "<ul>\n";
         for (const auto& item : itemHtml) {
             html << "<li>" << item << "</li>\n";
         }
         html << "</ul>\n";
     } else if (trimCopy(rewrittenBody).empty()) {
-        html << "<p><i>No readings are scheduled for this date.</i></p>\n";
+        html << noticeHtml(tr("No readings are scheduled for this date."));
     } else {
         html << "<div class=\"reading-plan-source-entry\">\n";
         html << rewrittenBody << "\n";
@@ -1118,25 +1149,25 @@ struct ReadingPlanRescheduleRequest {
 
 bool promptReadingPlanReschedule(const std::string& fromDateIso,
                                  ReadingPlanRescheduleRequest& out) {
-    Fl_Double_Window dialog(430, 164, "Reschedule Reading Day");
+    Fl_Double_Window dialog(430, 164, tr("Reschedule Reading Day"));
     dialog.set_modal();
 
     Fl_Box info(16, 14, 398, 34,
-                "Choose the new date to restart this reading day and everything after it.");
+                tr("Choose the new date to restart this reading day and everything after it."));
     info.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_WRAP);
 
-    Fl_Box fromLabel(16, 58, 74, 24, "Current");
+    Fl_Box fromLabel(16, 58, 100, 24, tr("Current"));
     fromLabel.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    Fl_Box fromValue(92, 58, 150, 24, fromDateIso.c_str());
+    Fl_Box fromValue(118, 58, 150, 24, fromDateIso.c_str());
     fromValue.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
 
-    Fl_Box targetLabel(16, 88, 74, 24, "New date");
+    Fl_Box targetLabel(16, 88, 100, 24, tr("New date"));
     targetLabel.align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    Fl_Input targetInput(92, 86, 120, 26);
+    Fl_Input targetInput(118, 86, 120, 26);
     targetInput.value(fromDateIso.c_str());
 
-    Fl_Button cancelButton(250, 126, 76, 28, "Cancel");
-    Fl_Return_Button okButton(338, 126, 76, 28, "OK");
+    Fl_Button cancelButton(250, 126, 76, 28, tr("Cancel"));
+    Fl_Return_Button okButton(338, 126, 76, 28, tr("OK"));
 
     bool accepted = false;
     cancelButton.callback([](Fl_Widget*, void* data) {
@@ -1147,6 +1178,7 @@ bool promptReadingPlanReschedule(const std::string& fromDateIso,
     }, &accepted);
 
     dialog.end();
+    fitButtons(dialog);
     dialog.hotspot(&okButton);
     dialog.show();
 
@@ -1156,7 +1188,7 @@ bool promptReadingPlanReschedule(const std::string& fromDateIso,
 
         std::string target = trimCopy(targetInput.value() ? targetInput.value() : "");
         if (!reading::isIsoDateInRange(target)) {
-            fl_alert("Enter a valid date in YYYY-MM-DD format.");
+            fl_alert("%s", tr("Enter a valid date in YYYY-MM-DD format."));
             accepted = false;
             continue;
         }
@@ -1560,16 +1592,17 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     int panelY = tileY + tabsHeaderH;
     int panelH = std::max(20, tabsInitH - tabsHeaderH);
 
-    commentaryGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, "Commentary");
+    commentaryGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, tr("Commentary"));
     commentaryGroup_->begin();
     commentaryChoice_ = new WrappingChoice(tileX + 2, panelY + 2, tileW - 4, choiceH);
     commentaryChoice_->callback(onCommentaryModuleChange, this);
-    commentaryEditButton_ = new Fl_Button(tileX + tileW - 154, panelY + 2, 48, choiceH, "Edit");
+    commentaryEditButton_ = new Fl_Button(tileX + tileW - 154, panelY + 2, 48, choiceH, tr("Edit"));
     commentaryEditButton_->callback(onCommentaryEdit, this);
-    commentaryEditButton_->tooltip("Write in this commentary");
-    commentarySaveButton_ = new Fl_Button(tileX + tileW - 104, panelY + 2, 48, choiceH, "Save");
+    commentaryEditButton_->tooltip(tr("Write in this commentary"));
+    commentarySaveButton_ = new Fl_Button(tileX + tileW - 104, panelY + 2, 48, choiceH, tr("Save"));
     commentarySaveButton_->callback(onCommentarySave, this);
-    commentaryCancelButton_ = new Fl_Button(tileX + tileW - 54, panelY + 2, 52, choiceH, "Cancel");
+    commentaryCancelButton_ =
+        new Fl_Button(tileX + tileW - 54, panelY + 2, 52, choiceH, tr("Cancel"));
     commentaryCancelButton_->callback(onCommentaryCancel, this);
     commentaryHtml_ = new HtmlWidget(tileX + 2,
                                      panelY + choiceH + 4,
@@ -1609,26 +1642,26 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     commentaryGroup_->end();
     commentaryGroup_->resizable(commentaryHtml_);
 
-    generalBooksGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, "General Books");
+    generalBooksGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, tr("General Books"));
     generalBooksGroup_->begin();
     generalBookChoice_ = new WrappingChoice(tileX + 2, panelY + 2, tileW - 4, choiceH);
     generalBookChoice_->callback(onGeneralBookModuleChange, this);
     generalBookBackButton_ = new Fl_Button(tileX + 2, panelY + choiceH + 4,
                                            kGeneralBookNavButtonW, choiceH, "@<-");
     generalBookBackButton_->callback(onGeneralBookBack, this);
-    generalBookBackButton_->tooltip("Show the previous general-book page");
+    generalBookBackButton_->tooltip(tr("Show the previous general-book page"));
     generalBookForwardButton_ = new Fl_Button(tileX + 2 + kGeneralBookNavButtonW,
                                               panelY + choiceH + 4,
                                               kGeneralBookNavButtonW, choiceH, "@->");
     generalBookForwardButton_->callback(onGeneralBookForward, this);
-    generalBookForwardButton_->tooltip("Show the next general-book page");
+    generalBookForwardButton_->tooltip(tr("Show the next general-book page"));
     generalBookContentsButton_ = new Fl_Button(tileX + 2 + (kGeneralBookNavButtonW * 2) + 2,
                                                panelY + choiceH + 4,
                                                kGeneralBookContentsButtonW,
                                                choiceH,
-                                               "Contents");
+                                               tr("Contents"));
     generalBookContentsButton_->callback(onGeneralBookContents, this);
-    generalBookContentsButton_->tooltip("Open the general-book contents tree");
+    generalBookContentsButton_->tooltip(tr("Open the general-book contents tree"));
 
     generalBookHtml_ = new HtmlWidget(tileX + 2,
                                       panelY + (choiceH * 2) + 6,
@@ -1663,7 +1696,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                             generalBookTocPanel_->y() + 2,
                                             std::max(20, generalBookTocPanel_->w() - 16),
                                             kGeneralBookOverlayHeaderH,
-                                            "Contents");
+                                            tr("Contents"));
     generalBookTocPanelHeader_->labelfont(FL_HELVETICA_BOLD);
     generalBookTocPanelHeader_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     generalBookTocTree_ = new Fl_Tree(generalBookTocPanel_->x() + 4,
@@ -1680,9 +1713,9 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     generalBooksGroup_->end();
     generalBooksGroup_->resizable(generalBookHtml_);
 
-    devotionsPlansGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, "Daily");
+    devotionsPlansGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, tr("Daily"));
     devotionsPlansGroup_->begin();
-    dailyModeButton_ = new Fl_Button(tileX + 2, panelY + 2, 128, choiceH, "Reading Plans...");
+    dailyModeButton_ = new Fl_Button(tileX + 2, panelY + 2, 128, choiceH, tr("Reading Plans..."));
     dailyModeButton_->callback(onDailyModeChange, this);
 
     dailyDevotionalChoice_ = new WrappingChoice(tileX + 134, panelY + 2, 240, choiceH);
@@ -1695,34 +1728,34 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     dailyPrevDayButton_->callback(onDailyPrevDay, this);
     dailyDateButton_ = new Fl_Button(tileX + 408, panelY + 2, 136, choiceH, "");
     dailyDateButton_->callback(onDailyDateButton, this);
-    dailyTodayButton_ = new Fl_Button(tileX + 546, panelY + 2, 56, choiceH, "Today");
+    dailyTodayButton_ = new Fl_Button(tileX + 546, panelY + 2, 56, choiceH, tr("Today"));
     dailyTodayButton_->callback(onDailyToday, this);
     dailyNextDayButton_ = new Fl_Button(tileX + 604, panelY + 2, kDailyNavButtonW, choiceH, "@->");
     dailyNextDayButton_->callback(onDailyNextDay, this);
-    dailyNewPlanButton_ = new Fl_Button(tileX + 636, panelY + 2, 52, choiceH, "New");
+    dailyNewPlanButton_ = new Fl_Button(tileX + 636, panelY + 2, 52, choiceH, tr("New"));
     dailyNewPlanButton_->callback(onDailyNewPlan, this);
-    dailyEditPlanButton_ = new Fl_Button(tileX + 690, panelY + 2, 48, choiceH, "Edit");
+    dailyEditPlanButton_ = new Fl_Button(tileX + 690, panelY + 2, 48, choiceH, tr("Edit"));
     dailyEditPlanButton_->callback(onDailyEditPlan, this);
-    dailyDeletePlanButton_ = new Fl_Button(tileX + 740, panelY + 2, 58, choiceH, "Delete");
+    dailyDeletePlanButton_ = new Fl_Button(tileX + 740, panelY + 2, 58, choiceH, tr("Delete"));
     dailyDeletePlanButton_->callback(onDailyDeletePlan, this);
 
     dailyCompleteButton_ = new Fl_Button(tileX + 2,
                                          panelY + choiceH + 6,
                                          118,
                                          choiceH,
-                                         "Mark Complete");
+                                         tr("Mark Complete"));
     dailyCompleteButton_->callback(onDailyToggleComplete, this);
     dailyCompleteThroughButton_ = new Fl_Button(tileX + 124,
                                                 panelY + choiceH + 6,
                                                 118,
                                                 choiceH,
-                                                "Mark Previous");
+                                                tr("Mark Previous"));
     dailyCompleteThroughButton_->callback(onDailyToggleCompleteThrough, this);
     dailyRescheduleButton_ = new Fl_Button(tileX + 246,
                                            panelY + choiceH + 6,
                                            96,
                                            choiceH,
-                                           "Reschedule");
+                                           tr("Reschedule"));
     dailyRescheduleButton_->callback(onDailyReschedule, this);
 
     dailyCalendarGroup_ = new Fl_Group(tileX + 2,
@@ -1777,11 +1810,11 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     dailyPlanEditorGroup_->begin();
     auto* dailyPlanNameLabel = new Fl_Box(dailyPlanEditorGroup_->x(),
                                           dailyPlanEditorGroup_->y(),
-                                          46,
+                                          kPlanLabelW,
                                           24,
-                                          "Name");
+                                          tr("Name"));
     dailyPlanNameLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    dailyPlanNameInput_ = new Fl_Input(dailyPlanEditorGroup_->x() + 50,
+    dailyPlanNameInput_ = new Fl_Input(dailyPlanEditorGroup_->x() + kPlanLabelW,
                                        dailyPlanEditorGroup_->y(),
                                        596,
                                        24);
@@ -1792,24 +1825,24 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                          dailyPlanEditorGroup_->y(),
                                          46,
                                          24,
-                                         "Save");
+                                         tr("Save"));
     dailyPlanSaveButton_->callback(onDailyPlanSave, this);
     dailyPlanCancelButton_ = new Fl_Button(dailyPlanEditorGroup_->x() + 704,
                                            dailyPlanEditorGroup_->y(),
                                            58,
                                            24,
-                                           "Cancel");
+                                           tr("Cancel"));
     dailyPlanCancelButton_->callback(onDailyPlanCancel, this);
 
     auto* dailyPlanNotesLabel = new Fl_Box(dailyPlanEditorGroup_->x(),
                                            dailyPlanEditorGroup_->y() + 30,
-                                           46,
+                                           kPlanLabelW,
                                            24,
-                                           "Notes");
+                                           tr("Notes"));
     dailyPlanNotesLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    dailyPlanDescriptionInput_ = new Fl_Multiline_Input(dailyPlanEditorGroup_->x() + 50,
+    dailyPlanDescriptionInput_ = new Fl_Multiline_Input(dailyPlanEditorGroup_->x() + kPlanLabelW,
                                                         dailyPlanEditorGroup_->y() + 30,
-                                                        dailyPlanEditorGroup_->w() - 50,
+                                                        dailyPlanEditorGroup_->w() - kPlanLabelW,
                                                         48);
     dailyPlanDescriptionInput_->when(FL_WHEN_CHANGED);
     dailyPlanDescriptionInput_->callback(onDailyPlanEditorFieldChanged, this);
@@ -1841,14 +1874,14 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     devotionsPlansGroup_->end();
     devotionsPlansGroup_->resizable(dailyHtml_);
 
-    documentsGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, "Studypad");
+    documentsGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, tr("Studypad"));
     documentsGroup_->begin();
     documentChoice_ = new WrappingChoice(tileX + 2,
                                          panelY + 2,
                                          std::max(20, (tileW - 4) - studypadToolbarButtonsWidth() - kStudypadToolbarButtonGap),
                                          choiceH);
     documentChoice_->callback(onDocumentChoiceChange, this);
-    documentChoice_->tooltip("Select a studypad");
+    documentChoice_->tooltip(tr("Select a studypad"));
     auto* documentNewButton = new Fl_Button(tileX + tileW - studypadToolbarButtonsWidth() - 2,
                                             panelY + 4,
                                             kStudypadToolbarButtonW,
@@ -1856,7 +1889,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     configureStudypadToolbarButton(documentNewButton, StudypadToolbarIcon::New);
     documentNewButton_ = documentNewButton;
     documentNewButton_->callback(onDocumentNew, this);
-    documentNewButton_->tooltip("Create a new studypad");
+    documentNewButton_->tooltip(tr("Create a new studypad"));
     auto* documentSaveButton = new Fl_Button(documentNewButton->x() + kStudypadToolbarButtonW + kStudypadToolbarButtonGap,
                                              panelY + 4,
                                              kStudypadToolbarButtonW,
@@ -1864,7 +1897,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     configureStudypadToolbarButton(documentSaveButton, StudypadToolbarIcon::Save);
     documentSaveButton_ = documentSaveButton;
     documentSaveButton_->callback(onDocumentSave, this);
-    documentSaveButton_->tooltip("Save the current studypad");
+    documentSaveButton_->tooltip(tr("Save the current studypad"));
     auto* documentExportButton = new Fl_Button(documentSaveButton->x() + kStudypadToolbarButtonW + kStudypadToolbarButtonGap,
                                                panelY + 4,
                                                kStudypadToolbarButtonW,
@@ -1872,7 +1905,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     configureStudypadToolbarButton(documentExportButton, StudypadToolbarIcon::Export);
     documentExportButton_ = documentExportButton;
     documentExportButton_->callback(onDocumentExportOdt, this);
-    documentExportButton_->tooltip("Export the current studypad to ODT");
+    documentExportButton_->tooltip(tr("Export the current studypad to ODT"));
     auto* documentDeleteButton = new Fl_Button(documentExportButton->x() + kStudypadToolbarButtonW + kStudypadToolbarButtonGap,
                                                panelY + 4,
                                                kStudypadToolbarButtonW,
@@ -1880,7 +1913,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     configureStudypadToolbarButton(documentDeleteButton, StudypadToolbarIcon::Delete);
     documentDeleteButton_ = documentDeleteButton;
     documentDeleteButton_->callback(onDocumentDelete, this);
-    documentDeleteButton_->tooltip("Delete the current studypad");
+    documentDeleteButton_->tooltip(tr("Delete the current studypad"));
     documentsEditor_ = new HtmlEditorWidget(tileX + 2,
                                             panelY + choiceH + 4,
                                             tileW - 4,
@@ -1942,26 +1975,26 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                           choiceH,
                                           "@<-");
     dictionaryBackButton_->callback(onDictionaryBack, this);
-    dictionaryBackButton_->tooltip("Show previous dictionary entry");
+    dictionaryBackButton_->tooltip(tr("Show previous dictionary entry"));
     dictionaryKeyInput_ = new FilterableChoiceWidget(tileX + 2 + kDictionaryNavButtonW,
                                                      tileY + tabsInitH + 2,
                                                      std::max(40, dictKeyAreaW - (kDictionaryNavButtonW * 2)),
                                                      choiceH);
-    dictionaryKeyInput_->setNoMatchesLabel("No matching keys");
+    dictionaryKeyInput_->setNoMatchesLabel(tr("No matching keys"));
     dictionaryKeyInput_->setAllowOtherText(true);
     dictionaryKeyInput_->setMaxMatches(500);
     dictionaryKeyInput_->setEnsureItemsCallback([this]() {
         ensureDictionaryKeysLoaded();
     });
     dictionaryKeyInput_->callback(onDictionaryKeyInput, this);
-    dictionaryKeyInput_->tooltip("Type a dictionary key or choose one from the list");
+    dictionaryKeyInput_->tooltip(tr("Type a dictionary key or choose one from the list"));
     dictionaryForwardButton_ = new Fl_Button(tileX + 2 + dictKeyAreaW - kDictionaryNavButtonW,
                                              tileY + tabsInitH + 2,
                                              kDictionaryNavButtonW,
                                              choiceH,
                                              "@->");
     dictionaryForwardButton_->callback(onDictionaryForward, this);
-    dictionaryForwardButton_->tooltip("Show next dictionary entry");
+    dictionaryForwardButton_->tooltip(tr("Show next dictionary entry"));
     dictionaryChoice_ = new WrappingChoice(tileX + 2 + dictKeyAreaW + 2,
                                            tileY + tabsInitH + 2,
                                            dictChoiceW,
@@ -2128,12 +2161,14 @@ void RightPane::layoutTopTabContents(int tabsX, int tabsY, int tabsW, int tabsH)
         readingPlansMode && dailyWorkspaceState_.readingPlanEditMode;
     const int dailyRow1Y = panelY + 2;
     const int dailyRow2Y = dailyRow1Y + rowH + 4;
-    const int dailyModeButtonW = 128;
+    const int dailyModeButtonW = fittingWidth(*dailyModeButton_, 128);
+    const int newPlanW = fittingWidth(*dailyNewPlanButton_, 52);
+    const int editPlanW = fittingWidth(*dailyEditPlanButton_, 48);
+    const int deletePlanW = fittingWidth(*dailyDeletePlanButton_, 58);
     const int dailyChoiceX = contentX + dailyModeButtonW + 4;
     const int dailyNavXBase = contentX + std::max(180, (contentW * 9) / 20);
     const int rightButtonsW =
-        dailyNewPlanButton_->w() + dailyEditPlanButton_->w() +
-        dailyDeletePlanButton_->w() + 8;
+        newPlanW + editPlanW + deletePlanW + 8;
     const int dailyChoiceW = std::max(
         140,
         std::min(260,
@@ -2146,11 +2181,11 @@ void RightPane::layoutTopTabContents(int tabsX, int tabsY, int tabsW, int tabsH)
     dailyPrevDayButton_->resize(dailyNavX, dailyRow1Y, kDailyNavButtonW, rowH);
     dailyDateButton_->resize(dailyPrevDayButton_->x() + kDailyNavButtonW + 2,
                              dailyRow1Y,
-                             136,
+                             dateButtonWidth(*dailyDateButton_),
                              rowH);
     dailyTodayButton_->resize(dailyDateButton_->x() + dailyDateButton_->w() + 2,
                               dailyRow1Y,
-                              56,
+                              fittingWidth(*dailyTodayButton_, 56),
                               rowH);
     dailyNextDayButton_->resize(dailyTodayButton_->x() + dailyTodayButton_->w() + 2,
                                 dailyRow1Y,
@@ -2159,26 +2194,31 @@ void RightPane::layoutTopTabContents(int tabsX, int tabsY, int tabsW, int tabsH)
 
     int planButtonsX = std::max(dailyNextDayButton_->x() + dailyNextDayButton_->w() + 8,
                                 contentX + contentW - rightButtonsW);
-    dailyNewPlanButton_->resize(planButtonsX, dailyRow1Y, 52, rowH);
+    // In a narrow pane they go under the others.
+    const bool plansFit = planButtonsX + rightButtonsW <= contentX + contentW;
+    const int planButtonsY = plansFit ? dailyRow1Y : dailyRow2Y;
+    if (!plansFit) planButtonsX = contentX + contentW - rightButtonsW;
+    dailyNewPlanButton_->resize(planButtonsX, planButtonsY, newPlanW, rowH);
     dailyEditPlanButton_->resize(dailyNewPlanButton_->x() + dailyNewPlanButton_->w() + 2,
-                                 dailyRow1Y,
-                                 48,
+                                 planButtonsY,
+                                 editPlanW,
                                  rowH);
     dailyDeletePlanButton_->resize(dailyEditPlanButton_->x() + dailyEditPlanButton_->w() + 2,
-                                   dailyRow1Y,
-                                   58,
+                                   planButtonsY,
+                                   deletePlanW,
                                    rowH);
 
-    dailyCompleteButton_->resize(contentX, dailyRow2Y, 118, rowH);
+    dailyCompleteButton_->resize(
+        contentX, dailyRow2Y, fittingWidth(*dailyCompleteButton_, 118), rowH);
     dailyCompleteThroughButton_->resize(dailyCompleteButton_->x() + dailyCompleteButton_->w() + 4,
                                         dailyRow2Y,
-                                        118,
+                                        fittingWidth(*dailyCompleteThroughButton_, 118),
                                         rowH);
     dailyRescheduleButton_->resize(
                                    dailyCompleteThroughButton_->x() +
                                        dailyCompleteThroughButton_->w() + 4,
                                    dailyRow2Y,
-                                   98,
+                                   fittingWidth(*dailyRescheduleButton_, 98),
                                    rowH);
 
     const int dailyCalendarY = dailyRow2Y + rowH + 6;
@@ -2231,15 +2271,18 @@ void RightPane::layoutTopTabContents(int tabsX, int tabsY, int tabsW, int tabsH)
         const int editorH = std::max(120, (panelY + panelH) - editorY - 2);
         dailyPlanEditorGroup_->resize(contentX, editorY, contentW, editorH);
 
-        int editorButtonsX = contentX + contentW - 108;
-        dailyPlanNameInput_->resize(contentX + 50,
+        const int saveW = fittingWidth(*dailyPlanSaveButton_, 46);
+        const int cancelW = fittingWidth(*dailyPlanCancelButton_, 58);
+        int editorButtonsX = contentX + contentW - saveW - cancelW - 4;
+        dailyPlanNameInput_->resize(contentX + kPlanLabelW,
                                     editorY,
-                                    std::max(140, editorButtonsX - (contentX + 58)),
+                                    std::max(140, editorButtonsX - (contentX + kPlanLabelW + 8)),
                                     24);
-        dailyPlanSaveButton_->resize(editorButtonsX, editorY, 46, 24);
-        dailyPlanCancelButton_->resize(editorButtonsX + 50, editorY, 58, 24);
+        dailyPlanSaveButton_->resize(editorButtonsX, editorY, saveW, 24);
+        dailyPlanCancelButton_->resize(editorButtonsX + saveW + 4, editorY, cancelW, 24);
 
-        dailyPlanDescriptionInput_->resize(contentX + 50, editorY + 30, contentW - 50, 48);
+        dailyPlanDescriptionInput_->resize(
+            contentX + kPlanLabelW, editorY + 30, contentW - kPlanLabelW, 48);
         dailyPlanDayHelpBox_->resize(contentX, editorY + 84, contentW, 32);
         dailyPlanDayScroll_->resize(contentX,
                                     editorY + 116,
@@ -2899,11 +2942,12 @@ void RightPane::updateGeneralBookNavigationChrome() {
     if (generalBookContentsButton_) {
         if (hasToc) generalBookContentsButton_->activate();
         else generalBookContentsButton_->deactivate();
-        generalBookContentsButton_->copy_label(generalBookTocVisible_ ? "Hide" : "Contents");
+        generalBookContentsButton_->copy_label(generalBookTocVisible_ ? tr("Hide")
+                                                                      : tr("Contents"));
         generalBookContentsButton_->tooltip(
             generalBookTocVisible_
-                ? "Hide the general-book contents tree"
-                : "Open the general-book contents tree");
+                ? tr("Hide the general-book contents tree")
+                : tr("Open the general-book contents tree"));
         generalBookContentsButton_->redraw();
     }
 }
@@ -3677,7 +3721,7 @@ void RightPane::populateDictionaryModules(bool eagerKeyLoad) {
         }
         if (dictionaryHtml_) {
             dictionaryHtml_->setHtml(
-                "<p><i>No dictionary modules installed.</i></p>");
+                noticeHtml(tr("No dictionary modules installed.")));
         }
     }
     updateDictionaryNavigationChrome();
@@ -3829,7 +3873,7 @@ void RightPane::populateGeneralBookModules(bool eagerLoad) {
         showGeneralBookTocOverlay(false);
         if (generalBookHtml_) {
             generalBookHtml_->setHtml(
-                "<p><i>No general book modules installed.</i></p>");
+                noticeHtml(tr("No general book modules installed.")));
         }
     }
     updateGeneralBookNavigationChrome();
@@ -3912,7 +3956,7 @@ void RightPane::populateReadingPlanChoices() {
     }
 
     for (const auto& module : swordPlans) {
-        std::string label = module_choice::formatLabel(module) + " (read-only)";
+        std::string label = module_choice::formatLabel(module) + " (" + tr("read-only") + ")";
         dailyReadingPlanChoice_->add(module_choice::escapeMenuLabel(label).c_str());
         DailyReadingPlanChoiceItem item;
         item.kind = DailyReadingPlanChoiceItem::Kind::SwordModule;
@@ -4268,8 +4312,8 @@ void RightPane::updateDailyCalendarHeader() {
     if (!dailyCalendarWidget_ || !dailyMonthLabel_) return;
     reading::Date month = dailyCalendarWidget_->displayedMonth();
     std::string label = reading::monthName(month.month);
-    if (label.empty()) label = "Calendar";
-    else label += " " + std::to_string(month.year);
+    if (label.empty()) label = tr("Calendar");
+    else label = tr("{month} {year}", {{"month", label}, {"year", std::to_string(month.year)}});
     dailyMonthLabel_->copy_label(label.c_str());
 }
 
@@ -4363,7 +4407,7 @@ void RightPane::updateDailyWorkspaceControls() {
             ? actionableSelectedReadingPlanDateIsos(&selectedDaysCompleted)
                          : std::vector<std::string>{};
     dailyModeButton_->copy_label(
-        readingPlansMode ? "Back to Daily" : "Reading Plans...");
+        readingPlansMode ? tr("Back to Daily") : tr("Reading Plans..."));
     if (dailyDevotionalChoice_) {
         module_choice::applyChoiceValue(dailyDevotionalChoice_,
                                         dailyDevotionalModules_,
@@ -4413,7 +4457,7 @@ void RightPane::updateDailyWorkspaceControls() {
         reading::parseIsoDate(activeDateIso, date);
         dailyDateButton_->copy_label(reading::formatLongDate(date).c_str());
     } else {
-        dailyDateButton_->copy_label("Select Date");
+        dailyDateButton_->copy_label(tr("Select Date"));
     }
 
     if (!editingPlan && (readingPlansMode || dailyWorkspaceState_.calendarVisible)) {
@@ -4457,7 +4501,7 @@ void RightPane::updateDailyWorkspaceControls() {
     }
 
     if (dailyEditPlanButton_) {
-        dailyEditPlanButton_->copy_label(editingPlan ? "Editing" : "Edit");
+        dailyEditPlanButton_->copy_label(editingPlan ? tr("Editing") : tr("Edit"));
         if (readingPlansMode && hasPlan && !readOnlyPlan && !editingPlan) {
             dailyEditPlanButton_->activate();
         } else {
@@ -4498,8 +4542,8 @@ void RightPane::updateDailyWorkspaceControls() {
         const bool useSelectionState = !actionableSelectedDates.empty();
         dailyCompleteButton_->copy_label(
             (useSelectionState ? selectedDaysCompleted : dayCompleted)
-                ? "Mark Incomplete"
-                : "Mark Complete");
+                ? tr("Mark Incomplete")
+                : tr("Mark Complete"));
         if (readingPlansMode && !editingPlan && (useSelectionState || hasDay)) {
             dailyCompleteButton_->activate();
         }
@@ -4507,7 +4551,7 @@ void RightPane::updateDailyWorkspaceControls() {
     }
     if (dailyCompleteThroughButton_) {
         dailyCompleteThroughButton_->copy_label(
-            throughCompleted ? "Unmark Previous" : "Mark Previous");
+            throughCompleted ? tr("Unmark Previous") : tr("Mark Previous"));
         if (readingPlansMode && !editingPlan && !actionableThroughDates.empty()) {
             dailyCompleteThroughButton_->activate();
         } else {
@@ -4577,10 +4621,17 @@ void RightPane::applyDailyPlanEditorDayCell(int index) {
     }
 
     ReadingPlanDay& day = dailyPlanEditorWorkingPlan_.days[static_cast<size_t>(index)];
+    const std::vector<ReadingPlanPassage> before = std::move(day.passages);
     day.passages.clear();
     const char* value = dailyPlanDayRows_[static_cast<size_t>(index)].input->value();
     for (const auto& ref : splitReadingPlanCellText(value ? value : "")) {
-        day.passages.push_back(ReadingPlanPassage{0, ref});
+        // A passage that still shows the same stays as it was saved.
+        const auto same = std::find_if(
+            before.begin(), before.end(), [&ref](const ReadingPlanPassage& passage) {
+                return referenceText(passage.reference) == ref;
+            });
+        day.passages.push_back(ReadingPlanPassage{
+            0, same != before.end() ? same->reference : englishReference(ref)});
     }
 }
 
@@ -4685,13 +4736,12 @@ void RightPane::rebuildDailyPlanDayRows() {
     dailyPlanDayRows_.clear();
 
     const size_t dayCount = dailyPlanEditorWorkingPlan_.days.size();
-    std::ostringstream help;
-    help << "Edit each day's readings here. Separate multiple passages with semicolons. "
-         << "Pasting multiple lines will fill following days.";
+    std::string help = tr("Edit each day's readings here. Separate multiple passages with "
+                          "semicolons. Pasting multiple lines will fill following days.");
     if (dayCount > 0) {
-        help << " " << dayCount << " day" << (dayCount == 1 ? "" : "s") << ".";
+        help += " " + trn("{n} day.", "{n} days.", static_cast<long long>(dayCount));
     }
-    dailyPlanDayHelpBox_->copy_label(help.str().c_str());
+    dailyPlanDayHelpBox_->copy_label(help.c_str());
 
     dailyPlanDayListGroup_->begin();
     dailyPlanDayRows_.reserve(dayCount);
@@ -4712,8 +4762,8 @@ void RightPane::rebuildDailyPlanDayRows() {
         label->copy_label(labelText.str().c_str());
 
         auto* input = new ReadingPlanDayInput(0, 0, 1, 1);
-        input->tooltip("Separate multiple passages with semicolons.");
-        input->value(reading::joinPlanPassages(day.passages, "; ").c_str());
+        input->tooltip(tr("Separate multiple passages with semicolons."));
+        input->value(referenceText(reading::joinPlanPassages(day.passages, "; ")).c_str());
         input->when(FL_WHEN_CHANGED);
         input->callback(onDailyPlanEditorFieldChanged, this);
         input->setMultilinePasteHandler(
@@ -4734,17 +4784,17 @@ bool RightPane::validateDailyPlanEditorPlan(ReadingPlan& out,
 
     ReadingPlan updated = dailyPlanEditorWorkingPlan_;
     if (updated.summary.name.empty()) {
-        errorMessage = "Enter a plan name.";
+        errorMessage = tr("Enter a plan name.");
         return false;
     }
     if (!reading::isIsoDateInRange(updated.summary.startDateIso)) {
-        errorMessage = "Enter a valid start date in YYYY-MM-DD format.";
+        errorMessage = tr("Enter a valid start date in YYYY-MM-DD format.");
         return false;
     }
 
     reading::normalizeReadingPlanDays(updated.days);
     if (updated.days.empty()) {
-        errorMessage = "Add at least one reading day.";
+        errorMessage = tr("Add at least one reading day.");
         return false;
     }
 
@@ -4754,7 +4804,7 @@ bool RightPane::validateDailyPlanEditorPlan(ReadingPlan& out,
 
     for (const auto& day : updated.days) {
         if (!reading::isIsoDateInRange(day.dateIso)) {
-            errorMessage = "Each reading day needs a valid date.";
+            errorMessage = tr("Each reading day needs a valid date.");
             return false;
         }
     }
@@ -4769,10 +4819,8 @@ bool RightPane::validateDailyPlanEditorPlan(ReadingPlan& out,
 
 bool RightPane::maybeDiscardDailyPlanEditorChanges() {
     if (!dailyWorkspaceState_.readingPlanEditMode || !dailyPlanEditorDirty_) return true;
-    int choice = fl_choice("Discard the unsaved reading-plan changes?",
-                           "Cancel",
-                           "Discard",
-                           nullptr);
+    int choice = fl_choice("%s", tr("Cancel"), tr("Discard"), nullptr,
+                           tr("Discard the unsaved reading-plan changes?"));
     return choice == 1;
 }
 
@@ -4781,7 +4829,7 @@ void RightPane::loadDailyPlanEditor() {
 
     ReadingPlan plan;
     if (!app_->readingPlanManager().getPlan(dailyWorkspaceState_.readingPlanId, plan)) {
-        fl_alert("Failed to load the selected reading plan.");
+        fl_alert("%s", tr("Failed to load the selected reading plan."));
         dailyWorkspaceState_.readingPlanEditMode = false;
         dailyPlanEditorDirty_ = false;
         return;
@@ -4891,7 +4939,8 @@ std::string RightPane::selectedDailyReadingPlanSummaryHtml(const std::string& da
         html << joinHtmlItems(itemsHtml,
                               "<span class=\"daily-reading-summary-separator\"> | </span>");
     } else {
-        html << "<span class=\"daily-reading-summary-empty\">No readings scheduled.</span>";
+        html << "<span class=\"daily-reading-summary-empty\">" << tr("No readings scheduled.")
+             << "</span>";
     }
     html << "</div>";
     return html.str();
@@ -4902,7 +4951,7 @@ void RightPane::showDailyDevotionEntry(const std::string& moduleName,
     if (!dailyHtml_ || !app_) return;
 
     if (moduleName.empty()) {
-        dailyHtml_->setHtml("<p><i>No daily devotion modules installed.</i></p>");
+        dailyHtml_->setHtml(noticeHtml(tr("No daily devotion modules installed.")));
         return;
     }
 
@@ -4919,14 +4968,14 @@ void RightPane::showReadingPlanDay(int planId, const std::string& dateIso) {
 
     if (planId <= 0) {
         dailyHtml_->setHtml(
-            "<p><i>No reading plans yet. Use New to create your first plan.</i></p>");
+            noticeHtml(tr("No reading plans yet. Use New to create your first plan.")));
         return;
     }
 
     ReadingPlan plan;
     if (!app_->readingPlanManager().getPlan(planId, plan)) {
         dailyHtml_->setHtml(
-            "<p><i>The selected reading plan could not be loaded.</i></p>");
+            noticeHtml(tr("The selected reading plan could not be loaded.")));
         return;
     }
 
@@ -4939,7 +4988,7 @@ void RightPane::showSwordReadingPlanDay(const std::string& moduleName,
 
     if (moduleName.empty()) {
         dailyHtml_->setHtml(
-            "<p><i>No SWORD reading-plan modules are installed.</i></p>");
+            noticeHtml(tr("No SWORD reading-plan modules are installed.")));
         return;
     }
 
@@ -5082,7 +5131,7 @@ void RightPane::onDailyContentLink(const std::string& url) {
         url, sourceKey, previewModule);
     if (!refs.empty() && app_->mainWindow()->leftPane()) {
         app_->mainWindow()->leftPane()->showReferenceResults(
-            previewModule, refs, "(linked verses)");
+            previewModule, refs, tr("(linked verses)"));
         return;
     }
 
@@ -5103,8 +5152,9 @@ void RightPane::layoutCommentaryControls() {
     for (Fl_Button* button :
          {commentaryCancelButton_, commentarySaveButton_, commentaryEditButton_}) {
         if (!button->visible()) continue;
-        right -= button->w();
-        button->resize(right, Y, button->w(), kRowH);
+        const int width = fittingWidth(*button);
+        right -= width;
+        button->resize(right, Y, width, kRowH);
         right -= kGap;
     }
     const int left = commentaryGroup_->x() + kGap;
@@ -5149,12 +5199,12 @@ void RightPane::updateDocumentChrome() {
     if (documentChoice_) {
         std::string tooltip;
         if (currentDocumentPath_.empty()) {
-            tooltip = "Studypads in " + studypadDirectory(app_);
+            tooltip = tr("Studypads in {folder}", {{"folder", studypadDirectory(app_)}});
         } else {
             tooltip = currentDocumentPath_;
         }
         if (documentsEditor_ && documentsEditor_->isModified()) {
-            tooltip += "\nModified";
+            tooltip += std::string("\n") + trc("studypad", "Modified");
         }
         documentChoice_->copy_tooltip(tooltip.c_str());
     }
@@ -5225,7 +5275,7 @@ void RightPane::refreshDocumentChoices() {
 
     std::vector<DocumentChoiceEntry> entries;
     if (currentDocumentPath_.empty()) {
-        entries.push_back({"Untitled", ""});
+        entries.push_back({tr("Untitled"), ""});
     }
     entries.insert(entries.end(), fileEntries.begin(), fileEntries.end());
 
@@ -5243,7 +5293,7 @@ void RightPane::refreshDocumentChoices() {
         });
     }
     if (entries.empty()) {
-        entries.push_back({"Untitled", ""});
+        entries.push_back({tr("Untitled"), ""});
     }
 
     int selectedIndex = 0;
@@ -5327,8 +5377,8 @@ bool RightPane::saveCommentaryEdit(bool exitEditMode) {
     if (module.empty() || reference.empty()) return true;
 
     if (!app_->swordManager().setRawEntry(module, reference, commentaryEditor_->html())) {
-        fl_alert("Failed to save commentary note for %s.",
-                 reference.c_str());
+        fl_alert(tr("Failed to save commentary note for %s."),
+                 referenceText(reference).c_str());
         return false;
     }
 
@@ -5367,10 +5417,8 @@ void RightPane::cancelCommentaryEdit() {
 bool RightPane::maybeSaveDocumentChanges() {
     if (!documentsEditor_ || !documentsEditor_->isModified()) return true;
 
-    int choice = fl_choice("Save changes to the current studypad?",
-                           "Cancel",
-                           "Discard",
-                           "Save");
+    int choice = fl_choice("%s", tr("Cancel"), tr("Discard"), tr("Save"),
+                           tr("Save changes to the current studypad?"));
     if (choice == 0) return false;
     if (choice == 2) return saveDocument();
     return true;
@@ -5407,9 +5455,9 @@ std::string RightPane::saveCurrentDocumentConflictCopy() {
     if (!ensureDirectoryExists(directory)) return "";
 
     std::string baseName =
-        currentDocumentPath_.empty() ? "Untitled" : studypadDisplayName(currentDocumentPath_);
+        currentDocumentPath_.empty() ? tr("Untitled") : studypadDisplayName(currentDocumentPath_);
     baseName = sanitizeStudypadName(baseName);
-    if (baseName.empty()) baseName = "Untitled";
+    if (baseName.empty()) baseName = tr("Untitled");
 
     std::string stamp = filenameTimestamp();
     fs::path candidate;
@@ -5463,21 +5511,21 @@ bool RightPane::saveDocumentToPath(const std::string& path) {
     fs::path targetPath(normalizedPath);
     if (!targetPath.parent_path().empty() &&
         !ensureDirectoryExists(targetPath.parent_path().string())) {
-        fl_alert("Failed to prepare the studypad directory:\n%s",
+        fl_alert(tr("Failed to prepare the studypad directory:\n%s"),
                  targetPath.parent_path().string().c_str());
         return false;
     }
 
     std::ofstream out(normalizedPath);
     if (!out.is_open()) {
-        fl_alert("Failed to open studypad for writing:\n%s", normalizedPath.c_str());
+        fl_alert(tr("Failed to open studypad for writing:\n%s"), normalizedPath.c_str());
         return false;
     }
 
     out << documentsEditor_->html();
     out.close();
     if (!out) {
-        fl_alert("Failed to save studypad:\n%s", normalizedPath.c_str());
+        fl_alert(tr("Failed to save studypad:\n%s"), normalizedPath.c_str());
         return false;
     }
 
@@ -5491,26 +5539,27 @@ bool RightPane::saveDocumentToPath(const std::string& path) {
 bool RightPane::saveDocumentAs() {
     const std::string directory = studypadDirectory(app_);
     if (!ensureDirectoryExists(directory)) {
-        fl_alert("Failed to create the studypad directory:\n%s", directory.c_str());
+        fl_alert(tr("Failed to create the studypad directory:\n%s"), directory.c_str());
         return false;
     }
 
     std::string suggestedName =
-        currentDocumentPath_.empty() ? "Untitled" : studypadDisplayName(currentDocumentPath_);
-    const char* entered = fl_input("Studypad name:", suggestedName.c_str());
+        currentDocumentPath_.empty() ? tr("Untitled") : studypadDisplayName(currentDocumentPath_);
+    const char* entered = fl_input("%s", suggestedName.c_str(),
+                                   tr("Studypad name:"));
     if (!entered) return false;
 
     std::string name = sanitizeStudypadName(entered);
     if (name.empty()) {
-        fl_alert("Enter a valid studypad name.");
+        fl_alert("%s", tr("Enter a valid studypad name."));
         return false;
     }
 
     std::string path = normalizePath((fs::path(directory) / (name + ".studypad")).string());
     if (fs::exists(fs::path(path)) && !pathsEqual(path, currentDocumentPath_)) {
-        int overwrite = fl_choice("A studypad named \"%s\" already exists.",
-                                  "Cancel",
-                                  "Overwrite",
+        int overwrite = fl_choice(tr("A studypad named \"%s\" already exists."),
+                                  tr("Cancel"),
+                                  tr("Overwrite"),
                                   nullptr,
                                   name.c_str());
         if (overwrite != 1) return false;
@@ -5529,25 +5578,25 @@ bool RightPane::deleteCurrentDocument() {
     std::error_code existsError;
     bool exists = fs::exists(fs::path(normalizedPath), existsError) && !existsError;
     if (!exists) {
-        fl_alert("The current studypad file is no longer available:\n%s",
+        fl_alert(tr("The current studypad file is no longer available:\n%s"),
                  normalizedPath.c_str());
         updateDocumentChrome();
         return false;
     }
 
-    std::string prompt = "Delete studypad \"%s\"?\n\n"
-                         "This permanently removes the file.";
+    std::string prompt = tr("Delete studypad \"%s\"?\n\n"
+                            "This permanently removes the file.");
     if (documentsEditor_->isModified()) {
-        prompt += "\nUnsaved edits in the editor will also be lost.";
+        prompt += std::string("\n") + tr("Unsaved edits in the editor will also be lost.");
     }
 
-    int confirm = fl_choice(prompt.c_str(), "Cancel", "Delete", nullptr, name.c_str());
+    int confirm = fl_choice(prompt.c_str(), tr("Cancel"), tr("Delete"), nullptr, name.c_str());
     if (confirm != 1) return false;
 
     std::error_code removeError;
     bool removed = fs::remove(fs::path(normalizedPath), removeError);
     if (removeError || !removed) {
-        fl_alert("Failed to delete studypad:\n%s", normalizedPath.c_str());
+        fl_alert(tr("Failed to delete studypad:\n%s"), normalizedPath.c_str());
         return false;
     }
 
@@ -5559,7 +5608,7 @@ bool RightPane::deleteCurrentDocument() {
     setDocumentsTabActive(true);
     documentsEditor_->focusEditor();
     if (app_ && app_->mainWindow()) {
-        app_->mainWindow()->showTransientStatus("Deleted " + name, 2.8);
+        app_->mainWindow()->showTransientStatus(tr("Deleted {name}", {{"name", name}}), 2.8);
     }
     return true;
 }
@@ -5569,7 +5618,7 @@ bool RightPane::exportDocumentToOdtPath(const std::string& path) {
 
     std::string tempDir = makeUniqueTempDir("verdad-odt-export-");
     if (tempDir.empty()) {
-        fl_alert("Failed to create a temporary export directory.");
+        fl_alert("%s", tr("Failed to create a temporary export directory."));
         return false;
     }
 
@@ -5589,14 +5638,14 @@ bool RightPane::exportDocumentToOdtPath(const std::string& path) {
     fs::create_directory(profileDir, fsError);
     if (fsError) {
         cleanup();
-        fl_alert("Failed to prepare the LibreOffice export profile.");
+        fl_alert("%s", tr("Failed to prepare the LibreOffice export profile."));
         return false;
     }
 
     if (!writeTextFile(inputPath.string(),
                        buildStudypadOdtHtml(app_, documentsEditor_->odtHtml()))) {
         cleanup();
-        fl_alert("Failed to write the temporary HTML export.");
+        fl_alert("%s", tr("Failed to write the temporary HTML export."));
         return false;
     }
 
@@ -5605,20 +5654,21 @@ bool RightPane::exportDocumentToOdtPath(const std::string& path) {
                                  profileDir.string()) ||
         !fs::exists(outputPath)) {
         cleanup();
-        fl_alert("LibreOffice could not export this studypad to ODT.\n"
-                 "Make sure libreoffice or soffice is installed and available in PATH.");
+        fl_alert("%s", tr("LibreOffice could not export this studypad to ODT.\n"
+                          "Make sure libreoffice or soffice is installed and available in PATH."));
         return false;
     }
 
     if (!copyBinaryFile(outputPath.string(), path)) {
         cleanup();
-        fl_alert("Failed to write the ODT file:\n%s", path.c_str());
+        fl_alert(tr("Failed to write the ODT file:\n%s"), path.c_str());
         return false;
     }
 
     cleanup();
     if (app_ && app_->mainWindow()) {
-        app_->mainWindow()->showTransientStatus("Exported " + pathLeaf(path), 2.8);
+        app_->mainWindow()->showTransientStatus(
+            tr("Exported {name}", {{"name", pathLeaf(path)}}), 2.8);
     }
     return true;
 }
@@ -5627,7 +5677,7 @@ bool RightPane::exportDocumentToOdt() {
     if (!documentsEditor_) return false;
 
     const std::string path = file_dialogs::saveFile(
-        "Export Studypad to ODT", "ODT Files\t*.{odt,ODT}\nAll Files\t*",
+        tr("Export Studypad to ODT"), tr("ODT Files\t*.{odt,ODT}\nAll Files\t*"),
         currentDocumentPath_.empty() ? "studypad.odt"
                                      : pathWithExtension(currentDocumentPath_, ".odt"),
         ".odt");
@@ -5653,7 +5703,7 @@ bool RightPane::openDocument(const std::string& path, bool activateTab) {
     std::string normalizedPath = normalizePath(path);
     std::ifstream in(normalizedPath);
     if (!in.is_open()) {
-        fl_alert("Failed to open studypad:\n%s", normalizedPath.c_str());
+        fl_alert(tr("Failed to open studypad:\n%s"), normalizedPath.c_str());
         return false;
     }
 
@@ -5695,7 +5745,7 @@ void RightPane::showDocumentReference(const std::string& reference) {
     }
 
     app_->mainWindow()->leftPane()->showReferenceResults(
-        previewModule, refs, "(linked verses)");
+        previewModule, refs, tr("(linked verses)"));
 }
 
 void RightPane::onHtmlLink(const std::string& url, HtmlSource source) {
@@ -5787,7 +5837,7 @@ void RightPane::onHtmlLink(const std::string& url, HtmlSource source) {
 
     if (!refs.empty() && app_->mainWindow()->leftPane()) {
         app_->mainWindow()->leftPane()->showReferenceResults(
-            previewModule, refs, "(linked verses)");
+            previewModule, refs, tr("(linked verses)"));
         return;
     }
 
@@ -5854,21 +5904,21 @@ void RightPane::onCommentaryContextMenu(const std::string& word,
     if (!commentaryContextQuery_.empty()) {
         bool singleWord = isSingleWord(commentaryContextQuery_);
         std::string searchLabel = module_choice::previewMenuLabel(
-            singleWord ? "Search for word: " : "Search for: ", commentaryContextQuery_);
+            singleWord ? tr("Search for word:") : tr("Search for:"), commentaryContextQuery_);
         menu.add(searchLabel.c_str(), 0, onCommentarySearchWord, this);
 
         if (singleWord) {
             std::string dictLabel = module_choice::previewMenuLabel(
-                "Look up in Dictionary: ", commentaryContextQuery_);
+                tr("Look up in Dictionary:"), commentaryContextQuery_);
             menu.add(dictLabel.c_str(), 0, onCommentaryLookupDictionary, this);
         }
     } else if (!commentaryContextWord_.empty()) {
         std::string dictLabel = module_choice::previewMenuLabel(
-            "Look up in Dictionary: ", commentaryContextWord_);
+            tr("Look up in Dictionary:"), commentaryContextWord_);
         menu.add(dictLabel.c_str(), 0, onCommentaryLookupDictionary, this);
     }
 
-    menu.add("Add Tag...", 0, onCommentaryAddTag, this);
+    menu.add(tr("Add Tag..."), 0, onCommentaryAddTag, this);
 
     (void)href;
     (void)strong;
@@ -5930,22 +5980,22 @@ void RightPane::onGeneralBookContextMenu(const std::string& word,
     if (!generalBookContextQuery_.empty()) {
         bool singleWord = isSingleWord(generalBookContextQuery_);
         std::string searchLabel = module_choice::previewMenuLabel(
-            singleWord ? "Search for word: " : "Search for: ", generalBookContextQuery_);
+            singleWord ? tr("Search for word:") : tr("Search for:"), generalBookContextQuery_);
         menu.add(searchLabel.c_str(), 0, onGeneralBookSearchWord, this);
 
         if (singleWord) {
             std::string dictLabel = module_choice::previewMenuLabel(
-                "Look up in Dictionary: ", generalBookContextQuery_);
+                tr("Look up in Dictionary:"), generalBookContextQuery_);
             menu.add(dictLabel.c_str(), 0, onGeneralBookLookupDictionary, this);
         }
     } else if (!generalBookContextWord_.empty()) {
         std::string dictLabel = module_choice::previewMenuLabel(
-            "Look up in Dictionary: ", generalBookContextWord_);
+            tr("Look up in Dictionary:"), generalBookContextWord_);
         menu.add(dictLabel.c_str(), 0, onGeneralBookLookupDictionary, this);
     }
 
     if (!currentGeneralBookKey_.empty()) {
-        menu.add("Add Tag...", 0, onGeneralBookAddTag, this);
+        menu.add(tr("Add Tag..."), 0, onGeneralBookAddTag, this);
     }
 
     (void)href;
@@ -6419,7 +6469,7 @@ void RightPane::onDailyNewPlan(Fl_Widget* /*w*/, void* data) {
 
     int createdId = 0;
     if (!self->app_->readingPlanManager().createPlan(plan, &createdId)) {
-        fl_alert("Failed to create the reading plan.");
+        fl_alert("%s", tr("Failed to create the reading plan."));
         return;
     }
 
@@ -6457,15 +6507,15 @@ void RightPane::onDailyDeletePlan(Fl_Widget* /*w*/, void* data) {
         return;
     }
 
-    int confirm = fl_choice("Delete reading plan \"%s\"?",
-                            "Cancel",
-                            "Delete",
+    int confirm = fl_choice(tr("Delete reading plan \"%s\"?"),
+                            tr("Cancel"),
+                            tr("Delete"),
                             nullptr,
                             plan.summary.name.c_str());
     if (confirm != 1) return;
 
     if (!self->app_->readingPlanManager().deletePlan(self->dailyWorkspaceState_.readingPlanId)) {
-        fl_alert("Failed to delete the reading plan.");
+        fl_alert("%s", tr("Failed to delete the reading plan."));
         return;
     }
 
@@ -6518,7 +6568,7 @@ void RightPane::onDailyToggleComplete(Fl_Widget* /*w*/, void* data) {
     }
 
     if (!ok) {
-        fl_alert("Failed to update the reading-day status.");
+        fl_alert("%s", tr("Failed to update the reading-day status."));
         return;
     }
 
@@ -6569,7 +6619,7 @@ void RightPane::onDailyToggleCompleteThrough(Fl_Widget* /*w*/, void* data) {
     }
 
     if (!ok) {
-        fl_alert("Failed to update the reading-day status.");
+        fl_alert("%s", tr("Failed to update the reading-day status."));
         return;
     }
 
@@ -6625,7 +6675,7 @@ void RightPane::onDailyReschedule(Fl_Widget* /*w*/, void* data) {
     }
 
     if (!ok) {
-        fl_alert("Failed to reschedule the reading day.");
+        fl_alert("%s", tr("Failed to reschedule the reading day."));
         return;
     }
 
@@ -6659,7 +6709,7 @@ void RightPane::onDailyPlanSave(Fl_Widget* /*w*/, void* data) {
     }
 
     if (!self->app_->readingPlanManager().updatePlan(updated)) {
-        fl_alert("Failed to save the reading plan changes.");
+        fl_alert("%s", tr("Failed to save the reading plan changes."));
         return;
     }
 

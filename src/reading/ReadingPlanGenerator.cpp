@@ -1,5 +1,7 @@
 #include "reading/ReadingPlanGenerator.h"
 
+#include "app/BookNames.h"
+#include "app/Translations.h"
 #include "reading/DateUtils.h"
 #include "reading/ReadingPlanUtils.h"
 #include "sword/SwordManager.h"
@@ -68,7 +70,7 @@ bool resolveTemplateDates(const ReadingPlanGenerationRequest& request,
                           std::string* errorOut) {
     reading::Date startDate{};
     if (!reading::parseIsoDate(request.startDateIso, startDate)) {
-        if (errorOut) *errorOut = "Enter a valid start date in YYYY-MM-DD format.";
+        if (errorOut) *errorOut = tr("Enter a valid start date in YYYY-MM-DD format.");
         return false;
     }
     reading::Date endDate{};
@@ -76,21 +78,21 @@ bool resolveTemplateDates(const ReadingPlanGenerationRequest& request,
     switch (request.timeframeKind) {
     case ReadingPlanTimeframeKind::Days:
         if (request.timeframeValue <= 0) {
-            if (errorOut) *errorOut = "Enter a positive number of days.";
+            if (errorOut) *errorOut = tr("Enter a positive number of days.");
             return false;
         }
         endDate = reading::addDays(startDate, request.timeframeValue - 1);
         break;
     case ReadingPlanTimeframeKind::Weeks:
         if (request.timeframeValue <= 0) {
-            if (errorOut) *errorOut = "Enter a positive number of weeks.";
+            if (errorOut) *errorOut = tr("Enter a positive number of weeks.");
             return false;
         }
         endDate = reading::addDays(startDate, (request.timeframeValue * 7) - 1);
         break;
     case ReadingPlanTimeframeKind::Months:
         if (request.timeframeValue <= 0) {
-            if (errorOut) *errorOut = "Enter a positive number of months.";
+            if (errorOut) *errorOut = tr("Enter a positive number of months.");
             return false;
         }
         endDate = reading::addDays(addMonthsClamped(startDate, request.timeframeValue), -1);
@@ -105,14 +107,14 @@ bool resolveTemplateDates(const ReadingPlanGenerationRequest& request,
 
     const int totalDays = inclusiveDaySpan(startDate, endDate);
     if (totalDays <= 0) {
-        if (errorOut) *errorOut = "The selected time frame is empty.";
+        if (errorOut) *errorOut = tr("The selected time frame is empty.");
         return false;
     }
 
     outDates = reading::buildSequentialDateSeries(request.startDateIso, totalDays);
     if (!outDates.empty()) return true;
 
-    if (errorOut) *errorOut = "The selected time frame is empty.";
+    if (errorOut) *errorOut = tr("The selected time frame is empty.");
     return false;
 }
 
@@ -135,24 +137,22 @@ bool appendRuleBooks(std::vector<std::string>& orderedBooks,
         break;
     case ReadingPlanScopeKind::Books: {
         if (rule.books.empty()) {
-            if (errorOut) *errorOut = "Add at least one custom book.";
+            if (errorOut) *errorOut = tr("Add at least one custom book.");
             return false;
         }
 
         std::unordered_map<std::string, std::string> lookup;
         for (const auto& book : allBooks) {
             lookup.emplace(lowerTrimmed(book), book);
-            const std::string normalizedBook = normalizedGeneratedBookName(book);
-            if (normalizedBook != reading::trimCopy(book)) {
-                lookup.emplace(lowerTrimmed(normalizedBook), book);
-            }
         }
         for (const auto& rawBook : rule.books) {
-            const auto it = lookup.find(lowerTrimmed(rawBook));
+            auto it = lookup.find(lowerTrimmed(rawBook));
+            if (it == lookup.end()) it = lookup.find(lowerTrimmed(swordBook(rawBook)));
             if (it == lookup.end()) {
                 if (errorOut) {
-                    *errorOut = "Could not find the book \"" + rawBook +
-                                "\" in the selected Bible module.";
+                    *errorOut = tr("Could not find the book \"{book}\" in the selected Bible "
+                                   "module.",
+                                   {{"book", referenceText(rawBook)}});
                 }
                 return false;
             }
@@ -163,7 +163,7 @@ bool appendRuleBooks(std::vector<std::string>& orderedBooks,
     }
 
     if (ruleBooks.empty()) {
-        if (errorOut) *errorOut = "The selected reading scope has no books.";
+        if (errorOut) *errorOut = tr("The selected reading scope has no books.");
         return false;
     }
 
@@ -358,11 +358,11 @@ bool generateReadingPlan(SwordManager& swordManager,
                          ReadingPlan& out,
                          std::string* errorOut) {
     if (request.name.empty()) {
-        if (errorOut) *errorOut = "Enter a plan name.";
+        if (errorOut) *errorOut = tr("Enter a plan name.");
         return false;
     }
     if (request.moduleName.empty()) {
-        if (errorOut) *errorOut = "No Bible module is available for reading-plan generation.";
+        if (errorOut) *errorOut = tr("No Bible module is available for reading-plan generation.");
         return false;
     }
 
@@ -378,7 +378,7 @@ bool generateReadingPlan(SwordManager& swordManager,
     const std::vector<std::string> newTestamentBooks =
         swordManager.getBookNamesForTestament(request.moduleName, 2);
     if (allBooks.empty()) {
-        if (errorOut) *errorOut = "The selected Bible module does not expose any books.";
+        if (errorOut) *errorOut = tr("The selected Bible module does not expose any books.");
         return false;
     }
 
@@ -396,14 +396,14 @@ bool generateReadingPlan(SwordManager& swordManager,
     }
 
     if (orderedBooks.empty()) {
-        if (errorOut) *errorOut = "Select at least one range to generate.";
+        if (errorOut) *errorOut = tr("Select at least one range to generate.");
         return false;
     }
 
     const std::vector<ChapterSpec> chapters =
         collectChapters(swordManager, request.moduleName, orderedBooks);
     if (chapters.empty()) {
-        if (errorOut) *errorOut = "The selected range did not produce any readable chapters.";
+        if (errorOut) *errorOut = tr("The selected range did not produce any readable chapters.");
         return false;
     }
 
@@ -416,7 +416,7 @@ bool generateReadingPlan(SwordManager& swordManager,
         baseSegmentCount = static_cast<int>(chapters.size());
     }
     if (baseSegmentCount <= 0) {
-        if (errorOut) *errorOut = "The selected range is empty.";
+        if (errorOut) *errorOut = tr("The selected range is empty.");
         return false;
     }
 
@@ -426,7 +426,7 @@ bool generateReadingPlan(SwordManager& swordManager,
     const std::vector<std::vector<Segment>> groups =
         partitionSegments(segments, readingDayCount);
     if (groups.empty()) {
-        if (errorOut) *errorOut = "Failed to divide the selected range into reading days.";
+        if (errorOut) *errorOut = tr("Failed to divide the selected range into reading days.");
         return false;
     }
 
@@ -450,7 +450,7 @@ bool generateReadingPlan(SwordManager& swordManager,
 
     reading::normalizeReadingPlanDays(plan.days);
     if (plan.days.empty()) {
-        if (errorOut) *errorOut = "The generated plan did not contain any passages.";
+        if (errorOut) *errorOut = tr("The generated plan did not contain any passages.");
         return false;
     }
 

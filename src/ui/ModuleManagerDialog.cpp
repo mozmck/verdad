@@ -2,6 +2,7 @@
 
 #include "app/PerfTrace.h"
 #include "app/VerdadApp.h"
+#include "app/Translations.h"
 #include "search/SearchIndexer.h"
 #include "sword/LanguageNames.h"
 #include "sword/ModuleInstaller.h"
@@ -11,6 +12,7 @@
 #include "sword/TransferErrors.h"
 #include "ui/FilterInput.h"
 #include "ui/FilterableChoiceWidget.h"
+#include "ui/LabelFit.h"
 #include "ui/ListTable.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleSourcesDialog.h"
@@ -48,26 +50,21 @@ namespace fs = std::filesystem;
 constexpr int kMargin = 10;
 constexpr int kRowH = 28;
 constexpr int kGap = 8;
-constexpr int kKindsW = 184;
+constexpr int kKindsW = 204;
 constexpr int kDetailsH = 190;
 constexpr double kTimerSeconds = 0.05;
 
 constexpr long kDefaultTimeoutMillis = 180000;
 
-constexpr char kAllLanguages[] = "All Languages";
-constexpr char kNoticeText[] = "Others on the network can see what you download.";
-constexpr char kNoticeTip[] =
-    "The network can be watched: others may see which servers are used and which modules are "
-    "downloaded.\n\nIf you live where Christians are persecuted and don't want to risk being "
-    "found, don't use remote sources. Add a folder with modules as a source instead.";
+constexpr const char* kAllLanguages = trLater("All Languages");
 
 constexpr struct {
     const char* label;
     ModuleShow show;
-} kShowChoices[] = {{"All modules", ModuleShow::All},
-                    {"New (not installed)", ModuleShow::NotInstalled},
-                    {"Installed", ModuleShow::Installed},
-                    {"Updates and repairs", ModuleShow::Updates}};
+} kShowChoices[] = {{trLater("All modules"), ModuleShow::All},
+                    {trLater("New (not installed)"), ModuleShow::NotInstalled},
+                    {trLater("Installed"), ModuleShow::Installed},
+                    {trLater("Updates and repairs"), ModuleShow::Updates}};
 
 std::string sizeText(long long bytes) {
     if (bytes <= 0) return "";
@@ -80,8 +77,12 @@ std::string sizeText(long long bytes) {
     return text;
 }
 
-std::string countText(size_t count, const char* what) {
-    return std::to_string(count) + " " + what + (count == 1 ? "" : "s");
+std::string moduleCountText(size_t count) {
+    return trn("{n} module", "{n} modules", static_cast<long long>(count));
+}
+
+std::string failedText(size_t count) {
+    return trn("{n} failed.", "{n} failed.", static_cast<long long>(count));
 }
 
 /// The labels of menus and widgets give some characters a meaning.
@@ -121,7 +122,8 @@ std::string nameList(const std::vector<std::string>& lines) {
         text += shortened(lines[i], 90) + "\n";
     }
     if (lines.size() > kMost) {
-        text += "... and " + std::to_string(lines.size() - kMost) + " more.\n";
+        text += trn("... and {n} more.", "... and {n} more.",
+                    static_cast<long long>(lines.size() - kMost)) + "\n";
     }
     return text;
 }
@@ -142,7 +144,7 @@ bool askWithText(const char* title, const char* text, const char* no, const char
     Fl_Check_Button* check = nullptr;
     if (again) {
         check = new Fl_Check_Button(kPad, kH - kPad - 28 - 34, kW - 2 * kPad, 24,
-                                    "Don't show this again");
+                                    tr("Don't show this again"));
     }
     auto* noButton =
         new Fl_Button(kW - kPad - 2 * kButtonW - kGap, kH - kPad - 28, kButtonW, 28, no);
@@ -156,6 +158,7 @@ bool askWithText(const char* title, const char* text, const char* no, const char
         &accepted);
     dialog.end();
     ui_font::applyCurrentAppUiFont(&dialog);
+    fitButtons(dialog);
     dialog.set_modal();
     dialog.show();
     noButton->take_focus();
@@ -235,8 +238,8 @@ public:
         sourceLabel_ = new Fl_Box(X, Y, 60, kRowH);
         sourceLabel_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
         source_ = new WrappingChoice(X, Y, 200, kRowH);
-        source_->tooltip("Several sources have this module. The newest version is taken unless "
-                         "you choose another one here.");
+        source_->tooltip(tr("Several sources have this module. The newest version is taken unless "
+                            "you choose another one here."));
         source_->callback(
             [](Fl_Widget* widget, void* data) {
                 auto* self = static_cast<Details*>(data);
@@ -272,7 +275,7 @@ public:
             facts_->copy_label("");
             sourceLabel_->copy_label("");
             source_->hide();
-            text_.text("Choose a module to read about it here.");
+            text_.text(tr("Choose a module to read about it here."));
             return;
         }
         const CatalogModule& module = row->shown();
@@ -284,23 +287,26 @@ public:
         std::vector<std::string> facts;
         if (row->installed) {
             const ModuleStatus status = row->status();
-            std::string installed = "Installed";
+            std::string installed = tr("Installed");
             if (status == ModuleStatus::Damaged) {
-                installed = "Damaged";
+                installed = tr("Damaged");
             } else if (status == ModuleStatus::Update) {
-                installed = "Update";
-                if (!row->installed->version.empty()) {
-                    installed += " from " + row->installed->version;
-                }
+                installed = row->installed->version.empty()
+                                ? tr("Update")
+                                : tr("Update from {version}",
+                                     {{"version", row->installed->version}});
             } else if (status == ModuleStatus::InstalledIsNewer) {
-                installed += ", a newer version: " + row->installed->version;
+                installed = tr("Installed, a newer version: {version}",
+                               {{"version", row->installed->version}});
             }
             facts.push_back(installed);
         }
-        if (!module.version.empty()) facts.push_back("version " + module.version);
+        if (!module.version.empty()) {
+            facts.push_back(tr("version {number}", {{"number", module.version}}));
+        }
         if (!sizeText(module.installSize).empty()) facts.push_back(sizeText(module.installSize));
         facts.push_back(row->languageLabel);
-        if (!module.category.empty()) facts.push_back(module.category);
+        if (!module.category.empty()) facts.push_back(moduleCategoryLabel(module.category));
         if (!module.license.empty()) facts.push_back(module.license);
         std::string line;
         for (const std::string& fact : facts) line += (line.empty() ? "" : "  ·  ") + fact;
@@ -308,12 +314,12 @@ public:
         facts_->copy_tooltip(line.c_str());
 
         if (row->offers.size() > 1) {
-            sourceLabel_->copy_label("Source:");
+            sourceLabel_->copy_label(tr("Source:"));
             source_->clear();
             for (const ModuleOffer& offer : row->offers) {
                 std::string label = offer.source;
                 if (!offer.module->version.empty()) {
-                    label += " – version " + offer.module->version;
+                    label += " – " + tr("version {number}", {{"number", offer.module->version}});
                 }
                 source_->add(menuLabel(label).c_str());
             }
@@ -323,20 +329,23 @@ public:
             source_->hide();
             sourceLabel_->copy_label(
                 row->offers.empty()
-                    ? "Source: none of the sources that are shown has this module."
-                    : boxLabel("Source: " + row->offers[0].source).c_str());
+                    ? tr("Source: none of the sources that are shown has this module.")
+                    : boxLabel(tr("Source:") + (" " + row->offers[0].source)).c_str());
         }
 
         std::string about = module.about;
         if (row->damaged) {
-            about = std::string("The files of this module are missing or empty. ") +
-                    (row->offers.empty() ? "None of the sources that are shown has it."
-                                         : "Install it again to repair it.") +
+            about = std::string(row->offers.empty()
+                                    ? tr("The files of this module are missing or empty. None of "
+                                         "the sources that are shown has it.")
+                                    : tr("The files of this module are missing or empty. Install "
+                                         "it again to repair it.")) +
                     "\n\n" + about;
         }
         if (module.locked) {
-            about = "This module is locked: a key from its publisher is needed to read it.\n\n" +
-                    about;
+            about = std::string(tr("This module is locked: a key from its publisher is needed to "
+                                   "read it.")) +
+                    "\n\n" + about;
         }
         if (about != std::unique_ptr<char, decltype(&std::free)>(text_.text(), std::free).get()) {
             text_.text(about.c_str());
@@ -407,7 +416,7 @@ private:
 };
 
 ModuleManagerDialog::ModuleManagerDialog(VerdadApp* app)
-    : Fl_Double_Window(1000, 700, "Module Manager")
+    : Fl_Double_Window(1000, 700, tr("Module Manager"))
     , app_(app) {
     perf::ScopeTimer timer("ModuleManager::construct");
     const std::string root = defaultUserSwordDataPath();
@@ -449,8 +458,8 @@ void ModuleManagerDialog::buildUi() {
         box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         return box;
     };
-    searchLabel_ = label("Search:");
-    search_ = new FilterInput(0, 0, 10, kRowH, "Name, title, author or subject");
+    searchLabel_ = label(tr("Search:"));
+    search_ = new FilterInput(0, 0, 10, kRowH, tr("Name, title, author or subject"));
     search_->onChange = [this] {
         filter_.words = search_->value();
         // New words are about the best matches again.
@@ -466,9 +475,9 @@ void ModuleManagerDialog::buildUi() {
         list_->onSelect(0);
     };
 
-    languageLabel_ = label("Language:");
+    languageLabel_ = label(tr("Language:"));
     language_ = new FilterableChoiceWidget(0, 0, 10, kRowH);
-    language_->setNoMatchesLabel("No language matches");
+    language_->setNoMatchesLabel(tr("No language matches"));
     language_->callback(
         [](Fl_Widget*, void* data) {
             auto* self = static_cast<ModuleManagerDialog*>(data);
@@ -482,9 +491,9 @@ void ModuleManagerDialog::buildUi() {
         },
         this);
 
-    showLabel_ = label("Show:");
+    showLabel_ = label(tr("Show:"));
     show_ = new WrappingChoice(0, 0, 10, kRowH);
-    for (const auto& choice : kShowChoices) show_->add(choice.label);
+    for (const auto& choice : kShowChoices) show_->add(tr(choice.label));
     show_->value(0);
     show_->callback(
         [](Fl_Widget*, void* data) {
@@ -494,16 +503,16 @@ void ModuleManagerDialog::buildUi() {
         },
         this);
 
-    sourcesButton_ = new Fl_Button(0, 0, 10, kRowH, "Sources...");
-    sourcesButton_->tooltip("Choose where modules come from.");
+    sourcesButton_ = new Fl_Button(0, 0, 10, kRowH, tr("Sources..."));
+    sourcesButton_->tooltip(tr("Choose where modules come from."));
     sourcesButton_->callback(
         [](Fl_Widget*, void* data) {
             ModuleSourcesDialog dialog(*static_cast<ModuleManagerDialog*>(data));
             dialog.openModal();
         },
         this);
-    refreshButton_ = new Fl_Button(0, 0, 10, kRowH, "Refresh");
-    refreshButton_->tooltip("Get the newest lists of modules from the sources that are shown.");
+    refreshButton_ = new Fl_Button(0, 0, 10, kRowH, tr("Refresh"));
+    refreshButton_->tooltip(tr("Get the newest lists of modules from the sources that are shown."));
     refreshButton_->callback(
         [](Fl_Widget*, void* data) {
             auto* self = static_cast<ModuleManagerDialog*>(data);
@@ -511,9 +520,13 @@ void ModuleManagerDialog::buildUi() {
             else self->refreshShown();
         },
         this);
-    notice_ = label(kNoticeText);
+    notice_ = label(tr("Others on the network can see what you download."));
     notice_->align(FL_ALIGN_RIGHT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
-    notice_->tooltip(kNoticeTip);
+    notice_->tooltip(
+        tr("The network can be watched: others may see which servers are used and which modules "
+           "are downloaded.\n\nIf you live where Christians are persecuted and don't want to risk "
+           "being found, don't use remote sources. Add a folder with modules as a source "
+           "instead."));
     notice_->labelcolor(app_->themePalette().mutedForeground);
 
     tile_ = new Fl_Tile(0, 0, 900, 500);
@@ -556,7 +569,7 @@ void ModuleManagerDialog::buildUi() {
         const ListedModule* module = rowModule(row);
         const bool unknown = module && module->shown().installSize <= 0 &&
                              columnSorts_[static_cast<size_t>(column)] == ModuleSort::Size;
-        return unknown ? "The source doesn't tell the size of this module." : "";
+        return unknown ? tr("The source doesn't tell the size of this module.") : "";
     };
     list_->isChecked = [this](int row) {
         const ListedModule* module = rowModule(row);
@@ -603,7 +616,7 @@ void ModuleManagerDialog::buildUi() {
 
     status_ = label("");
     status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE | FL_ALIGN_CLIP);
-    installButton_ = new Fl_Button(0, 0, 10, kRowH, "Install");
+    installButton_ = new Fl_Button(0, 0, 10, kRowH, tr("Install"));
     installButton_->callback(
         [](Fl_Widget*, void* data) {
             auto* self = static_cast<ModuleManagerDialog*>(data);
@@ -611,9 +624,9 @@ void ModuleManagerDialog::buildUi() {
             else self->installTargets();
         },
         this);
-    uninstallButton_ = new Fl_Button(0, 0, 10, kRowH, "Uninstall");
+    uninstallButton_ = new Fl_Button(0, 0, 10, kRowH, tr("Uninstall"));
     onUse<&ModuleManagerDialog::uninstallTargets>(uninstallButton_, this);
-    closeButton_ = new Fl_Button(0, 0, 10, kRowH, "Close");
+    closeButton_ = new Fl_Button(0, 0, 10, kRowH, tr("Close"));
     onUse<&ModuleManagerDialog::requestClose>(closeButton_, this);
     end();
 
@@ -659,14 +672,22 @@ void ModuleManagerDialog::layout() {
     show_->resize(fieldX, Y, 190, kRowH);
     const int sourcesW = textW(sourcesButton_, 24);
     sourcesButton_->resize(fieldX + 190 + kGap, Y, sourcesW, kRowH);
-    refreshButton_->resize(sourcesButton_->x() + sourcesW + kGap, Y, 90, kRowH);
-    const int noticeX = refreshButton_->x() + 90 + 2 * kGap;
+    const int refreshW = fittingWidth(*refreshButton_, 90);
+    refreshButton_->resize(sourcesButton_->x() + sourcesW + kGap, Y, refreshW, kRowH);
+    const int noticeX = refreshButton_->x() + refreshW + 2 * kGap;
     notice_->resize(noticeX, Y, std::max(0, right - noticeX), kRowH);
 
     const int buttonsY = h() - kMargin - kRowH;
-    closeButton_->resize(right - 80, buttonsY, 80, kRowH);
-    uninstallButton_->resize(right - 80 - kGap - 110, buttonsY, 110, kRowH);
-    installButton_->resize(uninstallButton_->x() - kGap - 120, buttonsY, 120, kRowH);
+    int left = right;
+    const auto place = [&](Fl_Button* button, int least) {
+        const int width = fittingWidth(*button, least);
+        left -= width;
+        button->resize(left, buttonsY, width, kRowH);
+        left -= kGap;
+    };
+    place(closeButton_, 80);
+    place(uninstallButton_, 110);
+    place(installButton_, 120);
     status_->resize(kMargin, buttonsY, installButton_->x() - kGap - kMargin, kRowH);
 
     // The list gets or gives all the room; the others keep their size.
@@ -700,7 +721,7 @@ void ModuleManagerDialog::requestClose() {
     }
     if (refresh_) {
         refresh_->cancel();
-        setMessage("Stopping...");
+        setMessage(tr("Stopping..."));
         Fl::flush();
         refresh_.reset();
     }
@@ -825,15 +846,15 @@ void ModuleManagerDialog::updateLanguages() {
     std::sort(labels.begin(), labels.end(), [](const std::string& a, const std::string& b) {
         return foldForSearch(a) < foldForSearch(b);
     });
-    labels.insert(labels.begin(), kAllLanguages);
-    codes[kAllLanguages] = "";
+    labels.insert(labels.begin(), tr(kAllLanguages));
+    codes[tr(kAllLanguages)] = "";
     languageCodes_ = std::move(codes);
     if (labels != languageLabels_) {
         languageLabels_ = std::move(labels);
         language_->setItems(languageLabels_);
     }
     const std::string chosen =
-        filter_.language.empty() ? kAllLanguages : languageNameWithOwn(filter_.language);
+        filter_.language.empty() ? tr(kAllLanguages) : languageNameWithOwn(filter_.language);
     // Not while somebody is typing in it.
     if (Fl::focus() != language_->input()) language_->setSelectedValue(chosen);
 }
@@ -863,39 +884,48 @@ void ModuleManagerDialog::showFromTop() {
 
 std::string ModuleManagerDialog::emptyText() const {
     if (sources_->sources().empty()) {
-        return "There are no sources yet.\nChoose \"Sources...\" to add one.";
+        return tr("There are no sources yet.\nChoose \"Sources...\" to add one.");
     }
     if (loader_ && loader_->shown < loader_->items.size() && listing_.modules.empty()) {
-        return "Reading the lists...";
+        return tr("Reading the lists...");
     }
     if (listing_.modules.empty()) {
-        return "The sources that are shown have no modules.\nChoose \"Refresh\" to get their "
-               "lists, or \"Sources...\" to show others.";
+        return tr("The sources that are shown have no modules.\nChoose \"Refresh\" to get their "
+                  "lists, or \"Sources...\" to show others.");
     }
     if (filter_.show == ModuleShow::Updates && filter_.words.empty() &&
         filter_.language.empty() && filter_.kind == ModuleKind::All) {
-        return "All installed modules are up to date.";
+        return tr("All installed modules are up to date.");
     }
-    std::string text = "No modules match.";
+    std::string text = tr("No modules match.");
     // Tell which filter to blame, the likeliest first.
-    const auto wouldFind = [&](ModuleFilter filter, const char* advice) {
-        const size_t count = filterModules(listing_, filter, ModuleSort::Name, false).rows.size();
-        if (count == 0) return false;
-        text += "\n" + countText(count, "module") + (count == 1 ? " matches " : " match ") + advice;
-        return true;
+    const auto wouldFind = [&](const ModuleFilter& filter) {
+        return static_cast<long long>(
+            filterModules(listing_, filter, ModuleSort::Name, false).rows.size());
     };
     ModuleFilter wider = filter_;
     if (wider.kind != ModuleKind::All) {
         wider.kind = ModuleKind::All;
-        if (wouldFind(wider, "with \"All types\" at the left.")) return text;
+        if (const long long count = wouldFind(wider)) {
+            return text + "\n" + trn("{n} module matches with \"All types\" at the left.",
+                                     "{n} modules match with \"All types\" at the left.", count);
+        }
     }
     if (!wider.language.empty()) {
         wider.language.clear();
-        if (wouldFind(wider, "in \"All Languages\".")) return text;
+        if (const long long count = wouldFind(wider)) {
+            return text + "\n" + trn("{n} module matches in \"All Languages\".",
+                                     "{n} modules match in \"All Languages\".", count);
+        }
     }
     if (wider.show != ModuleShow::All) {
         wider.show = ModuleShow::All;
-        wouldFind(wider, "with \"Show: All modules\" and \"All Languages\".");
+        if (const long long count = wouldFind(wider)) {
+            return text + "\n" +
+                   trn("{n} module matches with \"Show: All modules\" and \"All Languages\".",
+                       "{n} modules match with \"Show: All modules\" and \"All Languages\".",
+                       count);
+        }
     }
     return text;
 }
@@ -905,22 +935,22 @@ void ModuleManagerDialog::setColumns() {
     check.kind = ListTable::Column::Kind::Check;
     check.width = 30;
     ListTable::Column name;
-    name.title = "Name";
+    name.title = tr("Name");
     name.width = 130;
     ListTable::Column description;
-    description.title = "Description";
+    description.title = tr("Description");
     description.width = 200;
     description.stretch = true;
     ListTable::Column language;
-    language.title = "Language";
+    language.title = tr("Language");
     language.width = 120;
     ListTable::Column size;
-    size.title = "Size";
+    size.title = tr("Size");
     size.width = 80;
     size.align = FL_ALIGN_RIGHT;
-    size.tip = "What the module takes on this computer. The download is usually smaller.";
+    size.tip = tr("What the module takes on this computer. The download is usually smaller.");
     ListTable::Column status;
-    status.title = "Status";
+    status.title = tr("Status");
     status.width = 90;
 
     // The language is the same in all rows when one is chosen.
@@ -967,11 +997,11 @@ std::string ModuleManagerDialog::cellText(int row, int column) const {
     case ModuleSort::Size: return sizeText(module->shown().installSize);
     case ModuleSort::Status:
         switch (module->status()) {
-        case ModuleStatus::NotInstalled: return "New";
-        case ModuleStatus::Damaged: return "Damaged";
-        case ModuleStatus::Update: return "Update";
+        case ModuleStatus::NotInstalled: return tr("New");
+        case ModuleStatus::Damaged: return tr("Damaged");
+        case ModuleStatus::Update: return tr("Update");
         case ModuleStatus::Installed:
-        case ModuleStatus::InstalledIsNewer: return "Installed";
+        case ModuleStatus::InstalledIsNewer: return tr("Installed");
         }
         return "";
     default: return "";
@@ -1028,21 +1058,21 @@ void ModuleManagerDialog::updateButtons() {
                                               : std::string(text) + " " + std::to_string(count);
     };
     if (installing_) {
-        installButton_->copy_label(stopInstalling_ ? "Stopping..." : "Stop");
+        installButton_->copy_label(stopInstalling_ ? tr("Stopping...") : tr("Stop"));
         setActive(installButton_, !stopInstalling_);
     } else {
-        const char* action = installable == 0 || fresh > 0 ? "Install"
-                             : damaged == installable       ? "Repair"
-                             : updates > 0                  ? "Update"
-                                                            : "Install Again";
+        const char* action = installable == 0 || fresh > 0 ? tr("Install")
+                             : damaged == installable       ? tr("Repair")
+                             : updates > 0                  ? tr("Update")
+                                                            : tr("Install Again");
         installButton_->copy_label(withCount(action, installable).c_str());
         setActive(installButton_, installable > 0 && !refresh_);
     }
-    uninstallButton_->copy_label(withCount("Uninstall", removable).c_str());
+    uninstallButton_->copy_label(withCount(tr("Uninstall"), removable).c_str());
     setActive(uninstallButton_, removable > 0 && !refresh_ && !installing_);
 
-    refreshButton_->copy_label(refresh_ ? (refresh_->cancelled() ? "Stopping..." : "Stop")
-                                        : "Refresh");
+    refreshButton_->copy_label(refresh_ ? (refresh_->cancelled() ? tr("Stopping...") : tr("Stop"))
+                                        : tr("Refresh"));
     setActive(refreshButton_, refresh_ ? !refresh_->cancelled() : !installing_);
     setActive(sourcesButton_, !installing_);
     for (Fl_Widget* widget : {static_cast<Fl_Widget*>(search_), static_cast<Fl_Widget*>(language_),
@@ -1068,30 +1098,40 @@ void ModuleManagerDialog::updateStatus() {
                 ++done;
             }
         }
-        text = "Getting lists: " + std::to_string(done) + " of " +
-               countText(all.size(), "source") + " done...";
+        text = trn("Getting lists: {done} of {n} source done...",
+                   "Getting lists: {done} of {n} sources done...",
+                   static_cast<long long>(all.size()), {{"done", std::to_string(done)}});
     } else if (!message_.empty()) {
         text = message_;
     } else if (loader_ && loader_->shown < loader_->items.size()) {
-        text = "Reading the lists of " + countText(loader_->items.size(), "source") + "...";
+        text = trn("Reading the lists of {n} source...", "Reading the lists of {n} sources...",
+                   static_cast<long long>(loader_->items.size()));
     } else {
         size_t hidden = checked_.size();
         for (const size_t row : filtered_.rows) hidden -= checked_.count(listing_.modules[row].name);
-        text = countText(filtered_.rows.size(), "module");
-        if (!checked_.empty()) text += ", " + std::to_string(checked_.size()) + " checked";
-        if (hidden > 0) text += " (" + std::to_string(hidden) + " not in this list)";
+        text = moduleCountText(filtered_.rows.size());
+        if (!checked_.empty()) {
+            text += ", " + trn("{n} checked", "{n} checked",
+                               static_cast<long long>(checked_.size()));
+        }
+        if (hidden > 0) {
+            text += " " + trn("({n} not in this list)", "({n} not in this list)",
+                              static_cast<long long>(hidden));
+        }
         if (checked_.empty() && filter_.show != ModuleShow::Updates) {
             const auto count = [this](ModuleStatus status) {
-                return static_cast<size_t>(std::count_if(
+                return static_cast<long long>(std::count_if(
                     listing_.modules.begin(), listing_.modules.end(),
                     [status](const ListedModule& row) { return row.status() == status; }));
             };
-            const size_t updates = count(ModuleStatus::Update);
-            const size_t damaged = count(ModuleStatus::Damaged);
-            if (updates > 0) text += ". " + countText(updates, "update") + " available";
+            const long long updates = count(ModuleStatus::Update);
+            const long long damaged = count(ModuleStatus::Damaged);
+            if (updates > 0) {
+                text += ". " + trn("{n} update available", "{n} updates available", updates);
+            }
             if (damaged > 0) {
-                text += ". " + countText(damaged, "installed module") +
-                        (damaged == 1 ? " is" : " are") + " damaged";
+                text += ". " + trn("{n} installed module is damaged",
+                                   "{n} installed modules are damaged", damaged);
             }
         }
     }
@@ -1171,11 +1211,11 @@ bool ModuleManagerDialog::confirmNetwork() {
     if (!app_->moduleManagerSettings().showRemoteNetworkWarning) return true;
     bool dontShowAgain = false;
     const bool accepted = askWithText(
-        "Using the Network",
-        "Remote module sources can be watched on the network.\n\nIf you live in a persecuted "
-        "country and do not want to risk detection, do not use remote sources.\n\nContinue "
-        "and use the network?",
-        "Cancel", "Continue", &dontShowAgain);
+        tr("Using the Network"),
+        tr("Remote module sources can be watched on the network.\n\nIf you live in a persecuted "
+           "country and do not want to risk detection, do not use remote sources.\n\nContinue "
+           "and use the network?"),
+        tr("Cancel"), tr("Continue"), &dontShowAgain);
     if (dontShowAgain) {
         VerdadApp::ModuleManagerSettings settings = app_->moduleManagerSettings();
         settings.showRemoteNetworkWarning = false;
@@ -1187,14 +1227,14 @@ bool ModuleManagerDialog::confirmNetwork() {
 
 void ModuleManagerDialog::setupFirstSources() {
     const bool load = askWithText(
-        "Module Sources",
-        "There are no module sources yet.\n\nVerdad can add the standard sources and get their "
-        "lists of modules now, so you can choose modules right away.\n\nRemote sources can be "
-        "watched on the network. If you live in a persecuted country and do not want to risk "
-        "detection, use a folder with modules on this computer only.",
-        "Not Now", "Add Sources", nullptr);
+        tr("Module Sources"),
+        tr("There are no module sources yet.\n\nVerdad can add the standard sources and get their "
+           "lists of modules now, so you can choose modules right away.\n\nRemote sources can be "
+           "watched on the network. If you live in a persecuted country and do not want to risk "
+           "detection, use a folder with modules on this computer only."),
+        tr("Not Now"), tr("Add Sources"), nullptr);
     if (!load) {
-        setMessage("There are no sources. Choose \"Sources...\" to add some.");
+        setMessage(tr("There are no sources. Choose \"Sources...\" to add some."));
         return;
     }
     if (!updateStandardSources()) return;
@@ -1263,9 +1303,9 @@ void ModuleManagerDialog::startRefresh(std::vector<std::string> names) {
     if (!insecure.empty()) {
         const bool others = insecure.size() < names.size();
         const int answer = fl_choice(
-            "There is no encryption for the sources below, so others on the network can see and "
-            "change what is sent:\n\n%s\nUse them anyway?",
-            "Cancel", "Use", others ? "Skip" : nullptr, nameList(insecure).c_str());
+            tr("There is no encryption for the sources below, so others on the network can see and "
+               "change what is sent:\n\n%s\nUse them anyway?"),
+            tr("Cancel"), tr("Use"), others ? tr("Skip") : nullptr, nameList(insecure).c_str());
         if (answer == 0) return;
         if (answer == 2) {
             names.erase(std::remove_if(names.begin(), names.end(),
@@ -1327,9 +1367,15 @@ void ModuleManagerDialog::finishRefresh() {
     refresh_.reset();
 
     std::string text;
-    if (done > 0) text = "The lists of " + countText(done, "source") + " are up to date.";
-    if (cancelled) text += text.empty() ? "Stopped." : " The others were stopped.";
-    if (!failed.empty()) text += (text.empty() ? "" : " ") + std::to_string(failed.size()) + " failed.";
+    if (done > 0) {
+        text = trn("The lists of {n} source are up to date.",
+                   "The lists of {n} sources are up to date.", static_cast<long long>(done));
+    }
+    if (cancelled) {
+        text += text.empty() ? tr("Stopped.")
+                             : std::string(" ") + tr("The others were stopped.");
+    }
+    if (!failed.empty()) text += (text.empty() ? "" : " ") + failedText(failed.size());
     message_ = text;
     startLoading();
     updateButtons();
@@ -1343,7 +1389,8 @@ void ModuleManagerDialog::finishRefresh() {
     }
     std::vector<std::string> lines;
     for (const auto& status : failed) lines.push_back(status.source + ": " + status.problem);
-    fl_alert("The lists of these sources could not be updated:\n\n%s\nTheir old lists are kept.",
+    fl_alert(tr("The lists of these sources could not be updated:\n\n%s\nTheir old lists are "
+                "kept."),
              nameList(lines).c_str());
 }
 
@@ -1388,26 +1435,38 @@ void ModuleManagerDialog::installTargets() {
     }
     if (wanted.empty()) return;
 
-    std::string question = "Install " + countText(wanted.size(), "module") +
-                           (bytes > 0 ? " (" + sizeText(bytes) + ")" : "") + "?\n\n" +
-                           nameList(lines);
+    const long long count = static_cast<long long>(wanted.size());
+    std::string question =
+        (bytes > 0 ? trn("Install {n} module ({size})?", "Install {n} modules ({size})?", count,
+                         {{"size", sizeText(bytes)}})
+                   : trn("Install {n} module?", "Install {n} modules?", count)) +
+        "\n\n" + nameList(lines);
     if (older > 0) {
-        question += "\n" + countText(older, "module") +
-                    " will be replaced by an older version than the one that is installed.\n";
+        question += "\n" +
+                    trn("{n} module will be replaced by an older version than the one that is "
+                        "installed.",
+                        "{n} modules will be replaced by an older version than the one that is "
+                        "installed.",
+                        static_cast<long long>(older)) +
+                    "\n";
     }
     if (locked > 0) {
-        question += "\n" + countText(locked, "module") +
-                    (locked == 1 ? " needs" : " need") + " a key from the publisher to be read.\n";
+        question += "\n" +
+                    trn("{n} module needs a key from the publisher to be read.",
+                        "{n} modules need a key from the publisher to be read.",
+                        static_cast<long long>(locked)) +
+                    "\n";
     }
     if (insecure) {
-        question += "\nSome of them come from a source without encryption (HTTP or FTP).\n";
+        question += std::string("\n") +
+                    tr("Some of them come from a source without encryption (HTTP or FTP).") + "\n";
     }
     // The middle button is the one for Enter. It may be easy to check all
     // modules of all sources, but to install them has to be meant.
     constexpr size_t kMany = 30;
     const bool many = wanted.size() > kMany;
-    const int answer = fl_choice_n("%s", many ? "Install All" : "Cancel",
-                                   many ? "Cancel" : "Install", nullptr, question.c_str());
+    const int answer = fl_choice_n("%s", many ? tr("Install All") : tr("Cancel"),
+                                   many ? tr("Cancel") : tr("Install"), nullptr, question.c_str());
     if (answer != (many ? 0 : 1)) return;
     if (remote && !confirmNetwork()) return;
 
@@ -1433,12 +1492,13 @@ void ModuleManagerDialog::installTargets() {
     std::vector<std::string> briefProblems;
     for (size_t i = 0; i < wanted.size() && !stopInstalling_; ++i) {
         const Wanted& module = wanted[i];
-        reporter.what = "Installing " + module.name;
-        if (wanted.size() > 1) {
-            reporter.what += " (" + std::to_string(i + 1) + " of " +
-                             std::to_string(wanted.size()) + ")";
-        }
-        reporter.what += "...";
+        reporter.what =
+            wanted.size() > 1
+                ? tr("Installing {module} ({number} of {all})...",
+                     {{"module", module.name},
+                      {"number", std::to_string(i + 1)},
+                      {"all", std::to_string(wanted.size())}})
+                : tr("Installing {module}...", {{"module", module.name}});
         reporter.show(-1);
         manager.resetLastTransferState();
         const int result =
@@ -1452,8 +1512,10 @@ void ModuleManagerDialog::installTargets() {
         } else if (!stopInstalling_) {
             problems.push_back(
                 describeInstallFailure(module.name, module.source.name, result, manager));
-            briefProblems.push_back(module.name + " from " + module.source.name + ": " +
-                                    installFailureBrief(result, manager));
+            briefProblems.push_back(tr("{module} from {source}: {problem}",
+                                       {{"module", module.name},
+                                        {"source", module.source.name},
+                                        {"problem", installFailureBrief(result, manager)}}));
         }
     }
     sources_->setStatusReporter(nullptr);
@@ -1461,9 +1523,10 @@ void ModuleManagerDialog::installTargets() {
     updateButtons();
     list_->take_focus();
 
-    std::string text = "Installed " + countText(done.size(), "module") + ".";
-    if (stopInstalling_) text += " The rest was stopped.";
-    if (!problems.empty()) text += " " + std::to_string(problems.size()) + " failed.";
+    std::string text = trn("Installed {n} module.", "Installed {n} modules.",
+                           static_cast<long long>(done.size()));
+    if (stopInstalling_) text += std::string(" ") + tr("The rest was stopped.");
+    if (!problems.empty()) text += " " + failedText(problems.size());
     setMessage(text);
     if (!done.empty()) {
         modulesChanged();
@@ -1480,8 +1543,8 @@ void ModuleManagerDialog::installTargets() {
     if (problems.size() == 1) {
         fl_alert("%s", problems.front().c_str());
     } else if (!problems.empty()) {
-        fl_alert("%s could not be installed:\n\n%s\nInstalled modules are as they were before.",
-                 countText(problems.size(), "module").c_str(), nameList(briefProblems).c_str());
+        fl_alert(tr("%s could not be installed:\n\n%s\nInstalled modules are as they were before."),
+                 moduleCountText(problems.size()).c_str(), nameList(briefProblems).c_str());
     }
 }
 
@@ -1495,11 +1558,11 @@ void ModuleManagerDialog::uninstallTargets() {
         lines.push_back(module->name + " – " + module->installed->description);
     }
     if (names.empty()) return;
-    if (fl_choice("Uninstall %s?\n\n%s\n%s files are deleted from this computer.", "Cancel",
-                  "Uninstall", nullptr, countText(names.size(), "module").c_str(),
-                  nameList(lines).c_str(), names.size() == 1 ? "Its" : "Their") != 1) {
-        return;
-    }
+    const std::string question =
+        trn("Uninstall {n} module?\n\n{list}\nIts files are deleted from this computer.",
+            "Uninstall {n} modules?\n\n{list}\nTheir files are deleted from this computer.",
+            static_cast<long long>(names.size()), {{"list", nameList(lines)}});
+    if (fl_choice("%s", tr("Cancel"), tr("Uninstall"), nullptr, question.c_str()) != 1) return;
 
     const SearchIndexer::ScopedSuspend indexing =
         app_->searchIndexer() ? app_->searchIndexer()->suspendBackgroundIndexing()
@@ -1509,7 +1572,7 @@ void ModuleManagerDialog::uninstallTargets() {
                              false, false);
     std::vector<std::string> failed;
     for (const std::string& name : names) {
-        setMessage("Uninstalling " + name + "...");
+        setMessage(tr("Uninstalling {module}...", {{"module", name}}));
         Fl::flush();
         if (sources_->manager().removeModule(&destination, name.c_str()) == 0) {
             checked_.erase(name);
@@ -1517,12 +1580,13 @@ void ModuleManagerDialog::uninstallTargets() {
             failed.push_back(name);
         }
     }
-    setMessage("Uninstalled " + countText(names.size() - failed.size(), "module") + "." +
-               (failed.empty() ? "" : " " + std::to_string(failed.size()) + " failed."));
+    setMessage(trn("Uninstalled {n} module.", "Uninstalled {n} modules.",
+                   static_cast<long long>(names.size() - failed.size())) +
+               (failed.empty() ? "" : " " + failedText(failed.size())));
     if (failed.size() < names.size()) modulesChanged();
     updateButtons();
     if (!failed.empty()) {
-        fl_alert("These modules could not be removed:\n\n%s", nameList(failed).c_str());
+        fl_alert(tr("These modules could not be removed:\n\n%s"), nameList(failed).c_str());
     }
 }
 

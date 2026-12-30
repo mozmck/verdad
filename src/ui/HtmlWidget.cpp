@@ -1,4 +1,6 @@
 #include "ui/HtmlWidget.h"
+
+#include "app/Translations.h"
 #include "app/PerfTrace.h"
 #include "app/VerdadApp.h"
 #include "ui/BidiLayout.h"
@@ -2458,7 +2460,7 @@ void HtmlWidget::draw() {
         // No content
         fl_color(emptyColor);
         fl_font(FL_HELVETICA, 12);
-        fl_draw("No content", x() + 10, y() + 20);
+        fl_draw(tr("No content"), x() + 10, y() + 20);
     }
 
     fl_pop_clip();
@@ -2759,6 +2761,10 @@ int HtmlWidget::handle(int event) {
                             tooltipW = std::max(1, std::min(tooltipW, w() - tooltipX));
                             tooltipH = std::max(1, std::min(tooltipH, h() - tooltipY));
                         }
+                        // An inline element has no size here. The tooltip has to open below
+                        // the mouse, because it closes when the mouse gets into it.
+                        const int mouseY = Fl::event_y() - y();
+                        if (mouseY >= tooltipY + tooltipH) tooltipH = mouseY - tooltipY + 14;
                         Fl_Tooltip::enter_area(this,
                                                tooltipX,
                                                tooltipY,

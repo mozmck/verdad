@@ -621,6 +621,11 @@ void testNewerGreek(Server& server, const GreekSource& old, const fs::path& oldF
                word.shortGloss("gn") == "to hear" && word.gloss == "I hear, listen",
            "a gloss in the language, or else in English");
     expect(old.words(kVerse).at(0).shortGloss("es") == "to hear", "an older file has only one");
+    const auto lexeme = greek.lexemes().at(0);
+    expect(lexeme.meaning("es") == "o\xC3\xADr" && lexeme.meaning("en") == "I hear, listen" &&
+               lexeme.meaning("gn") == "I hear, listen" &&
+               old.lexemes().at(0).meaning("es") == "to hear",
+           "the word list has the meaning in the language, or else the definition");
     std::string data;
     std::string oldData;
     std::string error;

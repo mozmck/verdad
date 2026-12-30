@@ -2,6 +2,7 @@
 #include "project/ProjectFolder.h"
 #include "app/PlatformPaths.h"
 #include "app/PerfTrace.h"
+#include "app/Translations.h"
 #include "import/ImportedModuleManager.h"
 #include "reading/ReadingPlanManager.h"
 #include "sword/ModuleCatalog.h"
@@ -12,6 +13,7 @@
 #include "ui/MainWindow.h"
 #include "ui/TagColors.h"
 #include "ui/BiblePane.h"
+#include "ui/LabelFit.h"
 #include "ui/LeftPane.h"
 
 #include <FL/Fl.H>
@@ -103,6 +105,13 @@ bool ensureDirectoryExists(const std::string& path) {
     return fs::is_directory(fs::path(path), ec) && !ec;
 }
 
+/// The translated text with the path in it, and what the system said about it.
+std::string failure(const char* text, const fs::path& path, const std::error_code& ec = {}) {
+    std::string out = tr(text, {{"path", path.string()}});
+    if (ec) out += ": " + ec.message();
+    return out;
+}
+
 bool copyBinaryFileReplacing(const fs::path& fromPath,
                              const fs::path& toPath,
                              std::string& errorMessage) {
@@ -111,19 +120,21 @@ bool copyBinaryFileReplacing(const fs::path& fromPath,
         ec.clear();
         fs::remove(toPath, ec);
         if (ec) {
-            errorMessage = "Failed to remove " + toPath.string() + ": " + ec.message();
+            errorMessage = failure(trLater("Failed to remove {path}"), toPath, ec);
             return false;
         }
         return true;
     }
     if (!ensureDirectoryExists(toPath.parent_path().string())) {
-        errorMessage = "Failed to prepare " + toPath.parent_path().string();
+        errorMessage = failure(trLater("Failed to prepare {path}"), toPath.parent_path());
         return false;
     }
     fs::copy_file(fromPath, toPath, fs::copy_options::overwrite_existing, ec);
     if (ec) {
-        errorMessage = "Failed to copy " + fromPath.string() +
-                       " to " + toPath.string() + ": " + ec.message();
+        errorMessage = tr("Failed to copy {from} to {to}: {problem}",
+                          {{"from", fromPath.string()},
+                           {"to", toPath.string()},
+                           {"problem", ec.message()}});
         return false;
     }
     return true;
@@ -137,11 +148,11 @@ bool copyDirectoryReplacing(const fs::path& fromPath,
         ec.clear();
         fs::remove_all(toPath, ec);
         if (ec) {
-            errorMessage = "Failed to clear " + toPath.string() + ": " + ec.message();
+            errorMessage = failure(trLater("Failed to clear {path}"), toPath, ec);
             return false;
         }
         if (!ensureDirectoryExists(toPath.string())) {
-            errorMessage = "Failed to prepare " + toPath.string();
+            errorMessage = failure(trLater("Failed to prepare {path}"), toPath);
             return false;
         }
         return true;
@@ -149,7 +160,7 @@ bool copyDirectoryReplacing(const fs::path& fromPath,
 
     fs::remove_all(toPath, ec);
     if (ec) {
-        errorMessage = "Failed to clear " + toPath.string() + ": " + ec.message();
+        errorMessage = failure(trLater("Failed to clear {path}"), toPath, ec);
         return false;
     }
 
@@ -158,8 +169,10 @@ bool copyDirectoryReplacing(const fs::path& fromPath,
              fs::copy_options::recursive | fs::copy_options::overwrite_existing,
              ec);
     if (ec) {
-        errorMessage = "Failed to copy " + fromPath.string() +
-                       " to " + toPath.string() + ": " + ec.message();
+        errorMessage = tr("Failed to copy {from} to {to}: {problem}",
+                          {{"from", fromPath.string()},
+                           {"to", toPath.string()},
+                           {"problem", ec.message()}});
         return false;
     }
     return true;
@@ -172,7 +185,7 @@ bool copyUserDataDirectory(const std::string& fromDirectory,
     fs::path to(toDirectory);
 
     if (!ensureDirectoryExists(to.string())) {
-        errorMessage = "Failed to prepare " + to.string();
+        errorMessage = failure(trLater("Failed to prepare {path}"), to);
         return false;
     }
 
@@ -571,7 +584,7 @@ std::vector<std::string> candidateDataDirs() {
         fs::path dir(exeDir);
 #if defined(__APPLE__)
         // Inside .app bundle: Contents/MacOS/../Resources
-        dirs.push_back((dir.parent_path() / "Resources").string());
+        dirs.push_back((dir.parent_path() / tr("Resources")).string());
 #endif
         // Build tree or portable install
         dirs.push_back((dir / "data").string());
@@ -772,14 +785,15 @@ bool VerdadApp::initialize(int argc, char* argv[]) {
 
     // Ensure config directory exists
     ensureConfigDir();
-    loadUserDataDirPreference();
+    loadEarlyPreferences();
+    startLanguage();
     ensureUserDataDir();
     logStep("config dirs");
 
     // Initialize SWORD
     if (!swordMgr_->initialize()) {
-        fl_alert("Failed to initialize SWORD library.\n"
-                 "Please ensure SWORD modules are installed.");
+        fl_alert("%s", tr("Failed to initialize SWORD library.\n"
+                          "Please ensure SWORD modules are installed."));
         // Continue anyway - app can still run without modules
     }
     logStep("swordMgr_->initialize");
@@ -808,14 +822,14 @@ bool VerdadApp::initialize(int argc, char* argv[]) {
 
     // Set up FLTK
     // Otherwise the title bar of messages and questions is empty.
-    fl_message_title_default("Verdad");
+    fl_message_title_default(tr("Verdad"));
     applyThemePalette(appearanceSettings_.themeMode);
     Fl_File_Icon::load_system_icons();
     Fl::set_fonts("-*");
     logStep("FLTK setup");
 
     // Create main window
-    mainWindow_ = std::make_unique<MainWindow>(this, 1200, 800, "Verdad Bible Study");
+    mainWindow_ = std::make_unique<MainWindow>(this, 1200, 800, tr("Verdad Bible Study"));
     logStep("MainWindow");
 
     // Load user preferences
@@ -856,14 +870,15 @@ int VerdadApp::run() {
         if (!indexer->indexBackendAvailable()) {
             std::string status = indexer->backendStatusMessage();
             if (status.empty()) {
-                status = "Search index unavailable; using slower direct scanning.";
+                status = tr("Search index unavailable; using slower direct scanning.");
             }
             window->showTransientStatus(status, 4.5);
         } else if (!indexer->hasAnyIndexedData()) {
-            window->showTransientStatus("Building search index in background.", 3.6);
+            window->showTransientStatus(tr("Building search index in background."), 3.6);
         }
     }, this);
 
+    watchLabels();
     return Fl::run();
 }
 
@@ -1025,7 +1040,7 @@ bool VerdadApp::setUserDataDir(const std::string& directory,
 
     std::string target = normalizePath(trimCopy(directory));
     if (target.empty()) {
-        errorMessage = "Choose a user data directory.";
+        errorMessage = tr("Choose a user data directory.");
         return false;
     }
 
@@ -1036,7 +1051,7 @@ bool VerdadApp::setUserDataDir(const std::string& directory,
     }
 
     if (!ensureDirectoryExists(target)) {
-        errorMessage = "Failed to prepare " + target;
+        errorMessage = failure(trLater("Failed to prepare {path}"), target);
         return false;
     }
 
@@ -1049,7 +1064,8 @@ bool VerdadApp::setUserDataDir(const std::string& directory,
             return false;
         }
     } else if (!ensureDirectoryExists((fs::path(target) / "studypad").string())) {
-        errorMessage = "Failed to prepare " + (fs::path(target) / "studypad").string();
+        errorMessage =
+            failure(trLater("Failed to prepare {path}"), fs::path(target) / "studypad");
         return false;
     }
 
@@ -1063,7 +1079,7 @@ bool VerdadApp::setUserDataDir(const std::string& directory,
     if (!tagsLoaded || !plansLoaded) {
         tagMgr_->load(currentTags);
         readingPlanMgr_->load(currentPlans);
-        errorMessage = "Failed to reopen user data from " + target;
+        errorMessage = failure(trLater("Failed to reopen user data from {path}"), target);
         return false;
     }
 
@@ -1097,13 +1113,30 @@ bool VerdadApp::ensureUserDataDir() {
     return ensureDirectoryExists(getStudypadDir());
 }
 
-void VerdadApp::loadUserDataDirPreference() {
+std::string VerdadApp::languageDir() const {
+    return joinPath(getDataDir(), "lang");
+}
+
+void VerdadApp::startLanguage() {
+    loadLanguage(languageDir(), appearanceSettings_.language);
+    // FLTK has its own texts for the boxes with messages and questions.
+    fl_ok = tr("OK");
+    fl_cancel = tr("Cancel");
+    fl_yes = tr("Yes");
+    fl_no = tr("No");
+    fl_close = tr("Close");
+}
+
+void VerdadApp::loadEarlyPreferences() {
     userDataDir_ = normalizePath(getDefaultUserDataDir());
 
     PreferenceMap prefs;
     if (!readPreferencesFile(joinPath(getConfigDir(), "preferences.conf"), prefs)) {
         return;
     }
+
+    const auto language = prefs.find("language");
+    if (language != prefs.end()) appearanceSettings_.language = trimCopy(language->second);
 
     auto it = prefs.find("user_data_dir");
     if (it == prefs.end()) return;
@@ -1135,6 +1168,7 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
     };
 
     AppearanceSettings importedAppearance = appearanceSettings_;
+    importedAppearance.language = trimCopy(lookup("language"));
     importedAppearance.themeMode =
         themeModeFromToken(lookup("theme"), importedAppearance.themeMode);
     importedAppearance.appFontName =
@@ -1393,6 +1427,7 @@ void VerdadApp::savePreferences() {
     file << "# Verdad preferences\n";
 
     if (mainWindow_) {
+        file << "language=" << appearanceSettings_.language << "\n";
         file << "theme=" << themeModeToken(appearanceSettings_.themeMode) << "\n";
         file << "app_font=" << appearanceSettings_.appFontName << "\n";
         file << "app_font_size=" << appearanceSettings_.appFontSize << "\n";
@@ -1587,6 +1622,7 @@ void VerdadApp::applyThemePalette(ThemeMode mode) {
 }
 
 void VerdadApp::setAppearanceSettings(const AppearanceSettings& settings) {
+    appearanceSettings_.language = settings.language;
     appearanceSettings_.themeMode = settings.themeMode;
     appearanceSettings_.appFontName = normalizeAppFontName(settings.appFontName);
     appearanceSettings_.appFontSize = clampFontSize(settings.appFontSize);

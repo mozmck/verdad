@@ -1,6 +1,7 @@
 #ifndef VERDAD_PROJECT_REVIEWER_H
 #define VERDAD_PROJECT_REVIEWER_H
 
+#include "app/Translations.h"
 #include "project/ProjectRecord.h"
 #include "project/VerseState.h"
 
@@ -89,8 +90,11 @@ struct ReviewReason {
     const char* label;
 };
 constexpr ReviewReason kReviewReasons[] = {
-    {"meaning", "Meaning"}, {"grammar", "Grammar"},          {"term", "Word choice"},
-    {"style", "Style"},     {"tr_reading", "Not as in the Greek"},
+    {"meaning", trLater("Meaning")},
+    {"grammar", trLater("Grammar")},
+    {"term", trLater("Word choice")},
+    {"style", trLater("Style")},
+    {"tr_reading", trLater("Not as in the Greek")},
 };
 /// The label of a reason, or the reason itself if it isn't known.
 std::string reviewReasonLabel(const std::string& id);

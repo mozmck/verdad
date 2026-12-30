@@ -1,6 +1,8 @@
 #ifndef VERDAD_FILTERABLE_CHOICE_WIDGET_H
 #define VERDAD_FILTERABLE_CHOICE_WIDGET_H
 
+#include "app/Translations.h"
+
 #include <FL/Fl_Input_Choice.H>
 
 #include <functional>
@@ -50,7 +52,7 @@ private:
     const std::vector<std::string>* items_ = &ownedItems_;
     std::string selectedItem_;
     std::string committedValue_;
-    std::string noMatchesLabel_ = "No matches";
+    std::string noMatchesLabel_ = tr("No matches");
     bool filtering_ = false; // text was typed since the last choice
     bool allowOtherText_ = false;
     size_t maxMatches_ = std::numeric_limits<size_t>::max();
