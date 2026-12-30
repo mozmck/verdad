@@ -485,14 +485,28 @@ void testPreferSecureTransport() {
 
 void testDefaultEnabledMasterRepoCaptions() {
     const auto& captions = verdad::defaultEnabledMasterRepoCaptions();
-    require(captions.size() == 2,
-            "exactly two default enabled master repo captions");
+    require(captions.size() == 3,
+            "exactly three default enabled master repo captions");
+    require(std::find(captions.begin(), captions.end(), "Verdad") !=
+                captions.end(),
+            "Verdad is enabled by default");
     require(std::find(captions.begin(), captions.end(), "CrossWire") !=
                 captions.end(),
             "CrossWire is enabled by default");
     require(std::find(captions.begin(), captions.end(), "Xiphos") !=
                 captions.end(),
             "Xiphos is enabled by default");
+
+    // Somebody who chose sources before Verdad had its own gets it once.
+    std::vector<std::string> shown = {"IBT"};
+    std::vector<std::string> known = {"CrossWire", "Xiphos"};
+    require(verdad::showNewDefaultSources(shown, known) &&
+                shown == std::vector<std::string>{"IBT", "Verdad"} &&
+                known.size() == 3,
+            "a new default source is shown");
+    shown = {"IBT"};
+    require(!verdad::showNewDefaultSources(shown, known) && shown.size() == 1,
+            "a default source that was hidden stays hidden");
 }
 
 void testSourceMetadataLooksUsable() {
@@ -2021,6 +2035,12 @@ void testShippedMasterRepoList() {
     require(crosswire != nullptr &&
                 findFallbackByUid(*crosswire, "20081216195754") != nullptr,
             "shipped CrossWire has FTP fallback");
+
+    const auto* own = findCaption("Verdad");
+    require(own != nullptr && own->type == "HTTPS" &&
+                own->source == "www.mcknight-instruments.com" &&
+                own->directory == "/sword",
+            "shipped Verdad source uses HTTPS");
 
     const auto* xiphos = findCaption("Xiphos");
     require(xiphos != nullptr && xiphos->type == "HTTP" &&

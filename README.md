@@ -175,8 +175,9 @@ technical design, and tells how to install the review page.
   sources can be added, edited, removed, and given a transfer timeout. Remote
   sources use HTTPS, HTTP, or FTP (HTTPS is preferred, and unencrypted HTTP/FTP
   sources show a warning); local sources work offline. Verdad ships its own master source list with
-  HTTPS-first repositories and FTP fallbacks; CrossWire and Xiphos are enabled
-  by default, and the other listed repositories can be enabled in Sources.
+  HTTPS-first repositories and FTP fallbacks; CrossWire, Xiphos, and Verdad's own
+  repository are enabled by default, and the others can be enabled in Sources.
+  [doc/module-repository.md](doc/module-repository.md) tells how modules are published.
 - Verdad's own windows in English or Spanish, in the language of the system or the
   one chosen in Settings. [doc/translating-verdad.md](doc/translating-verdad.md)
   tells how to add a language.
@@ -326,7 +327,8 @@ the Spanish and German Apertium morphology importers
 text importer (`greek-source-importer`), the translations of the review page
 (`review-page-texts`), of Verdad's own windows (`ui-translations`, with the C++
 test `translations`), and of the help pages (`help-pages`), the semantic pack
-builder (`semantic-pack-builder`), and the semantic worker protocol
+builder (`semantic-pack-builder`), publishing modules (`publish-modules`), and the
+semantic worker protocol
 (`semantic-worker-protocol`). UI and SWORD integration changes still require a
 manual application smoke test.
 

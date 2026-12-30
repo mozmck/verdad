@@ -1330,6 +1330,11 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
             parseBoolOr(lookup("module_manager_show_remote_warning"),
                         importedModuleManager.showRemoteNetworkWarning);
 
+        importedModuleManager.knownDefaultSources =
+            prefs.count("module_manager_default_sources")
+                ? splitCsv(lookup("module_manager_default_sources"))
+                : ModuleManagerSettings().knownDefaultSources;
+
         auto sourceCountIt = prefs.find("module_manager_source_count");
         importedModuleManager.selectedSources.clear();
         importedModuleManager.hasSelectedSources =
@@ -1524,6 +1529,8 @@ void VerdadApp::savePreferences() {
         }
         file << "module_manager_show_remote_warning="
              << (moduleManagerSettings_.showRemoteNetworkWarning ? 1 : 0) << "\n";
+        file << "module_manager_default_sources="
+             << joinCsv(moduleManagerSettings_.knownDefaultSources) << "\n";
         if (moduleManagerSettings_.hasSelectedSources) {
             file << "module_manager_source_count="
                  << moduleManagerSettings_.selectedSources.size() << "\n";

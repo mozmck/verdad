@@ -423,9 +423,19 @@ void preferSecureTransport(MasterRepoEntry& entry) {
 }
 
 const std::vector<std::string>& defaultEnabledMasterRepoCaptions() {
-    static const std::vector<std::string> captions = {"CrossWire",
-                                                       "Xiphos"};
+    static const std::vector<std::string> captions = {"CrossWire", "Verdad", "Xiphos"};
     return captions;
+}
+
+bool showNewDefaultSources(std::vector<std::string>& shown, std::vector<std::string>& known) {
+    bool changed = false;
+    for (const std::string& caption : defaultEnabledMasterRepoCaptions()) {
+        if (std::find(known.begin(), known.end(), caption) != known.end()) continue;
+        known.push_back(caption);
+        shown.push_back(caption);
+        changed = true;
+    }
+    return changed;
 }
 
 bool sourceMetadataLooksUsable(const std::string& uidDir, size_t* confCount,

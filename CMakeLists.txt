@@ -926,6 +926,11 @@ if(BUILD_TESTING)
                     ${CMAKE_SOURCE_DIR}/tests/test_import_greek_source_text.py
         )
         add_test(
+            NAME publish-modules
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/test_publish_modules.py
+        )
+        add_test(
             NAME ui-translations
             COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_SOURCE_DIR}/tests/test_ui_translations.py

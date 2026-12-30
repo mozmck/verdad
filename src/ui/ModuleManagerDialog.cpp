@@ -1256,8 +1256,18 @@ void ModuleManagerDialog::showDefaultSources() {
 
 bool ModuleManagerDialog::updateStandardSources() {
     const std::string problem = sources_->addStandardSources();
-    if (!problem.empty()) fl_alert("%s", problem.c_str());
-    return problem.empty();
+    if (!problem.empty()) {
+        fl_alert("%s", problem.c_str());
+        return false;
+    }
+    VerdadApp::ModuleManagerSettings settings = app_->moduleManagerSettings();
+    if (showNewDefaultSources(settings.selectedSources, settings.knownDefaultSources)) {
+        // Without a choice of the user all sources are shown anyway.
+        if (!settings.hasSelectedSources) settings.selectedSources.clear();
+        app_->setModuleManagerSettings(settings);
+        app_->savePreferences();
+    }
+    return true;
 }
 
 void ModuleManagerDialog::refreshShown() {

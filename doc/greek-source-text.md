@@ -35,7 +35,10 @@ The results go to `tools/data/greek-tr/`, which Git ignores:
 | `differences.csv` | Every difference |
 | `NOTICE` | Source, revision and terms |
 
-To install the modules on any computer, unzip `tr1894.zip` and open `Tools >
+The modules are also in Verdad's own module source, *Verdad*
+([module-repository.md](module-repository.md)).
+
+To install the modules on any computer without it, unzip `tr1894.zip` and open `Tools >
 Module Manager...`. Click the sources button near the top left (`All Sources`, or
 `No Sources` on a new installation), choose `Add Local`, and select the unzipped
 `sword` folder. Then tick `TR1894`, `TR1894_es` or both in the module list and

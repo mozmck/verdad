@@ -30,6 +30,10 @@ std::vector<MasterRepoEntry> selectPreferredMasterEntries(
 void preferSecureTransport(MasterRepoEntry& entry);
 const std::vector<std::string>& defaultEnabledMasterRepoCaptions();
 
+/// Adds the default sources that aren't known yet to both lists. So a source that a
+/// newer Verdad brings is shown once, and stays hidden if the user hides it then.
+bool showNewDefaultSources(std::vector<std::string>& shown, std::vector<std::string>& known);
+
 bool sourceMetadataLooksUsable(const std::string& uidDir,
                                size_t* confCount = nullptr,
                                std::string* reason = nullptr);

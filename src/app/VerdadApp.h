@@ -143,6 +143,8 @@ public:
         bool showRemoteNetworkWarning = true;
         bool hasSelectedSources = false;
         std::vector<std::string> selectedSources;
+        /// The default sources that were shown once. The first two are older than this list.
+        std::vector<std::string> knownDefaultSources = {"CrossWire", "Xiphos"};
     };
 
     struct SearchSettings {
