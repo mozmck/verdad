@@ -15,6 +15,7 @@ namespace {
 struct TextRun {
     std::string text;
     litehtml::position pos;
+    litehtml::web_color color;
 };
 
 // Deterministic font metrics let line wrapping run without a display server.
@@ -44,7 +45,7 @@ public:
     }
     void draw_text(litehtml::uint_ptr, const char* text,
             const litehtml::draw_text_opt& opt) override {
-        runs.push_back({text, opt.pos});
+        runs.push_back({text, opt.pos, opt.color});
     }
     litehtml::pixel_t pt_to_px(float pt) const override { return pt; }
     litehtml::pixel_t get_default_font_size() const override { return 20; }
@@ -329,6 +330,48 @@ int main() {
         doc->draw(0, 0, 0, nullptr);
         if (container.runs.size() != 1) {
             std::cerr << "The shared stylesheet did not match a class name with capitals\n";
+            ++failures;
+        }
+    }
+
+    // The current verse gets its color from an inline style, which has to win over
+    // the colors in the stylesheet with the settings, also outside of word elements.
+    {
+        LayoutContainer container;
+        const auto master = verdad::parseHtmlStylesheet(
+            litehtml::master_css, litehtml::cascade_scope_user_agent);
+        const auto settings = verdad::parseHtmlStylesheet(
+            "div.verse { color: #000000; } .wordsOfJesus, .wordsOfJesus a { color: #cc0000; }",
+            litehtml::cascade_scope_user);
+        const std::string words =
+            "<span class='w'>that</span> should "
+            "<span class='wordsOfJesus'><span class='w'>and</span> thou shalt <a>n</a></span>";
+        auto doc = litehtml::document::createFromString(
+            "<div class='verse' id='v1'>" + words + "</div><div class='verse'>" + words + "</div>",
+            &container, master, settings);
+        const auto select = [](const auto& self, const litehtml::element::ptr& element) -> void {
+            element->set_attr("style", "color: #1f7f1f !important;");
+            for (const auto& child : element->children()) self(self, child);
+        };
+        select(select, doc->root()->select_one("#v1"));
+        doc->root()->refresh_styles();
+        doc->root()->compute_styles();
+        doc->render(1000);
+        doc->draw(0, 0, 0, nullptr);
+        const litehtml::web_color green(0x1f, 0x7f, 0x1f);
+        // Both verses have the same text, and the current one is drawn first.
+        const size_t count = container.runs.size();
+        for (size_t i = 0; i < count; ++i) {
+            const auto& run = container.runs[i];
+            const bool selected = i < count / 2;
+            if ((run.color == green) != selected) {
+                std::cerr << "Wrong color for \"" << run.text << "\" in the "
+                          << (selected ? "current" : "other") << " verse\n";
+                ++failures;
+            }
+        }
+        if (count == 0 || count % 2 != 0) {
+            std::cerr << "The two verses were not drawn alike\n";
             ++failures;
         }
     }

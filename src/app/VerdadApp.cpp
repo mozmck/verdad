@@ -1956,6 +1956,9 @@ std::string VerdadApp::textStyleOverrideCss() const {
         << "table.comparison th { color: " << cssHex(palette.accent) << "; }\n"
         << "div.review-selected,\ntr.review-selected td { background-color: "
         << cssHex(palette.tagBackground) << "; }\n";
+    // This stylesheet wins over master.css and over inline styles. The current
+    // verse gets its color from an "!important" inline style, so the colors of
+    // verse text must not be "!important" here.
     if (appearanceSettings_.themeMode == ThemeMode::Light) {
         css << "body,\n"
             << "div.chapter,\n"
@@ -1985,7 +1988,7 @@ std::string VerdadApp::textStyleOverrideCss() const {
             << "div.mag-def,\n"
             << "div.module-preview-about,\n"
             << "div.module-preview p.module-preview-summary {\n"
-            << "  color: " << cssHex(palette.foreground) << " !important;\n"
+            << "  color: " << cssHex(palette.foreground) << ";\n"
             << "}\n";
     }
     if (appearanceSettings_.themeMode == ThemeMode::Dark) {
@@ -2133,15 +2136,21 @@ std::string VerdadApp::textStyleOverrideCss() const {
             << "}\n";
     }
     if (options.showWordsOfChristRed) {
+        // The links stay "!important" in the dark theme, which has a color for
+        // the links of notes above.
+        const char* linkPriority =
+            appearanceSettings_.themeMode == ThemeMode::Dark ? " !important" : "";
         css << ".wordsOfJesus,\n"
-            << ".wordsOfJesus a,\n"
             << "span.wordsofchrist,\n"
-            << "span.wordsofchrist a,\n"
             << ".wordsofchrist,\n"
+            << ".jesusWords {\n"
+            << "  color: " << cssHex(palette.wordsOfJesus) << ";\n"
+            << "}\n"
+            << ".wordsOfJesus a,\n"
+            << "span.wordsofchrist a,\n"
             << ".wordsofchrist a,\n"
-            << ".jesusWords,\n"
             << ".jesusWords a {\n"
-            << "  color: " << cssHex(palette.wordsOfJesus) << " !important;\n"
+            << "  color: " << cssHex(palette.wordsOfJesus) << linkPriority << ";\n"
             << "}\n";
     } else {
         css << ".wordsOfJesus,\n"
