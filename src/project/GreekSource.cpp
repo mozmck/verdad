@@ -5,6 +5,7 @@
 #include "project/UnicodeText.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace verdad {
 namespace {
@@ -74,6 +75,14 @@ bool isContentCode(const std::string& code) {
 
 } // namespace
 
+const std::string& GreekWord::shortGloss(const std::string& language) const {
+    for (const auto& wanted : {language, std::string("en")}) {
+        const auto found = shortGlosses.find(wanted);
+        if (found != shortGlosses.end()) return found->second;
+    }
+    return gloss;
+}
+
 GreekSource::~GreekSource() {
     close();
 }
@@ -83,6 +92,7 @@ void GreekSource::close() {
     db_ = nullptr;
     textId_.clear();
     version_.clear();
+    edition_ = 0;
 }
 
 bool GreekSource::open(const std::filesystem::path& path, std::string& error) {
@@ -97,6 +107,7 @@ bool GreekSource::open(const std::filesystem::path& path, std::string& error) {
     textId_ = metadata("text_id");
     // The importer's own version matters too, since it can change the text.
     version_ = metadata("source_sha256") + "/" + metadata("generator_version");
+    edition_ = std::atoi(metadata("generator_version").c_str());
     SqliteStatement check(db_, "SELECT id, text FROM verses LIMIT 1");
     if (textId_.empty() || !check.row()) {
         error = "This file isn't a Greek text made for Verdad.";
@@ -104,6 +115,14 @@ bool GreekSource::open(const std::filesystem::path& path, std::string& error) {
         return false;
     }
     return true;
+}
+
+std::map<std::string, std::string> GreekSource::glossTerms() const {
+    std::map<std::string, std::string> out;
+    SqliteStatement query(db_, "SELECT substr(key, 13), value FROM metadata "
+                               "WHERE substr(key, 1, 12) = 'gloss_terms_'");
+    while (query.row()) out[query.text(0)] = query.text(1);
+    return out;
 }
 
 std::string GreekSource::metadata(const std::string& key) const {
@@ -147,6 +166,14 @@ std::vector<GreekBook> GreekSource::books() const {
 }
 
 std::vector<GreekWord> GreekSource::words(int verse) const {
+    std::map<std::string, std::map<std::string, std::string>> glosses;
+    // Older files don't have this table, so they give nothing here.
+    SqliteStatement words(
+        db_, "SELECT DISTINCT g.strong, g.language, g.gloss FROM words w "
+             "JOIN glosses g ON g.strong = w.strong WHERE w.verse_id = ?");
+    words.bind(std::int64_t{verse});
+    while (words.row()) glosses[words.text(0)][words.text(1)] = words.text(2);
+
     std::vector<GreekWord> out;
     SqliteStatement query(
         db_, "SELECT w.surface, l.lemma, w.strong, w.morph, m.description, l.gloss "
@@ -161,6 +188,7 @@ std::vector<GreekWord> GreekSource::words(int verse) const {
         word.strong = query.text(2);
         word.parsing = describeParsing(query.text(3), query.text(4));
         word.gloss = query.text(5);
+        word.shortGlosses = glosses[word.strong];
         word.hasContent = isContentCode(query.text(3));
         out.push_back(std::move(word));
     }

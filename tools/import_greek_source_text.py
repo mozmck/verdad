@@ -3,8 +3,9 @@
 
 Reads the accented Scrivener 1894 Textus Receptus published by
 https://github.com/honza/textus-receptus (data/gnt.flat.json) and writes a
-word-level SQLite database, a SWORD module generated from it, and a report
-comparing the text with Greek modules that are already installed.
+word-level SQLite database, SWORD modules generated from it, and a report
+comparing the text with Greek modules that are already installed. The short
+glosses come from greek_glosses.tsv beside this file.
 """
 
 from __future__ import annotations
@@ -34,15 +35,28 @@ from apertium_morphology import sha256_file  # noqa: E402
 
 
 GENERATOR = "tools/import_greek_source_text.py"
-GENERATOR_VERSION = "1"
-SCHEMA_VERSION = 1
+# Raise this whenever the text, the tags or the glosses change: Verdad compares
+# it to tell which of two copies of the database is newer.
+GENERATOR_VERSION = "2"
+SCHEMA_VERSION = 2
 SOURCE_URL = "https://github.com/honza/textus-receptus"
 SOURCE_TERMS = "Free of charge without any limitation on use; credit appreciated"
 TITLE = "Textus Receptus (Scrivener 1894), accented"
 MODULE_NAME = "TR1894"
+GLOSS_LANGUAGES = ("en", "es")
+STEPBIBLE_URL = "https://STEPBible.github.io/STEPBible-Data"
+UBS_URL = "https://github.com/ubsicap/ubs-open-license"
+# Shown to people who read in the language, so in that language.
+GLOSS_TERMS = {
+    "en": f"STEPBible.org / Tyndale House Cambridge ({STEPBIBLE_URL}), CC BY 4.0; "
+          "some shortened or corrected for Verdad",
+    "es": "elegidos del UBS Dictionary of the Greek New Testament, "
+          f"(c) United Bible Societies ({UBS_URL}), o redactados para Verdad; CC BY-SA 4.0",
+}
 DATABASE_NAME = "tr1894.sqlite3"
 PACKAGE_NAME = "tr1894.zip"
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "greek-tr"
+GLOSS_FILE = Path(__file__).resolve().parent / "greek_glosses.tsv"
 
 # Canonical order; numbering follows the 66-book canon so that Hebrew texts
 # can use 1-39 later.
@@ -190,6 +204,32 @@ def read_source(path: Path) -> SourceText:
     return SourceText(book_names, verses, lexemes, morph_descriptions)
 
 
+Glosses = Dict[str, Dict[int, str]]
+
+
+def read_glosses(path: Path, lexemes: Dict[int, Tuple[str, str]]) -> Glosses:
+    """The short glosses by language, one for every dictionary word."""
+    glosses: Glosses = {language: {} for language in GLOSS_LANGUAGES}
+    with path.open(encoding="utf-8") as source:
+        for line in source:
+            if line.startswith("#"):
+                continue
+            strong, lemma, english, _, spanish, _ = nfc(line).rstrip("\n").split("\t")
+            number = int(strong[1:])
+            if number not in lexemes or lexemes[number][0] != lemma:
+                raise ValueError(f"Gloss for a word that is not in the text: {strong} {lemma}")
+            if number in glosses["en"]:
+                raise ValueError(f"Two lines of glosses for {strong}")
+            for language, gloss in (("en", english), ("es", spanish)):
+                if not gloss or gloss != gloss.strip():
+                    raise ValueError(f"Missing or untidy gloss for {strong} ({language})")
+                glosses[language][number] = gloss
+    missing = sorted(set(lexemes) - set(glosses["en"]))
+    if missing:
+        raise ValueError(f"No glosses for G{missing[0]} and {len(missing) - 1} other words")
+    return glosses
+
+
 # --- Database -------------------------------------------------------------
 
 
@@ -199,7 +239,8 @@ def verse_id(verse: Verse) -> int:
     return (number * 1000 + verse.chapter) * 1000 + verse.verse
 
 
-def create_database(output: Path, text: SourceText, metadata: Dict[str, str]) -> None:
+def create_database(output: Path, text: SourceText, glosses: Glosses,
+                    metadata: Dict[str, str]) -> None:
     output.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.with_suffix(output.suffix + ".tmp")
     if temporary.exists():
@@ -234,8 +275,14 @@ def create_database(output: Path, text: SourceText, metadata: Dict[str, str]) ->
             CREATE TABLE lexemes (
                 strong TEXT PRIMARY KEY,
                 lemma TEXT NOT NULL,
-                gloss TEXT NOT NULL
+                gloss TEXT NOT NULL              -- the dictionary's definition
             );
+            CREATE TABLE glosses (
+                strong TEXT NOT NULL REFERENCES lexemes(strong),
+                language TEXT NOT NULL,
+                gloss TEXT NOT NULL,             -- short, to show under a word
+                PRIMARY KEY(strong, language)
+            ) WITHOUT ROWID;
             CREATE TABLE morphology (
                 code TEXT PRIMARY KEY,
                 description TEXT NOT NULL        -- empty when the source has none
@@ -263,6 +310,11 @@ def create_database(output: Path, text: SourceText, metadata: Dict[str, str]) ->
         database.executemany(
             "INSERT INTO lexemes VALUES (?, ?, ?)",
             [(f"G{number}", *entry) for number, entry in sorted(text.lexemes.items())],
+        )
+        database.executemany(
+            "INSERT INTO glosses VALUES (?, ?, ?)",
+            [(f"G{number}", language, gloss) for language, entries in glosses.items()
+             for number, gloss in entries.items()],
         )
         codes = sorted({word.morph for verse in text.verses for word in verse.words})
         database.executemany(
@@ -301,7 +353,11 @@ def create_database(output: Path, text: SourceText, metadata: Dict[str, str]) ->
     os.replace(temporary, output)
 
 
-# --- SWORD module ---------------------------------------------------------
+# --- SWORD modules --------------------------------------------------------
+
+
+def module_name(language: str) -> str:
+    return MODULE_NAME if language == "en" else f"{MODULE_NAME}_{language}"
 
 
 def gloss_attribute(gloss: str) -> str:
@@ -313,18 +369,47 @@ def gloss_attribute(gloss: str) -> str:
     return f":{gloss}" if ":" in gloss else gloss
 
 
-def verse_osis(verse: Verse, lexemes: Dict[int, Tuple[str, str]]) -> str:
+def verse_osis(verse: Verse, glosses: Dict[int, str]) -> str:
     return " ".join(
         f'{w.before}<w lemma="strong:G{w.strong}" morph="robinson:{w.morph}" '
-        f'gloss="{gloss_attribute(lexemes[w.strong][1])}">{w.surface}</w>{w.after}'
+        f'gloss="{gloss_attribute(glosses[w.strong])}">{w.surface}</w>{w.after}'
         for w in verse.words
     )
 
 
-def module_configuration(install_size: int, source_commit: str, today: str) -> str:
+MODULE_DETAILS = {
+    "en": {
+        "description": f"Description={TITLE}",
+        "glosses": "a short English gloss for each word. The glosses are from "
+                   "STEPBible.org / Tyndale House Cambridge, CC BY 4.0, some of them shortened "
+                   "or corrected",
+        "license": "Creative Commons: BY 4.0",
+        "source": STEPBIBLE_URL,
+        "version": "1.2",
+        "history": "History_1.2=Short glosses from STEPBible\nHistory_1.1=Added glosses",
+    },
+    "es": {
+        "description": f"Description={TITLE}, with Spanish glosses\n"
+                       "Description_es=Textus Receptus (Scrivener 1894), con acentos y "
+                       "glosas en español",
+        "glosses": "a short Spanish gloss for each word. The glosses are chosen from the UBS "
+                   "Dictionary of the Greek New Testament, © United Bible Societies, or worded "
+                   "for Verdad, all under CC BY-SA 4.0",
+        "license": "Creative Commons: BY-SA 4.0",
+        "source": UBS_URL,
+        "version": "1.0",
+        "history": "History_1.0=First version",
+    },
+}
+
+
+def module_configuration(language: str, install_size: int, source_commit: str,
+                         today: str) -> str:
+    name = module_name(language)
+    details = MODULE_DETAILS[language]
     revision = f" (revision {source_commit[:12]})" if source_commit else ""
-    return f"""[{MODULE_NAME}]
-DataPath=./modules/texts/ztext/{MODULE_NAME.lower()}/
+    return f"""[{name}]
+DataPath=./modules/texts/ztext/{name.lower()}/
 ModDrv=zText
 SourceType=OSIS
 Encoding=UTF-8
@@ -338,17 +423,18 @@ GlobalOptionFilter=OSISMorph
 GlobalOptionFilter=OSISGlosses
 Feature=StrongsNumbers
 Feature=NoParagraphs
-Abbreviation={MODULE_NAME}
-Description={TITLE}
+Abbreviation={name}
+{details["description"]}
 About=F. H. A. Scrivener's 1894 edition of the Textus Receptus with accents, \
-Strong's numbers, Robinson's parsing codes and the dictionary meaning of each word. \
-Text supplied by the textus-receptus project of Honza Pokorny{revision}. Generated by \
-Verdad from its Greek source database; change the database and rebuild rather than editing this module.
+Strong's numbers, Robinson's parsing codes and {details["glosses"]} ({details["source"]}). \
+The text is free to use; it was supplied by the textus-receptus project of Honza \
+Pokorny{revision}. Generated by Verdad from its Greek source database; change the database \
+and rebuild rather than editing this module.
 LCSH=Bible. N.T. Greek.
-DistributionLicense=Copyrighted; Freely distributable
+DistributionLicense={details["license"]}
 TextSource={SOURCE_URL}
-Version=1.1
-History_1.1=Added glosses
+Version={details["version"]}
+{details["history"]}
 SwordVersionDate={today}
 MinimumVersion=1.5.9
 InstallSize={install_size}
@@ -382,33 +468,36 @@ def export_module(module: str, sword_path: Optional[Path] = None) -> List[Tuple[
     return entries
 
 
-def build_module(library: Path, text: SourceText, source_commit: str) -> None:
+def build_modules(library: Path, text: SourceText, glosses: Glosses,
+                  source_commit: str) -> None:
     """Write a complete SWORD library folder and read it back to verify it."""
     importer = require_program("imp2vs")
     with tempfile.TemporaryDirectory(dir=library.parent) as folder:
         staging = Path(folder) / "sword"
-        data = staging / "modules" / "texts" / "ztext" / MODULE_NAME.lower()
-        data.mkdir(parents=True)
-        (staging / "mods.d").mkdir()
+        (staging / "mods.d").mkdir(parents=True)
+        for language, entries in glosses.items():
+            name = module_name(language)
+            data = staging / "modules" / "texts" / "ztext" / name.lower()
+            data.mkdir(parents=True)
+            verses = [verse_osis(verse, entries) for verse in text.verses]
 
-        source = Path(folder) / "module.imp"
-        with source.open("w", encoding="utf-8") as output:
-            for verse in text.verses:
-                output.write(f"$$${text.book_names[verse.book][0]} "
-                             f"{verse.chapter}:{verse.verse}\n"
-                             f"{verse_osis(verse, text.lexemes)}\n")
-        subprocess.run(
-            [importer, str(source), "-z", "z", "-b", "4", "-o", str(data), "-v", "KJV"],
-            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        )
-        size = sum(f.stat().st_size for f in data.iterdir())
-        configuration = module_configuration(size, source_commit, dt.date.today().isoformat())
-        (staging / "mods.d" / f"{MODULE_NAME.lower()}.conf").write_text(
-            configuration, encoding="utf-8")
+            source = Path(folder) / f"{name}.imp"
+            with source.open("w", encoding="utf-8") as output:
+                for verse, markup in zip(text.verses, verses):
+                    output.write(f"$$${text.book_names[verse.book][0]} "
+                                 f"{verse.chapter}:{verse.verse}\n{markup}\n")
+            subprocess.run(
+                [importer, str(source), "-z", "z", "-b", "4", "-o", str(data), "-v", "KJV"],
+                check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+            size = sum(f.stat().st_size for f in data.iterdir())
+            configuration = module_configuration(
+                language, size, source_commit, dt.date.today().isoformat())
+            (staging / "mods.d" / f"{name.lower()}.conf").write_text(
+                configuration, encoding="utf-8")
 
-        written = [markup for _, markup in export_module(MODULE_NAME, staging) if markup]
-        if written != [verse_osis(verse, text.lexemes) for verse in text.verses]:
-            raise RuntimeError("The SWORD module does not match the source text")
+            if [markup for _, markup in export_module(name, staging) if markup] != verses:
+                raise RuntimeError(f"The SWORD module {name} does not match the source text")
 
         if library.exists():
             shutil.rmtree(library)
@@ -636,29 +725,38 @@ def write_report(
 def write_notice(output_dir: Path, metadata: Dict[str, str]) -> None:
     lines = [f"{TITLE}, prepared for Verdad.", ""]
     lines += [f"{key.replace('_', ' ')}: {value}" for key, value in sorted(metadata.items())]
-    lines += ["", "Please credit the textus-receptus project when redistributing.", ""]
+    lines += ["", "Please credit the textus-receptus project when redistributing.", "",
+              "The short glosses have terms of their own, given above as gloss terms. Whoever "
+              "passes them on, in the database or in a module, must give those credits.", "",
+              "CC BY 4.0: https://creativecommons.org/licenses/by/4.0/",
+              "CC BY-SA 4.0: https://creativecommons.org/licenses/by-sa/4.0/", ""]
     (output_dir / "NOTICE").write_text("\n".join(lines), encoding="utf-8")
 
 
 PACKAGE_README = f"""{TITLE}
 
-To install the {MODULE_NAME} Bible module in Verdad:
+There are two Bible modules, the same but for the gloss under each word:
+{MODULE_NAME} has English glosses and {module_name("es")} has Spanish ones.
+
+To install them in Verdad:
 1. Unzip this file.
 2. Open Tools > Module Manager. If Verdad offers to load the standard sources,
    "Use Local Only" is enough for this.
 3. Click the sources button near the top left ("All Sources", or "No Sources"
    on a new installation), then Add Local.
 4. Choose the "sword" folder that came out of this zip, then Close.
-5. Tick {MODULE_NAME} in the list, click Install/Update, then Continue.
-{MODULE_NAME} is then in the Bible list. It has the New Testament only.
+5. Tick {MODULE_NAME}, {module_name("es")} or both in the list, click
+   Install/Update, then Continue.
+They are then in the Bible list. They have the New Testament only.
 
-{DATABASE_NAME} is the word-by-word database for translation work. Verdad does
-not read it yet; keep it for later. NOTICE says where the text comes from.
+{DATABASE_NAME} is the word-by-word database for translation work, with the
+glosses in both languages. Choose it in Verdad with Project > Greek Text....
+NOTICE says where the text and the glosses come from and on what terms.
 """
 
 
 def build_package(output_dir: Path) -> Path:
-    """One zip holding the module and database, for use on another computer."""
+    """One zip holding the modules and database, for use on another computer."""
     files = [output_dir / DATABASE_NAME, output_dir / "NOTICE"]
     files += sorted(f for f in (output_dir / "sword").rglob("*") if f.is_file())
     package = output_dir / PACKAGE_NAME
@@ -679,13 +777,15 @@ def parse_arguments(arguments: Optional[Sequence[str]] = None) -> argparse.Names
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("input", type=Path, help="gnt.flat.json from the source project")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--glosses", type=Path, default=GLOSS_FILE,
+                        help="table of short glosses (default: greek_glosses.tsv)")
     parser.add_argument("--source-commit", default="", help="revision the input came from")
     parser.add_argument("--compare", nargs="*", default=[], metavar="MODULE",
                         help="installed SWORD modules to compare the wording with")
     parser.add_argument("--check-accents", nargs="*", default=[], metavar="MODULE",
                         help="two or more accented SWORD modules to check accents with")
     parser.add_argument("--no-module", action="store_true",
-                        help="do not build the SWORD module")
+                        help="do not build the SWORD modules")
     options = parser.parse_args(arguments)
     if len(options.check_accents) == 1:
         parser.error("--check-accents needs at least two modules")
@@ -695,6 +795,7 @@ def parse_arguments(arguments: Optional[Sequence[str]] = None) -> argparse.Names
 def main(arguments: Optional[Sequence[str]] = None) -> int:
     options = parse_arguments(arguments)
     text = read_source(options.input)
+    glosses = read_glosses(options.glosses, text.lexemes)
     metadata = {
         "text_id": MODULE_NAME,
         "title": TITLE,
@@ -706,18 +807,22 @@ def main(arguments: Optional[Sequence[str]] = None) -> int:
         "source_sha256": sha256_file(options.input),
         "generator": GENERATOR,
         "generator_version": GENERATOR_VERSION,
+        "glosses_sha256": sha256_file(options.glosses),
     }
+    metadata.update({f"gloss_terms_{language}": terms
+                     for language, terms in GLOSS_TERMS.items()})
     output_dir = options.output_dir.resolve()
-    create_database(output_dir / DATABASE_NAME, text, metadata)
+    create_database(output_dir / DATABASE_NAME, text, glosses, metadata)
     write_notice(output_dir, metadata)
     words = sum(len(v.words) for v in text.verses)
     print(f"Wrote {len(text.verses):,} verses and {words:,} words to "
           f"{output_dir / DATABASE_NAME}")
 
     if not options.no_module:
-        build_module(output_dir / "sword", text, options.source_commit)
-        print(f"Built and verified SWORD module {MODULE_NAME} in {output_dir / 'sword'}")
-        print(f"Packed both for other computers in {build_package(output_dir)}")
+        build_modules(output_dir / "sword", text, glosses, options.source_commit)
+        names = " and ".join(module_name(language) for language in glosses)
+        print(f"Built and verified the SWORD modules {names} in {output_dir / 'sword'}")
+        print(f"Packed everything for other computers in {build_package(output_dir)}")
 
     if options.compare or options.check_accents:
         ours = source_chapters(text)

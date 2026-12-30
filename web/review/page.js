@@ -21,6 +21,9 @@ let chapter = null;   // the chapter that is shown
 let openVerse = 0;
 let loadedAt = 0;
 let messageTimer = 0;
+let message = [''];         // what "say" was asked to show
+let shownUsers = null;      // the same for the list of users
+const inMemory = new Map(); // unfinished work, if the browser can't store it
 
 const byId = id => document.getElementById(id);
 
@@ -36,9 +39,13 @@ function make(tag, attributes = {}, ...children) {
   return out;
 }
 
-/** Good news goes away by itself. A problem stays until something else happens. */
-function say(text, bad = false) {
-  byId('message').textContent = text;
+/**
+ * Show a message, given in English. Good news goes away by itself. A problem
+ * stays until something else happens.
+ */
+function say(text, bad = false, values = {}) {
+  message = [text, bad, values];
+  byId('message').textContent = filled(translated(text), values);
   byId('message').classList.toggle('bad', bad);
   clearTimeout(messageTimer);
   if (text && !bad) messageTimer = setTimeout(() => say(''), 6000);
@@ -47,8 +54,21 @@ function say(text, bad = false) {
 /** Show one part of the page: enter, password, users or review. */
 function show(view) {
   for (const one of ['enter', 'password', 'users', 'review']) byId(one).hidden = one !== view;
-  document.querySelector('header').hidden = !work;
+  showWhere();
   showAccount(false);
+}
+
+/** The project and the person at the top of the page. */
+function showWhere() {
+  const projects = Object.entries(work?.projects ?? {});
+  document.title = work?.name ?? t('Translation Review');
+  byId('name').textContent = document.title;
+  byId('name').hidden = projects.length > 1;
+  byId('project').hidden = projects.length < 2;
+  byId('project').replaceChildren(...projects.map(([id, name]) =>
+    make('option', {value: id, selected: id === work.project}, name)));
+  byId('person').textContent = work?.person ?? '';
+  byId('person').hidden = !work;
 }
 
 function showAccount(isShown) {
@@ -98,7 +118,7 @@ function unfinished(verse) {
   try {
     return JSON.parse(localStorage.getItem(keyOf(verse)));
   } catch {
-    return null;
+    return inMemory.get(keyOf(verse)) ?? null;
   }
 }
 
@@ -106,7 +126,9 @@ function keepUnfinished(verse, value) {
   try {
     if (value) localStorage.setItem(keyOf(verse), JSON.stringify(value));
     else localStorage.removeItem(keyOf(verse));
-  } catch { /* A private window may not allow it. */ }
+  } catch {  // A private window may not allow it.
+    inMemory.set(keyOf(verse), value);
+  }
 }
 
 // --- Marking the words that differ ---------------------------------------------
@@ -144,8 +166,9 @@ function markedText(text, other) {
 const wordingOf = (item, id) => item.wordings.find(wording => wording.id === id);
 const inLanguage = {get lang() { return work.language; }, translate: 'no'};
 const isHebrew = verse => verse < 40000000;  // books 1 to 39
-const bookName = number => work.books.find(book => book.number === number)?.name ??
-                           'Book ' + number;
+const bookName = number => BOOKS[language]?.[number - 1] ??
+                           work.books.find(book => book.number === number)?.name ??
+                           t('Book {number}', {number});
 
 /** The approvals so far and those needed, if some are still missing, or null. */
 function partlyApproved(item) {
@@ -155,31 +178,34 @@ function partlyApproved(item) {
 
 function stateText(item) {
   const count = partlyApproved(item);
-  return count ? `${count.given} of ${count.needed} approvals` : STATES[item.state] ?? item.state;
+  return count ? t('{given} of {needed} approvals', count) : t(STATES[item.state] ?? item.state);
 }
 
+/** Why the verse is in its state, and what to do. */
 function explanation(item) {
   switch (item.state) {
-    case 'no_draft': return 'There is no draft yet. You can write the verse here.';
+    case 'no_draft': return t('There is no draft yet. You can write the verse here.');
     case 'recheck':
-      return 'The source text was corrected after this verse was approved. Compare them, and ' +
-             'approve the verse again.';
+      return t('The source text was corrected after this verse was approved. Compare them, and ' +
+               'approve the verse again.');
     case 'to_settle':
-      return 'The reviewers chose different wordings, or a question was answered and the person ' +
-             'who asked hasn\'t agreed yet. Approve the wording that should stay.';
-    case 'redraft': return 'This verse waits for a new draft. You can also write it here.';
+      return t('The reviewers chose different wordings, or a question was answered and the ' +
+               'person who asked hasn\'t agreed yet. Approve the wording that should stay.');
+    case 'redraft': return t('This verse waits for a new draft. You can also write it here.');
     case 'second_review': {
       const count = partlyApproved(item);
       const missing = count ? count.needed - count.given : 1;
       if (item.decided) {
-        return missing > 1 ? `This verse waits for the reviews of ${missing} other people.`
-                           : 'This verse waits for another person\'s review.';
+        return missing > 1
+          ? t('This verse waits for the reviews of {missing} other people.', {missing})
+          : t('This verse waits for another person\'s review.');
       }
-      if (!item.hidden) return 'Somebody asks for your opinion about this verse.';
-      const several = count?.given > 1;
-      return (several ? `${count.given} people have` : 'Somebody has') +
-             ' reviewed this verse already. To get your own opinion, their ' +
-             (several ? 'decisions are' : 'decision is') + ' shown only after yours.';
+      if (!item.hidden) return t('Somebody asks for your opinion about this verse.');
+      return count?.given > 1
+        ? t('{given} people have reviewed this verse already. To get your own opinion, their ' +
+            'decisions are shown only after yours.', count)
+        : t('Somebody has reviewed this verse already. To get your own opinion, their decision ' +
+            'is shown only after yours.');
     }
     default: return '';
   }
@@ -189,8 +215,9 @@ function showProgress() {
   const waiting = chapter.verses.filter(item => item.waits).length;
   const approved = chapter.verses.filter(item => item.state === 'approved').length;
   work.chapters.find(one => one.chapter === chapter.chapter).waiting = waiting;
-  byId('progress').textContent = `${approved} of ${chapter.verses.length} verses approved, ` +
-                                 `${waiting} waiting for you`;
+  byId('progress').textContent = t(
+    '{approved} of {all} verses approved, {waiting} waiting for you',
+    {approved, all: chapter.verses.length, waiting});
 
   const here = Math.floor(chapter.chapter / 1000);
   const waitingIn = new Map();  // by book
@@ -260,11 +287,13 @@ async function openNext(after = 0) {
 
 function wordList(item) {
   const hebrew = isHebrew(item.verse);
-  const words = item.words.map(([text, gloss, strong]) => {
+  const words = item.words.map(([text, english, strong, more = {}]) => {
     const terms = chapter.terms[strong] ?? [];
-    return make('li', {},
+    const gloss = more[language];
+    return make('li', {title: language === 'en' ? more.definition ?? '' : ''},
       make('span', {class: 'source', lang: hebrew ? 'he' : 'grc', translate: 'no'}, text),
-      make('span', {class: 'gloss', dir: 'ltr'}, gloss),
+      make('span', {class: 'gloss', dir: 'ltr', lang: gloss ? language : 'en'},
+           gloss ?? english),
       ...terms.map(term => make('span', {class: 'term', dir: 'ltr', title: term.note,
                                          ...inLanguage},
                                 term.wording + (term.agreed ? '' : ' ?'))));
@@ -273,30 +302,32 @@ function wordList(item) {
 }
 
 function remark(item) {
-  const reasons = item.reasons.map(reason => REASONS[reason] ?? reason).join(', ');
+  const reasons = item.reasons.map(reason => t(REASONS[reason] ?? reason)).join(', ');
   return make('p', {class: 'remark'},
-    make('b', {translate: 'no'}, item.author), ' ' + REMARKS[item.kind],
+    make('b', {translate: 'no'}, item.author), ' ' + t(REMARKS[item.kind]),
     reasons ? ` (${reasons})` : '', item.text ? ': ' + item.text : '');
 }
 
 function detail(item) {
   const kept = unfinished(item.verse);
-  let base = wordingOf(item, kept ? kept.base : item.start) ?? wordingOf(item, item.start);
-  const text = make('textarea', {...inLanguage, 'aria-label': 'Wording', spellcheck: 'false'});
+  const start = wordingOf(item, item.start);
+  let base = wordingOf(item, kept ? kept.base : item.start) ?? start;
+  const text = make('textarea', {...inLanguage, 'aria-label': t('Wording'), spellcheck: 'false'});
   const note = make('input', {type: 'text', maxlength: 2000,
-                              placeholder: 'A note for the others and for the next draft',
-                              'aria-label': 'Note'});
+                              placeholder: t('A note for the others and for the next draft'),
+                              'aria-label': t('Note')});
   text.value = kept?.text ?? base?.text ?? '';
   note.value = kept?.note ?? '';
   const reasons = Object.entries(REASONS).map(([value, label]) => {
     const box = make('input', {type: 'checkbox', value});
     box.checked = kept?.reasons?.includes(value) ?? false;
-    return make('label', {}, box, ' ' + label);
+    return make('label', {}, box, ' ' + t(label));
   });
   const chosen = () => reasons.map(label => label.firstChild).filter(box => box.checked)
                               .map(box => box.value);
   const isTouched = () => text.value !== (base?.text ?? '');
-  const keep = () => keepUnfinished(item.verse, isTouched() || note.value || chosen().length
+  const keep = () => keepUnfinished(
+    item.verse, isTouched() || base !== start || note.value || chosen().length
     ? {base: base?.id ?? '', text: text.value, note: note.value, reasons: chosen()} : null);
 
   const wordings = make('div', {});
@@ -305,19 +336,20 @@ function detail(item) {
     make('p', {class: 'text', ...inLanguage},
          ...(base && one !== base ? markedText(one.text, base.text) : [one.text])),
     ...one.problems.map(problem => make(
-      'p', {class: 'problem' + (problem.serious ? ' serious' : '')}, problem.message)),
+      'p', {class: 'problem' + (problem.serious ? ' serious' : '')},
+      translated(problem.message))),
     make('div', {class: 'by'},
-      make('span', {}, (one.draft ? 'Draft by ' : 'By '),
+      make('span', {}, (one.draft ? t('Draft by') : t('By')) + ' ',
            make('span', {translate: 'no'}, one.author), ', ' + one.made_at.slice(0, 10),
-           one.rejected ? ', rejected' : '',
-           one.accepted_by.length ? '. Accepted by ' + one.accepted_by.join(', ') : ''),
+           one.rejected ? ', ' + t('rejected') : '',
+           one.accepted_by.length ? `. ${t('Accepted by')} ${one.accepted_by.join(', ')}` : ''),
       make('button', {type: 'button', disabled: one === base, onclick: () => {
-        if (isTouched() && !confirm('Replace what you wrote?')) return;
+        if (isTouched() && !confirm(t('Replace what you wrote?'))) return;
         base = one;
         text.value = one.text;
         keep();
         showWordings();
-      }}, one === base ? 'In use' : 'Use')))));
+      }}, one === base ? t('In use') : t('Use'))))));
   showWordings();
 
   const letters = make('div', {class: 'letters', translate: 'no'},
@@ -347,28 +379,30 @@ function detail(item) {
       actions.inert = false;
     }
     showProgress();
-    say(`Verse ${item.verse % 1000}: ${done}`);
+    say(done, false, {verse: item.verse % 1000});
     // After a rejection there may be another model's draft of this verse.
     if (action === 'comment' || (action === 'reject' && item.waits)) redraw(item.verse);
     else await openNext(item.verse);
   });
   const button = (label, action, done, style = '') =>
-    make('button', {type: 'button', class: style, onclick: () => send(action, done)}, label);
+    make('button', {type: 'button', class: style, onclick: () => send(action, done)},
+         t(label));
   actions.append(
-    button('Approve', 'approve', 'your decision is saved.', 'main'),
-    button('Ask somebody', 'flag', 'somebody else will look at it.'),
-    ...(base ? [button('Reject this draft', 'reject', 'the wording is rejected.')] : []),
-    button('Save note only', 'comment', 'your note is saved.'));
+    button('Approve', 'approve', 'Verse {verse}: your decision is saved.', 'main'),
+    button('Ask somebody', 'flag', 'Verse {verse}: somebody else will look at it.'),
+    ...(base ? [button('Reject this draft', 'reject',
+                       'Verse {verse}: the wording is rejected.')] : []),
+    button('Save note only', 'comment', 'Verse {verse}: your note is saved.'));
   if (work.admin && ['to_settle', 'second_review'].includes(item.state)) {
     actions.append(make('button', {type: 'button', onclick: () => {
       if (!note.value.trim()) {
         note.focus();
         say('Write the reason for the final decision in the note first.', true);
-      } else if (confirm('Approve this wording in place of what everybody decided about ' +
-                         'this verse?')) {
-        send('settle', 'your final decision is saved.');
+      } else if (confirm(t('Approve this wording in place of what everybody decided ' +
+                           'about this verse?'))) {
+        send('settle', 'Verse {verse}: your final decision is saved.');
       }
-    }}, 'Final decision'));
+    }}, t('Final decision')));
   }
 
   const why = explanation(item);
@@ -376,13 +410,14 @@ function detail(item) {
     if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) actions.firstChild.click();
   }},
     why ? make('p', {}, why) : null,
-    make('h2', {}, (isHebrew(item.verse) ? 'Hebrew' : 'Greek') + ', word by word'), wordList(item),
+    make('h2', {}, isHebrew(item.verse) ? t('Hebrew, word by word') : t('Greek, word by word')),
+    wordList(item),
     ...Object.entries(item.bibles).map(([name, verse]) => make(
       'p', {class: 'bible', translate: 'no'}, make('b', {}, name), verse)),
-    ...(item.wordings.length ? [make('h2', {}, 'Wordings'), wordings] : []),
-    ...(item.remarks.length ? [make('h2', {}, 'Notes'), ...item.remarks.map(remark)] : []),
-    make('h2', {}, 'Your wording'), letters, text,
-    make('h2', {}, 'Note'), note, make('fieldset', {class: 'reasons'}, ...reasons), actions);
+    ...(item.wordings.length ? [make('h2', {}, t('Wordings')), wordings] : []),
+    ...(item.remarks.length ? [make('h2', {}, t('Notes')), ...item.remarks.map(remark)] : []),
+    make('h2', {}, t('Your wording')), letters, text,
+    make('h2', {}, t('Note')), note, make('fieldset', {class: 'reasons'}, ...reasons), actions);
 }
 
 // --- Loading -----------------------------------------------------------------------
@@ -391,8 +426,16 @@ async function loadChapter(number) {
   chapter = await ask(`show&project=${work.project}&chapter=${number}`);
   loadedAt = Date.now();
   if (Math.floor(openVerse / 1000) !== chapter.chapter) openVerse = 0;
+  showChapter();
+}
+
+function showChapter() {
   showProgress();
   byId('verses').replaceChildren(...chapter.verses.map(verseElement));
+  const terms = work.glossTerms?.[language] ?? work.glossTerms?.en;
+  byId('notices').replaceChildren(
+    ...work.bibles.map(bible => make('p', {}, `${bible.name}: ${bible.title}. ${bible.notice}`)),
+    ...(terms ? [make('p', {}, t('Meanings of the words: {terms}', {terms}))] : []));
 }
 
 /** Show the project that the server sent after signing in. */
@@ -402,19 +445,9 @@ async function enterWork(value) {
   openVerse = 0;
   say('');
   show('review');
-  const projects = Object.entries(work.projects);
-  document.title = work.name ?? 'Translation Review';
-  byId('name').textContent = document.title;
-  byId('name').hidden = projects.length > 1;
-  byId('project').hidden = projects.length < 2;
-  byId('project').replaceChildren(...projects.map(([id, name]) =>
-    make('option', {value: id, selected: id === work.project}, name)));
-  byId('person').textContent = work.person;
   byId('toUsers').hidden = !work.admin;
   byId('review').hidden = !work.chapters?.length;
   if (!work.chapters?.length) return say('There is nothing to review yet.');
-  byId('notices').replaceChildren(...work.bibles.map(bible => make(
-    'p', {}, `${bible.name}: ${bible.title}. ${bible.notice}`)));
   const first = work.chapters.find(one => one.waiting) ?? work.chapters[0];
   await loadChapter(first.chapter);
   if (first.waiting) await openNext();
@@ -474,43 +507,45 @@ function choosePassword(name, isNew = false) {
 }
 
 function showUsers(users, name = '', link = '') {
+  shownUsers = [users, name, link];
   const change = (action, one) => attempt(async () => {
     const now = await ask('user', {action, name: one});
     say('');
     showUsers(now.users, one, now.link);
   });
   const button = (label, action, one, question) => make('button', {type: 'button', onclick: () => {
-    if (confirm(question)) change(action, one);
-  }}, label);
+    if (confirm(t(question, {name: one}))) change(action, one);
+  }}, t(label));
   byId('list').replaceChildren(...users.map(({name: one, admin, seen, ready}) => make('li', {},
     make('b', {translate: 'no'}, one),
-    make('span', {}, [admin ? 'administrator' : 'reviewer',
-                      !ready ? 'no password yet' : seen ? 'last here ' + seen.slice(0, 10)
-                                                        : 'never here'].join(', ')),
-    one === work.person ? make('span', {}, 'you') : make('div', {class: 'actions'},
+    make('span', {}, [admin ? t('administrator') : t('reviewer'),
+                      !ready ? t('no password yet')
+                             : seen ? t('last here {date}', {date: seen.slice(0, 10)})
+                                    : t('never here')].join(', ')),
+    one === work.person ? make('span', {}, t('you')) : make('div', {class: 'actions'},
       button('New link', 'link', one,
-             `Make a link for ${one} to choose a new password? An earlier link stops working.`),
+             'Make a link for {name} to choose a new password? An earlier link stops working.'),
       admin ? button('Make reviewer', 'reviewer', one,
-                     `Should ${one} no longer manage users and make final decisions?`)
+                     'Should {name} no longer manage users and make final decisions?')
             : button('Make administrator', 'admin', one,
-                     `Should ${one} be able to manage users and make final decisions?`),
-      button('Remove', 'remove', one, `Remove ${one}? They can't sign in any more. What they ` +
+                     'Should {name} be able to manage users and make final decisions?'),
+      button('Remove', 'remove', one, 'Remove {name}? They can\'t sign in any more. What they ' +
                                       'decided stays.')))));
   byId('newLink').replaceChildren();
   if (link) {
-    const address = make('input', {type: 'text', readonly: true, 'aria-label': 'Link',
+    const address = make('input', {type: 'text', readonly: true, 'aria-label': t('Link'),
                                    value: `${location.origin}${location.pathname}#${link}`,
                                    onfocus: event => event.target.select()});
     byId('newLink').append(make('div', {class: 'wording'},
-      make('p', {}, 'Send this link to ', make('b', {translate: 'no'}, name),
-           '. It opens the page where they choose their password. It works once, within 30 ' +
-           'days, and is shown only now.'),
+      make('p', {}, t('Send this link to {name}. It opens the page where they choose their ' +
+                      'password. It works once, within 30 days, and is shown only now.',
+                      {name})),
       address,
       make('button', {type: 'button', class: 'main', onclick: () => attempt(async () => {
         address.select();
         await navigator.clipboard.writeText(address.value);
         say('The link is copied.');
-      })}, 'Copy link')));
+      })}, t('Copy link'))));
     scrollTo(0, 0);
   }
   show('users');
@@ -554,6 +589,36 @@ byId('leave').addEventListener('click', () => attempt(async () => {
   await ask('leave', {});
   location.reload();
 }));
+
+// --- The language of the page ------------------------------------------------------
+
+// The parts of the page that are always there, with their English.
+const fixedTexts = [...document.querySelectorAll('[data-text]')]
+  .map(element => [element, element.textContent]);
+const fixedLabels = [...document.querySelectorAll('[aria-label]')]
+  .map(element => [element, element.getAttribute('aria-label')]);
+
+function useLanguage(chosen) {
+  language = chosen;
+  document.documentElement.lang = language;
+  for (const [element, text] of fixedTexts) element.textContent = t(text);
+  for (const [element, text] of fixedLabels) element.setAttribute('aria-label', t(text));
+  byId('language').value = language;
+  showWhere();
+  if (chapter) showChapter();  // with what is unfinished in the open verse
+  if (!byId('users').hidden) showUsers(...shownUsers);
+  if (message[0]) say(...message);
+}
+
+byId('language').append(...Object.entries(LANGUAGES).map(([value, name]) =>
+  make('option', {value, lang: value}, name)));
+byId('language').addEventListener('change', event => {
+  try {
+    localStorage.setItem('verdad:language', event.target.value);
+  } catch { /* A private window may not allow it. */ }
+  useLanguage(event.target.value);
+});
+useLanguage(firstLanguage());
 
 // --- Moving around -----------------------------------------------------------------
 

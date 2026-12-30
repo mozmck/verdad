@@ -53,6 +53,15 @@ def records():
     return result
 
 
+GLOSS_LINES = (
+    "# A comment\n"
+    "G1223\tδιά\tthrough\tstepbible\tpor/a través de\tubs\n"
+    "G2036\tεἶπον\tto say\tstepbible\tdecir\tubs\n"
+    "G3056\tλόγος\tword\tstepbible\tpalabra\tubs\n"
+    "G3588\tὁ\tthe\tstepbible\tel/la\tverdad\n"
+)
+
+
 class GreekImporterTests(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -64,9 +73,15 @@ class GreekImporterTests(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return IMPORTER.read_source(path)
 
+    def glosses(self, text, lines=GLOSS_LINES):
+        path = self.folder / "glosses.tsv"
+        path.write_text(lines, encoding="utf-8")
+        return IMPORTER.read_glosses(path, text.lexemes)
+
     def test_database_has_stable_word_ids_and_separate_punctuation(self):
         path = self.folder / "text.sqlite3"
-        IMPORTER.create_database(path, self.read(records()), {"text_id": "TEST"})
+        text = self.read(records())
+        IMPORTER.create_database(path, text, self.glosses(text), {"text_id": "TEST"})
         database = sqlite3.connect(path)
         self.addCleanup(database.close)
         rows = database.execute(
@@ -82,10 +97,37 @@ class GreekImporterTests(unittest.TestCase):
             database.execute("SELECT gloss FROM lexemes WHERE strong = 'G3056'").fetchone(),
             ("a word, speech",))
         self.assertEqual(
+            database.execute("SELECT language, gloss FROM glosses WHERE strong = 'G3056' "
+                             "ORDER BY language").fetchall(),
+            [("en", "word"), ("es", "palabra")])
+        self.assertEqual(
             database.execute("SELECT source_name FROM books WHERE number = 40").fetchone(),
             ("Κατὰ Ματθαίον",))
         self.assertEqual(
             database.execute("SELECT max(book), count(*) FROM verses").fetchone(), (66, 27))
+
+    def test_every_word_needs_a_gloss_in_each_language(self):
+        text = self.read(records())
+        cases = {
+            "No glosses for G3588": GLOSS_LINES.replace("G3588\tὁ\tthe\tstepbible\tel/la\tverdad\n", ""),
+            "Two lines of glosses for G2036": GLOSS_LINES + GLOSS_LINES.splitlines(True)[2],
+            "Missing or untidy gloss for G3056 \\(es\\)": GLOSS_LINES.replace("palabra", ""),
+            "not in the text: G3056 λόγοι": GLOSS_LINES.replace("λόγος", "λόγοι"),
+        }
+        for message, lines in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                self.glosses(text, lines)
+
+    def test_the_kept_glosses_fit_in_a_module(self):
+        with IMPORTER.GLOSS_FILE.open(encoding="utf-8") as source:
+            rows = [line.rstrip("\n").split("\t") for line in source if line[0] != "#"]
+        self.assertEqual({len(row) for row in rows}, {6})
+        for row in rows:
+            for gloss in (row[2], row[4]):
+                self.assertEqual(IMPORTER.gloss_attribute(gloss), gloss)
+                self.assertLessEqual(len(gloss), 30, gloss)
+        self.assertEqual({row[3] for row in rows}, {"stepbible", "changed"})
+        self.assertEqual({row[5] for row in rows}, {"ubs", "verdad"})
 
     def test_glosses_are_safe_to_put_in_the_module(self):
         cases = {"the": "the", 'a "bath," a measure': "a “bath,” a measure",
@@ -171,12 +213,15 @@ class GreekImporterTests(unittest.TestCase):
                          "SWORD utilities are not installed")
     def test_builds_a_module_that_reads_back_unchanged(self):
         library = self.folder / "sword"
-        IMPORTER.build_module(library, self.read(records()), "abc")
+        text = self.read(records())
+        IMPORTER.build_modules(library, text, self.glosses(text), "abc")
         entries = dict(IMPORTER.export_module(IMPORTER.MODULE_NAME, library))
         self.assertEqual(
             entries["Matthew 1:1"].split("</w>")[0],
             '(<w lemma="strong:G3588" morph="robinson:T-NSM" gloss="the">ὁ')
-        self.assertIn('gloss="a word, speech">λ\u03ccγος</w>,', entries["Matthew 1:1"])
+        self.assertIn('gloss="word">λ\u03ccγος</w>,', entries["Matthew 1:1"])
+        entries = dict(IMPORTER.export_module("TR1894_es", library))
+        self.assertIn('gloss="palabra">λ\u03ccγος</w>,', entries["Matthew 1:1"])
 
         # A copy installed for the user must not be read instead.
         changed = records()
@@ -184,7 +229,7 @@ class GreekImporterTests(unittest.TestCase):
         changed[0]["greek_text"] = changed[0]["greek_text"].replace("(ὁ", "(ἡ")
         with mock.patch.dict(os.environ, {"HOME": str(self.folder)}):
             library.rename(self.folder / ".sword")
-            IMPORTER.build_module(library, self.read(changed), "abc")
+            IMPORTER.build_modules(library, self.read(changed), self.glosses(text), "abc")
             entries = dict(IMPORTER.export_module(IMPORTER.MODULE_NAME, library))
         self.assertIn(">ἡ", entries["Matthew 1:1"].split("</w>")[0])
 

@@ -63,6 +63,8 @@ public:
         bool takesSource = false;  // an older server can't keep the source text
         std::string source;        // identifies the source text on the server, or ""
         std::int64_t sourceSize = 0;  // in bytes, as it is sent
+        bool keepsEditions = false;  // an older server doesn't, nor the terms of the glosses
+        int sourceEdition = 0;  // of the source text, or 0 if the server doesn't know it
         std::string copy;      // identifies the server's copy
         std::int64_t last = 0;  // the position of its last record
         bool biblesChosen = false;
@@ -78,6 +80,9 @@ public:
         int chapters = 0;  // whose Greek and Bibles were sent
         bool source = false;  // the whole source text was sent
         std::string sourceLeft;  // how far it is, if the connection broke or was stopped
+        std::string newSource;   // the server's source text, if it is newer than ours
+        std::string newSourceTrouble;  // why that one couldn't be fetched
+        bool tookSource = false;  // whoever called has put the new one in place
         std::vector<std::string> problems;  // records that can't be used
     };
 
@@ -118,7 +123,10 @@ public:
 
     /// Fetch the work that this computer doesn't have, and send what the
     /// server doesn't have. If it stops on the way, the next exchange goes on.
-    /// Somebody without the key only sends work of their own.
+    /// What was done is added to what is in "out" already.
+    /// Somebody without the key only sends work of their own. If it brings a
+    /// newer source text, put that in place and exchange again: what is shown
+    /// beside the drafts is only sent with the newest text.
     bool exchange(ProjectDatabase& project,
                   const Reference& reference,
                   const SyncProgress& say,
@@ -143,6 +151,7 @@ private:
     bool askPiece(const std::string& what, const std::string* contents, std::string& answer,
                   const std::function<void(std::size_t)>& moved);
     bool askStatus(const Json& request, Status& out);
+    bool fetchSource(const Status& status, std::string& out, const SyncProgress& say);
     bool receive(ProjectDatabase& project, const std::string& peer, std::int64_t after,
                  std::int64_t end, const SyncProgress& say, Exchange& out, std::int64_t& upTo);
     bool sendChapters(const ProjectDatabase& project, const Reference& reference,

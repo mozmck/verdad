@@ -25,7 +25,7 @@ constexpr std::int64_t kRecordsAtOnce = 500;
 constexpr std::size_t kBytesAtOnce = 1000 * 1000;
 constexpr std::size_t kMostProblems = 20;
 constexpr long kAnswerSeconds = 180;
-constexpr const char* kContentsVersion = "1";  // raise it when a chapter's contents change
+constexpr const char* kContentsVersion = "2";  // raise it when a chapter's contents change
 // Big things go in pieces, so that a slow connection or one that breaks now and
 // then doesn't have to begin again.
 constexpr std::size_t kPieceBytes = 200 * 1000;
@@ -74,7 +74,14 @@ Json chapterContents(int chapter, const std::vector<int>& verses,
     for (const int verse : verses) {
         Json words = Json::array();
         for (const auto& word : reference.source->words(verse)) {
-            words.push(Json::array({word.text, word.gloss, word.strong}));
+            // The page takes the gloss in its own language from the last item.
+            Json more = Json::object();
+            for (const auto& [language, gloss] : word.shortGlosses) {
+                if (language != "en") more.set(language, gloss);
+            }
+            if (!word.shortGlosses.empty()) more.set("definition", word.gloss);
+            words.push(Json::array(
+                {word.text, word.shortGloss("en"), word.strong, std::move(more)}));
         }
         Json texts = Json::object();
         for (const auto& bible : bibles) {
@@ -292,6 +299,10 @@ bool ReviewServer::download(ProjectCopy& out, const SyncProgress& say) {
     if (!look(status)) return false;
     if (!status.isThere) return fail(kNotThere);
     out.info = {project_.id, status.name, status.language};
+    return fetchSource(status, out.greek, say);
+}
+
+bool ReviewServer::fetchSource(const Status& status, std::string& out, const SyncProgress& say) {
     const auto size = static_cast<std::size_t>(std::max<std::int64_t>(0, status.sourceSize));
     std::string packed;
     auto tell = [&](std::size_t more) {
@@ -307,7 +318,7 @@ bool ReviewServer::download(ProjectCopy& out, const SyncProgress& say) {
         if (piece.empty()) break;
         packed += piece;
     } while (packed.size() < size);
-    return (gunzipped(packed, out.greek) && sha1Hex(out.greek) == status.source) ||
+    return (gunzipped(packed, out) && sha1Hex(out) == status.source) ||
            fail("The Greek text didn't arrive as it was sent. Try again.");
 }
 
@@ -323,6 +334,8 @@ bool ReviewServer::askStatus(const Json& request, Status& out) {
     out.language = answer.text("language");
     out.takesSource = answer.has("sourceSize");
     out.sourceSize = numberIn(answer, "sourceSize");
+    out.keepsEditions = answer.has("sourceEdition");
+    out.sourceEdition = static_cast<int>(numberIn(answer, "sourceEdition"));
     out.source = answer.text("source");
     out.copy = answer.text("copy");
     out.last = numberIn(answer, "last");
@@ -386,7 +399,6 @@ bool ReviewServer::makeAdministrator(const std::string& name, std::string& link)
 
 bool ReviewServer::exchange(ProjectDatabase& project, const Reference& reference,
                             const SyncProgress& say, Exchange& out) {
-    out = {};
     Status status;
     say("Asking the server what it has...", -1);
     if (!look(status)) return false;
@@ -405,13 +417,23 @@ bool ReviewServer::exchange(ProjectDatabase& project, const Reference& reference
 
     std::int64_t received = at.received;
     if (!receive(project, peer, at.received, status.last, say, out, received)) return false;
-    // Only administrators choose what is shown beside the drafts.
-    if (status.manages && !sendChapters(project, reference, status, say, out)) return false;
+    // Only administrators choose what is shown beside the drafts, and they
+    // don't put an older source text in place of a newer one.
+    const bool isNewer = !status.source.empty() &&
+                         status.sourceEdition > reference.source->edition();
+    if (status.manages && !isNewer && !sendChapters(project, reference, status, say, out)) {
+        return false;
+    }
     const std::string sentPeer = sentTo(peer, status);
     const std::int64_t sent = again ? 0 : project.peerPosition(sentPeer).sent;
     // The source text is big, so it doesn't keep the work waiting.
-    return send(project, peer, sentPeer, sent, received, say, out) &&
-           (!status.manages || sendSource(reference, status, say, out));
+    if (!send(project, peer, sentPeer, sent, received, say, out)) return false;
+    if (!isNewer) return !status.manages || sendSource(reference, status, say, out);
+    if (!fetchSource(status, out.newSource, say)) {
+        out.newSource.clear();
+        out.newSourceTrouble = error_;
+    }
+    return true;
 }
 
 /// How far our work was sent depends on who sent it, because the server
@@ -429,10 +451,18 @@ bool ReviewServer::sendSource(const Reference& reference, const Status& status,
     std::string problem;
     if (!readWholeFile(reference.sourceFile, data, problem)) return fail(problem);
     const std::string mark = sha1Hex(data);
-    if (mark == status.source) return true;
+    const int edition = reference.source->edition();
+    // A server that was updated after it got the text doesn't know its edition.
+    if (mark == status.source && (!status.keepsEditions || status.sourceEdition >= edition)) {
+        return true;
+    }
+    // The same text can be in files that differ, so two administrators would
+    // go on replacing each other's.
+    if (!status.source.empty() && status.sourceEdition == edition && edition > 0) return true;
 
     const std::string packed = gzipped(data);
-    const std::string what = "putsource&mark=" + mark + "&packed=" + sha1Hex(packed) +
+    const std::string what = "putsource&edition=" + std::to_string(edition) +
+                             "&mark=" + mark + "&packed=" + sha1Hex(packed) +
                              "&size=" + std::to_string(packed.size()) + "&from=";
     std::size_t there = 0;
     // At first an empty piece, to ask how much is there from an earlier time.
@@ -532,8 +562,14 @@ bool ReviewServer::sendChapters(const ProjectDatabase& project, const Reference&
     // one can, so that is left alone.
     const bool hasAll = bibles.size() == status.bibles.size();
     std::string contents = kContentsVersion + ("\n" + reference.source->version());
+    if (status.keepsEditions) contents += "\nwith terms";  // again after its update
     for (const auto& bible : bibles) contents += "\n" + bible;
     const std::string mark = sha1Hex(contents);
+
+    Json glossTerms = Json::object();
+    for (const auto& [language, terms] : reference.source->glossTerms()) {
+        glossTerms.set(language, terms);
+    }
 
     std::set<int> chapters;
     for (const auto& item : project.verseResults(kFirstVerse, kLastVerse)) {
@@ -556,6 +592,7 @@ bool ReviewServer::sendChapters(const ProjectDatabase& project, const Reference&
             partOf(static_cast<double>(i), static_cast<double>(wanted.size())));
         Json request = chapterContents(chapter, verses, bibles, reference);
         request.set("mark", mark);
+        request.set("glossTerms", glossTerms);
         const std::string text = request.dump();
         Json answer;
         if (!ask("chapter", &text, answer)) return false;

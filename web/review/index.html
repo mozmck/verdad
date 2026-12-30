@@ -11,47 +11,47 @@
 <link rel="stylesheet" href="page.css">
 </head>
 <body>
-<header hidden>
+<header>
   <div class="bar">
-    <h1 id="name"></h1>
+    <h1 id="name">Translation Review</h1>
     <select id="project" aria-label="Project" hidden></select>
-    <button id="person" class="plain" type="button" aria-expanded="false" translate="no"></button>
+    <select id="language" aria-label="Language" translate="no"></select>
+    <button id="person" class="plain" type="button" aria-expanded="false" translate="no" hidden></button>
   </div>
   <div id="account" class="bar" hidden>
-    <button id="toUsers" type="button">Users</button>
-    <button id="toPassword" type="button">Change password</button>
-    <button id="leave" type="button">Sign out</button>
+    <button id="toUsers" type="button" data-text>Users</button>
+    <button id="toPassword" type="button" data-text>Change password</button>
+    <button id="leave" type="button" data-text>Sign out</button>
   </div>
 </header>
 <p id="message" role="status"></p>
 
 <form id="enter" method="post" hidden>
-  <h1>Translation Review</h1>
-  <label>Name <input name="name" type="text" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
-  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
-  <button class="main">Sign in</button>
-  <p>If you have forgotten your password, ask an administrator for a new link.</p>
+  <label><span data-text>Name</span> <input name="name" type="text" autocomplete="username" autocapitalize="words" spellcheck="false" required></label>
+  <label><span data-text>Password</span> <input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="main" data-text>Sign in</button>
+  <p data-text>If you have forgotten your password, ask an administrator for a new link.</p>
 </form>
 
 <form id="password" method="post" hidden>
-  <h1>Choose a password</h1>
-  <label>Name <input name="name" type="text" autocomplete="username" readonly></label>
-  <label id="old">Old password <input name="old" type="password" autocomplete="current-password"></label>
-  <label>New password <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
-  <label class="check"><input name="see" type="checkbox"> Show the password</label>
-  <p>It needs at least 8 characters. You sign in with this name and password from now on.</p>
-  <button class="main">Save password</button>
-  <button id="keepPassword" type="button">Cancel</button>
+  <h1 data-text>Choose a password</h1>
+  <label><span data-text>Name</span> <input name="name" type="text" autocomplete="username" readonly></label>
+  <label id="old"><span data-text>Old password</span> <input name="old" type="password" autocomplete="current-password"></label>
+  <label><span data-text>New password</span> <input name="password" type="password" autocomplete="new-password" minlength="8" required></label>
+  <label class="check"><input name="see" type="checkbox"> <span data-text>Show the password</span></label>
+  <p data-text>It needs at least 8 characters. You sign in with this name and password from now on.</p>
+  <button class="main" data-text>Save password</button>
+  <button id="keepPassword" type="button" data-text>Cancel</button>
 </form>
 
 <section id="users" hidden>
-  <div class="bar"><h1>Users</h1><button id="toReview" type="button">Back to the review</button></div>
+  <div class="bar"><h1 data-text>Users</h1><button id="toReview" type="button" data-text>Back to the review</button></div>
   <div id="newLink"></div>
   <ul id="list"></ul>
   <form id="add" method="post">
-    <label>Name of a new user <input name="name" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="100" required></label>
-    <p>Somebody who also reviews in Verdad needs the same name here as there.</p>
-    <button class="main">Add user</button>
+    <label><span data-text>Name of a new user</span> <input name="name" type="text" autocomplete="off" autocapitalize="words" spellcheck="false" maxlength="100" required></label>
+    <p data-text>Somebody who also reviews in Verdad needs the same name here as there.</p>
+    <button class="main" data-text>Add user</button>
   </form>
 </section>
 
@@ -59,13 +59,14 @@
   <div class="bar">
     <select id="book" aria-label="Book"></select>
     <select id="chapter" aria-label="Chapter"></select>
-    <button id="next" type="button">Next for me</button>
+    <button id="next" type="button" data-text>Next for me</button>
   </div>
   <p id="progress"></p>
   <main id="verses"></main>
   <footer id="notices"></footer>
 </div>
-<noscript><p>This page needs JavaScript.</p></noscript>
+<noscript><p>This page needs JavaScript. / <span lang="es">Esta página necesita JavaScript.</span></p></noscript>
+<script src="texts.js"></script>
 <script src="page.js"></script>
 </body>
 </html>

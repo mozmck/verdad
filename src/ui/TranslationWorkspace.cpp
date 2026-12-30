@@ -580,6 +580,32 @@ bool TranslationWorkspace::openGreek() {
     return true;
 }
 
+bool TranslationWorkspace::takeGreek(const std::string& data, std::string& error) {
+    int edition = 0;
+    if (!tryGreek(data, edition, error) || !mayLeave()) return false;
+    greek_.close();
+    const bool isWritten = writeWholeFile(folder_.greekPath(), data, error);
+    openGreek();
+    position_ = project().lastPosition();
+    tellProject();
+    return isWritten;
+}
+
+/// Whether this is a Greek text that can be used, and its edition.
+bool TranslationWorkspace::tryGreek(const std::string& data, int& edition,
+                                    std::string& error) const {
+    error.clear();
+    fs::path trial = folder_.greekPath();
+    trial += ".new";
+    GreekSource source;
+    const bool isGood = writeWholeFile(trial, data, error) && source.open(trial, error);
+    edition = source.edition();
+    source.close();
+    std::error_code ignored;
+    fs::remove(trial, ignored);
+    return isGood;
+}
+
 std::string TranslationWorkspace::whatIsMissing() const {
     if (!folder_.isOpen()) {
         const auto projects = ProjectFolder::projectsIn(projectsFolder());
@@ -1044,10 +1070,12 @@ void TranslationWorkspace::openOther() {
     if (!folder_.isOpen() || !fs::equivalent(here, folder_.path(), problem)) {
         if (!openFolder(here)) return;
     }
-    // A copy may bring the Greek text that is missing here.
-    if (!greek_.isOpen() && !copy.greek.empty() &&
-        writeWholeFile(folder_.greekPath(), copy.greek, error) && openGreek()) {
-        tellProject();
+    // A copy may bring the Greek text that is missing here, or a newer one.
+    int edition = 0;
+    if (!copy.greek.empty() && tryGreek(copy.greek, edition, error) &&
+        (!greek_.isOpen() || edition > greek_.edition()) && !takeGreek(copy.greek, error) &&
+        !error.empty()) {
+        fl_alert("%s", error.c_str());
     }
     addWork(copy);
 }
@@ -1124,15 +1152,9 @@ void TranslationWorkspace::chooseGreek() {
     std::error_code problem;
     if (fs::equivalent(chosen, folder_.greekPath(), problem)) return;
     std::string data;
-    if (!mayLeave() || !readWholeFile(chosen, data, error)) {
+    if (!readWholeFile(chosen, data, error) || !takeGreek(data, error)) {
         if (!error.empty()) fl_alert("%s", error.c_str());
-        return;
     }
-    greek_.close();
-    if (!writeWholeFile(folder_.greekPath(), data, error)) fl_alert("%s", error.c_str());
-    openGreek();
-    position_ = project().lastPosition();
-    tellProject();
 }
 
 void TranslationWorkspace::chooseReviewers() {

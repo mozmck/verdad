@@ -876,7 +876,7 @@ std::string ReviewPanel::versePage() const {
         html << "<span class=\"review-word\"><a class=\"review-greek-word\" href=\"strongs:"
              << htmlText(word.strong) << "\" title=\"" << htmlText(details) << "\">"
              << htmlText(word.text) << "</a><br/><span class=\"review-gloss\">"
-             << htmlText(word.gloss);
+             << htmlText(word.shortGloss("en"));
         // The wording that was agreed on, or a way to add one.
         const auto entries = agreed.find(word.strong);
         if (entries == agreed.end() && word.hasContent) {

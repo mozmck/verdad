@@ -10,10 +10,12 @@
 #include "project/ProjectDatabase.h"
 #include "project/ReviewServer.h"
 #include "project/Reviewer.h"
+#include "project/ZipFile.h"
 
 #include <curl/curl.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <sqlite3.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -587,7 +589,7 @@ void testSigningIn(Server& server, const GreekSource& greek, const fs::path& gre
     expect(!(another.publish(greek, {}, status) && status.isThere),
            "a new project needs the key");
     HttpRequest damaged;
-    damaged.url = server.settings.url + "api.php?do=putsource&mark=x&size=1&packed=" +
+    damaged.url = server.settings.url + "api.php?do=putsource&edition=1&mark=x&size=1&packed=" +
                   sha1Hex("x") + "&project=" + a.info.id;
     damaged.headers = {"X-Verdad-Key: " + server.settings.key};
     damaged.headers.push_back("Content-Type: multipart/form-data; boundary=b");
@@ -607,6 +609,119 @@ void testSigningIn(Server& server, const GreekSource& greek, const fs::path& gre
            "the same password again");
     expect(!hers.look(status) && hers.lastError().find("Sign in again") != std::string::npos,
            "she has to sign in again: " + hers.lastError());
+}
+
+/// A newer source text reaches everybody, and an older one doesn't take its
+/// place. The newer one has glosses in two languages.
+void testNewerGreek(Server& server, const GreekSource& old, const fs::path& oldFile,
+                    const GreekSource& greek, const fs::path& greekFile, Browser& lead) {
+    const auto word = greek.words(kVerse).at(0);
+    expect(old.edition() == 1 && greek.edition() == 2, "the editions");
+    expect(word.shortGloss("es") == "o\xC3\xADr" && word.shortGloss("en") == "to hear" &&
+               word.shortGloss("gn") == "to hear" && word.gloss == "I hear, listen",
+           "a gloss in the language, or else in English");
+    expect(old.words(kVerse).at(0).shortGloss("es") == "to hear", "an older file has only one");
+    std::string data;
+    std::string oldData;
+    std::string error;
+    expect(readWholeFile(greekFile, data, error) && readWholeFile(oldFile, oldData, error), error);
+
+    // The server gets the newer one from the first who has it.
+    const ProjectInfo info{randomUuid(), "Newer", "gn"};
+    Computer a(old, info, server.settings);
+    a.greekFile = oldFile;
+    ReviewServer::Status status;
+    expect(a.server().publish(old, {{"KJV", "King James Version", ""}}, status), "put it there");
+    a.draft("one", kVerse);
+    auto done = a.sync();
+    expect(done.source && done.chapters == 1 && done.newSource.empty(), "the older one");
+    Computer b(greek, info, server.settings);
+    b.greekFile = greekFile;
+    done = b.sync();
+    expect(done.source && done.chapters == 1 && done.newSource.empty(), "the newer one");
+    expect(b.server().look(status) && status.sourceEdition == 2 &&
+               status.source == sha1Hex(data), "the server has it");
+
+    // The page gets the glosses in both languages and the definition.
+    lead.project = info.id;
+    auto shown = [&] {
+        return verseIn(lead.get("show&chapter=41004"), kVerse).find("words")->items().at(0);
+    };
+    expect(shown().items().at(1).string() == "to hear" && shown().items().at(3).text("es") ==
+               "o\xC3\xADr" && shown().items().at(3).text("definition") == "I hear, listen",
+           "both glosses: " + shown().dump());
+    expect(lead.get("start").find("glossTerms")->text("es") == "CC BY-SA", "their license");
+
+    // Whoever has the older one gets the newer one, and changes nothing there.
+    a.draft("two", 41004001);
+    done = a.sync();
+    expect(done.newSource == data && done.newSourceTrouble.empty() && done.sent == 2 &&
+               !done.source && done.chapters == 0, "it arrives with the work");
+    ReviewServerSettings anas{server.settings.url, "", "", ""};
+    expect(ReviewServer(anas, info).signIn("Ana", "long enough", anas), "Ana signs in");
+    Computer c(old, info, anas);
+    c.greekFile = oldFile;
+    expect(c.sync().newSource == data, "also for a reviewer");
+    a.draft("three", 41004002);
+    ReviewServer::Exchange stopped;
+    ReviewServer::Reference reference;
+    reference.source = &old;
+    reference.sourceFile = oldFile;
+    bool stop = false;
+    ReviewServer stopping(server.settings, info, [&] { return stop; });
+    expect(stopping.exchange(a.project, reference, [&](const std::string& text, double) {
+               stop = stop || text.find("Getting the Greek") != std::string::npos;
+           }, stopped) && stopped.sent == 2 && stopped.newSource.empty() &&
+               !stopped.newSourceTrouble.empty(),
+           "if it can't be fetched, the work is there all the same");
+
+    // Another file of the same edition doesn't take its place either.
+    const fs::path other = greekFile.parent_path() / "other.sqlite3";
+    expect(writeWholeFile(other, data + std::string(100, '\0'), error), error);
+    Computer d(greek, info, server.settings);
+    d.greekFile = other;
+    done = d.sync();
+    expect(!done.source && done.newSource.empty() && done.chapters == 0, "the same edition");
+
+    // The page was updated after it got the text.
+    sqlite3* file = nullptr;
+    const fs::path stored = greekFile.parent_path() / "projects" / (info.id + ".sqlite3");
+    expect(sqlite3_open(stored.c_str(), &file) == SQLITE_OK &&
+               sqlite3_exec(file, "DELETE FROM settings WHERE key = 'source_edition'", nullptr,
+                            nullptr, nullptr) == SQLITE_OK, "forget the edition");
+    sqlite3_close(file);
+    expect(b.server().look(status) && status.sourceEdition == 0 && b.sync().source &&
+               b.server().look(status) && status.sourceEdition == 2 && !b.sync().source,
+           "it learns the edition once");
+
+    // A version of Verdad that doesn't know about editions or other languages.
+    auto post = [&](const std::string& what, const std::string& contents) {
+        HttpRequest request;
+        request.url = server.settings.url + "api.php?do=" + what + "&project=" + info.id;
+        request.headers = {"X-Verdad-Key: " + server.settings.key};
+        request.post = true;
+        request.content = contents;
+        return sendHttp(request);
+    };
+    const std::string packed = gzipped(oldData);
+    expect(post("putsource&mark=" + sha1Hex(oldData) + "&packed=" + sha1Hex(packed) + "&size=" +
+                std::to_string(packed.size()) + "&from=0", "").body.find("\"done\":true") !=
+               std::string::npos && b.server().look(status) && status.source == sha1Hex(data),
+           "it can't bring back the older text");
+    auto chapter = [&](const std::string& source) {
+        return "{\"chapter\":41004,\"mark\":\"old\",\"verses\":{\"41004003\":{\"source\":\"" +
+               source + "\",\"words\":[[\"x\",\"to listen\",\"G191\"]],\"bibles\":{\"RVG\":\"Oid\"}}}}";
+    };
+    expect(post("chapter", chapter(greek.fingerprint(kVerse))).status == 200 &&
+               shown().items().at(3).text("es") == "o\xC3\xADr" &&
+               verseIn(lead.get("show&chapter=41004"), kVerse).find("bibles")->text("RVG") ==
+                   "Oid",
+           "its chapters keep the glosses");
+    expect(post("chapter", chapter("tr1894:00000000")).status == 200 &&
+               shown().items().at(1).string() == "to listen",
+           "but not if the text is another one");
+    expect(b.sync().chapters == 1 && shown().items().at(3).text("es") == "o\xC3\xADr",
+           "and the newer Verdad sends them again");
 }
 
 /// The source text is big, and connections break. The page is asked through a
@@ -952,9 +1067,21 @@ int main(int argc, char** argv) {
         "INSERT INTO words VALUES(1,41004003,1,'\xE1\xBC\x88\xCE\xBA\xCE\xBF\xCF\x8D\xCE\xB5"
         "\xCF\x84\xCE\xB5','G191','V');");
     expect(problem.empty(), problem);
+    const fs::path newerFile = directory / "newer.sqlite3";
+    expect(writeSmallGreek(
+               newerFile, kVerses, "a",
+               "UPDATE metadata SET value = '2' WHERE key = 'generator_version';"
+               "INSERT INTO metadata VALUES('gloss_terms_es','CC BY-SA');"
+               "INSERT INTO lexemes VALUES('G191','\xE1\xBC\x80\xCE\xBA\xCE\xBF\xCF\x8D\xCF\x89',"
+               "'I hear, listen');INSERT INTO morphology VALUES('V','Verb');"
+               "INSERT INTO words VALUES(1,41004003,1,'x','G191','V');"
+               "CREATE TABLE glosses(strong TEXT, language TEXT, gloss TEXT);"
+               "INSERT INTO glosses VALUES('G191','en','to hear'),('G191','es','o\xC3\xADr');")
+               .empty(), "write a newer Greek text");
     GreekSource greek;
+    GreekSource newer;
     std::string error;
-    expect(greek.open(file, error), error);
+    expect(greek.open(file, error) && newer.open(newerFile, error), error);
     testSettings(directory);
     if (failures == 0) {
         Server server(directory / "projects");
@@ -965,10 +1092,14 @@ int main(int argc, char** argv) {
             testRules(server, greek, people, first + i);
         }
         if (failures == 0) testSigningIn(server, greek, file, people.at("Lead"));
+        if (failures == 0) {
+            testNewerGreek(server, greek, file, newer, newerFile, people.at("Lead"));
+        }
         if (failures == 0) testBreaking(server, greek, directory);
         if (failures == 0) testGuessing(server.settings.url);
     }
     greek.close();
+    newer.close();
     if (failures) {
         std::string log;
         if (readWholeFile(directory / "projects.log", log, error)) {

@@ -33,6 +33,7 @@ header { padding-top: .6rem; margin-bottom: .6rem; border-bottom: 1px solid var(
 .bar { display: flex; align-items: center; gap: .6rem; margin-bottom: .4rem; }
 .bar h1 { flex: 1; margin: 0; font-size: 1.15rem; }
 .bar select { flex: 1; min-width: 0; padding: .3rem .4rem; }
+.bar #language { flex: none; }
 #account button { flex: 1; }
 #progress { margin: 0; padding-bottom: .6rem; border-bottom: 1px solid var(--line); color: var(--soft); }
 #message:empty { display: none; }

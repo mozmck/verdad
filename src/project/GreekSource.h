@@ -10,13 +10,18 @@ struct sqlite3;
 
 namespace verdad {
 
-/// One word of the source text, with what the lexicon says about it.
+/// One word of the source text, with what the lexicons say about it.
 struct GreekWord {
+    /// A few words to show under it, in this language if there is a gloss in
+    /// it, or else in English.
+    const std::string& shortGloss(const std::string& language) const;
+
     std::string text;     // with accents, without punctuation
     std::string lemma;    // dictionary form
     std::string strong;   // Strong's number, such as "G191"
     std::string parsing;  // such as "Article Nominative Singular Masculine"
-    std::string gloss;    // short English meaning of the dictionary form
+    std::string gloss;    // English definition of the dictionary form
+    std::map<std::string, std::string> shortGlosses;  // by language; none in older files
     bool hasContent = false;  // a noun, verb, adjective, adverb or foreign word
 };
 
@@ -52,6 +57,12 @@ public:
     /// Changes whenever the text is rebuilt from different source data.
     const std::string& version() const { return version_; }
 
+    /// A number that is higher in a newer file of the text.
+    int edition() const { return edition_; }
+
+    /// Where the short glosses come from and their license, by language.
+    std::map<std::string, std::string> glossTerms() const;
+
     /// Text of a verse (BBCCCVVV), or "" when the text doesn't have it.
     std::string verseText(int verse) const;
 
@@ -83,6 +94,7 @@ private:
     sqlite3* db_ = nullptr;
     std::string textId_;
     std::string version_;
+    int edition_ = 0;
 };
 
 } // namespace verdad

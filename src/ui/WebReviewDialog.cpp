@@ -147,7 +147,7 @@ std::vector<PageBible> installedBibles(VerdadApp& app) {
 }
 
 /// Exchange work in the background, with a connection of its own.
-bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
+bool exchangeOnce(VerdadApp& app, TranslationWorkspace& workspace,
                   const ReviewServerSettings& settings, ReviewServer::Exchange& out,
                   std::string& error) {
     if (settings.key.empty() && settings.person != workspace.person()) {
@@ -193,6 +193,24 @@ bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
     return ok;
 }
 
+bool exchangeWork(VerdadApp& app, TranslationWorkspace& workspace,
+                  const ReviewServerSettings& settings, ReviewServer::Exchange& out,
+                  std::string& error) {
+    if (!exchangeOnce(app, workspace, settings, out, error)) return false;
+    const std::string greek = std::move(out.newSource);
+    out.newSource.clear();
+    if (greek.empty()) return true;
+    std::string trouble;
+    if (!workspace.takeGreek(greek, trouble)) {
+        out.newSourceTrouble = trouble.empty() ? "Something else has to be finished first."
+                                               : trouble;
+        return true;
+    }
+    out.tookSource = true;
+    // An administrator's Verdad may have to send the Greek of some chapters.
+    return exchangeOnce(app, workspace, settings, out, error);
+}
+
 std::string resultText(const ReviewServer::Exchange& done) {
     std::string out;
     if (done.received > 0) {
@@ -210,6 +228,11 @@ std::string resultText(const ReviewServer::Exchange& done) {
     if (done.chapters > 0) {
         out += "Greek and Bibles sent for " + countedText(done.chapters, "chapter", "chapters") +
                ". ";
+    }
+    if (done.tookSource) out += "The project's Greek text was replaced with a newer one. ";
+    if (!done.newSourceTrouble.empty()) {
+        out += "The page has a newer Greek text, but it isn't in use here yet: " +
+               done.newSourceTrouble + " The next sync tries again. ";
     }
     if (done.source) out += "The Greek text was sent for people who get the project there. ";
     if (!done.sourceLeft.empty()) {

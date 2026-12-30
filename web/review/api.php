@@ -333,6 +333,7 @@ function status(string $project, ?array $sender): never
             'manages' => !$sender || $sender['admin'],
             'source' => is_file(sourceFile($project)) ? setting($db, 'source') : '',
             'sourceSize' => (int)@filesize(sourceFile($project)),
+            'sourceEdition' => (int)setting($db, 'source_edition'),
             'bibles' => info($db)['bibles'] ?? null,
             'chapters' => (object)$db->query('SELECT chapter, mark FROM chapters')
                 ->fetchAll(PDO::FETCH_KEY_PAIR)]);
@@ -382,6 +383,12 @@ function sendSource(string $project): never
 function putSource(PDO $db, string $project): never
 {
     global $folder;
+    // An administrator who has an older text doesn't undo a newer one. Older
+    // versions of Verdad don't say which one they have.
+    $edition = (int)($_GET['edition'] ?? 0);
+    if (is_file(sourceFile($project)) && $edition < (int)setting($db, 'source_edition')) {
+        answer(['have' => (int)($_GET['size'] ?? 0), 'done' => true]);
+    }
     $mark = (string)($_GET['mark'] ?? '');
     $packed = (string)($_GET['packed'] ?? '');  // identifies the packed file
     if (!preg_match('/^[0-9a-f]{40}$/D', $packed)) fail(400, 'The request can\'t be read.');
@@ -401,7 +408,9 @@ function putSource(PDO $db, string $project): never
             hash_file('sha1', "compress.zlib://$part") === $mark;
     if ($good) {
         rename($part, sourceFile($project));
-        query($db, 'INSERT OR REPLACE INTO settings VALUES (?, ?)', ['source', $mark]);
+        foreach (['source' => $mark, 'source_edition' => (string)$edition] as $key => $value) {
+            query($db, 'INSERT OR REPLACE INTO settings VALUES (?, ?)', [$key, $value]);
+        }
     }
     foreach (glob("$folder/$project.*.part") as $old) unlink($old);
     if (!$good) fail(400, 'The Greek or Hebrew text didn\'t arrive as it was sent.');
@@ -482,6 +491,23 @@ function addRecords(PDO $db, ?array $sender): never
             'problems' => array_slice($problems, 0, 20)]);
 }
 
+/**
+ * The verses of a chapter, with the words that are here already where those
+ * have glosses in other languages and the new ones don't. An older version of
+ * Verdad sends only the English.
+ */
+function withGlosses(array $verses, array $here): array
+{
+    foreach ($verses as $verse => $beside) {
+        $known = $here[$verse] ?? [];
+        if (!isset($beside['words'][0][3]) && isset($known['words'][0][3]) &&
+            $known['source'] === ($beside['source'] ?? '')) {
+            $verses[$verse]['words'] = $known['words'];
+        }
+    }
+    return $verses;
+}
+
 function putChapter(PDO $db): never
 {
     $request = request();
@@ -490,8 +516,13 @@ function putChapter(PDO $db): never
         fail(400, 'The chapter can\'t be read.');
     }
     $db->exec('BEGIN IMMEDIATE');
+    $verses = withGlosses($request['verses'], chapterVerses($db, $chapter));
     query($db, 'INSERT OR REPLACE INTO chapters VALUES (?, ?, ?)',
-          [$chapter, textIn($request, 'mark'), toJson((object)$request['verses'])]);
+          [$chapter, textIn($request, 'mark'), toJson((object)$verses)]);
+    if ($request['glossTerms'] ?? []) {
+        query($db, 'INSERT OR REPLACE INTO settings VALUES (?, ?)',
+              ['gloss_terms', toJson($request['glossTerms'])]);
+    }
     updateStates($db, versesWithWork($db, $chapter * 1000, $chapter * 1000 + 999));
     $db->exec('COMMIT');
     answer(['ok' => true]);
@@ -739,6 +770,7 @@ function overview(PDO $users, array $user): never
     answer($me + ['project' => $project, 'projects' => $projects, 'name' => $projects[$project],
             'language' => $info['language'] ?? '', 'bibles' => $info['bibles'] ?? [],
             'books' => $info['books'] ?? [],
+            'glossTerms' => json_decode(setting($db, 'gloss_terms') ?: '{}'),
             'chapters' => array_values($chapters)]);
 }
 

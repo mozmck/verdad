@@ -75,6 +75,11 @@ public:
     ProjectDatabase& project() { return folder_.database(); }
     const GreekSource& greek() const { return greek_; }
     const std::vector<GreekBook>& books() const { return books_; }
+
+    /// Put another file of the Greek text in place of the project's own. False
+    /// with an error if it can't be used or written, or without one if the user
+    /// wants to finish something first.
+    bool takeGreek(const std::string& data, std::string& error);
     std::filesystem::path indexFolder() const;
 
     std::string reference(int verse) const;  // such as "Mark 4:3"
@@ -131,6 +136,7 @@ private:
 
     bool openFolder(const std::filesystem::path& path, bool quietly = false);
     bool openGreek();
+    bool tryGreek(const std::string& data, int& edition, std::string& error) const;
     std::filesystem::path freeFolder(const std::string& name) const;
     std::filesystem::path findProject(const std::string& id) const;  // or empty
 

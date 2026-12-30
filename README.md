@@ -154,7 +154,7 @@ them, and **Help > Translation Guide** goes through the whole work step by step.
 - A small review page for your own web server (`web/review`, PHP without any
   libraries), where people review in a browser with a name and a password. With
   the same name and password they can get the project in Verdad and exchange new
-  work with one click.
+  work with one click. The page is in English and Spanish.
 
 A project needs the Greek text as a file, `tr1894.sqlite3`, which isn't included.
 [`doc/greek-source-text.md`](doc/greek-source-text.md) tells how to make it, and
@@ -320,9 +320,9 @@ pretend service, so they need no key and cost nothing. The test of the review pa
 (`review-server`) is built when PHP 8.1 or newer is found. The Python tests cover
 the Spanish and German Apertium morphology importers
 (`spanish-morphology-importer`, `german-morphology-importer`), the Greek source
-text importer (`greek-source-importer`), the semantic pack builder
-(`semantic-pack-builder`), and the semantic worker protocol
-(`semantic-worker-protocol`). UI and SWORD integration changes still require a
+text importer (`greek-source-importer`), the translations of the review page
+(`review-page-texts`), the semantic pack builder (`semantic-pack-builder`), and the
+semantic worker protocol (`semantic-worker-protocol`). UI and SWORD integration changes still require a
 manual application smoke test.
 
 For a debug build:

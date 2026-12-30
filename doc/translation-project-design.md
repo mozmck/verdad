@@ -298,6 +298,14 @@ server has so far is kept as `<project id>.<digest>.part`, so an upload that sto
 with the next sync. It comes last, so it never holds up the work itself. The page doesn't
 need this file: it has the Greek words of the chapters in which there is work.
 
+**A newer source text** reaches everybody. Its `generator_version` is a number that goes up,
+and the server keeps it with the file. Somebody who syncs with an older one gets the newer
+one, and Verdad puts it in place of the project's own. The same happens when somebody opens
+a copy of the project that has a newer one. An older one never replaces a newer,
+nor does another file with the same number, or two administrators would go on replacing each
+other's. The server itself refuses an older one, also from a version of Verdad that doesn't
+know about this. The approvals stay as they are unless the text of the verse has changed.
+
 Rules for all of them:
 
 - A record with a known `id` but different contents is refused and reported.
@@ -320,6 +328,7 @@ an ordinary shared web host and nothing has to be built.
 | File | Contents |
 | --- | --- |
 | `index.html`, `page.css`, `page.js` | The page |
+| `texts.js` | The page in other languages, and the names of the books |
 | `api.php` | Answers the page and Verdad |
 | `rules.php` | How the state of a verse is worked out, and which record a decision makes |
 
@@ -329,6 +338,14 @@ with their checks, and the notes. People approve, ask somebody, reject a draft o
 note, as in the Review tab. **Next for me** goes to the next verse that waits for them.
 Wording that isn't sent yet is kept in the browser. Drafting and the agreed words stay in
 Verdad.
+
+**Languages.** The page is in English and Spanish. It starts in the language of the browser,
+and a choice at the top is kept on the device. The glosses under the Greek change with it:
+the server has them in every language that the source text has, so an older source text
+gives English ones only. Everything else in `api.php`, `rules.php`, the records and Verdad
+stays in English, and the page translates the messages that it shows. To add a language, add
+it in `texts.js`. `tests/test_review_page_texts.py` finds every text that has no translation,
+and translations that aren't used any more.
 
 **What the server keeps**, in a folder that the web server doesn't show
 (`verdad-review` beside the folder of the website, or `VERDAD_REVIEW_DATA`):

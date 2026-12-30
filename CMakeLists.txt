@@ -5,7 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "10.15" CACHE STRING
     "Minimum macOS version to target")
 
-project(Verdad VERSION 0.9.4 LANGUAGES CXX)
+project(Verdad VERSION 0.9.5 LANGUAGES CXX)
 
 include(GNUInstallDirs)
 include(CTest)
@@ -880,6 +880,11 @@ if(BUILD_TESTING)
             NAME greek-source-importer
             COMMAND ${Python3_EXECUTABLE}
                     ${CMAKE_SOURCE_DIR}/tests/test_import_greek_source_text.py
+        )
+        add_test(
+            NAME review-page-texts
+            COMMAND ${Python3_EXECUTABLE}
+                    ${CMAKE_SOURCE_DIR}/tests/test_review_page_texts.py
         )
         add_test(
             NAME semantic-pack-builder
