@@ -139,6 +139,18 @@ int main() {
         module.setEntry(R"(<entryFree sortKey="G5656"> <title><hi rend="bold">G5656</hi></title> <def> <ref target="V-AAI">V-AAI</ref> </def> </entryFree>)");
     }
 
+    addConfig(library, "StrongsMorph", "DataPath=./modules/morph/strongsmorph\nModDrv=RawLD\n",
+              "TEI");
+    const std::string verbPath = (morph / "strongsmorph").string();
+    sword::RawLD::createModule(verbPath.c_str());
+    {
+        sword::RawLD module(verbPath.c_str());
+        module.setKey("TH8675");
+        module.setEntry(R"(<entryFree sortKey="TH8675"> <title><hi rend="bold">TH8675</hi></title> <def> <hi rend="italic">Kethiv</hi>: another word </def> </entryFree>)");
+        module.setKey("TH8799");
+        module.setEntry(R"(<entryFree sortKey="TH8799"> <title><hi rend="bold">TH8799</hi></title> <def> <hi rend="italic">Stem</hi>: Qal<lb/><hi rend="italic">Mood</hi>: Imperfect </def> </entryFree>)");
+    }
+
     addConfig(library, "StrongsGreek",
               "DataPath=./modules/morph/strongsgreek\nModDrv=RawLD\nFeature=GreekDef\n", "TEI");
     const std::string strongsPath = (morph / "strongsgreek").string();
@@ -217,6 +229,11 @@ int main() {
 
         const std::string unknown = sword.getMorphDefinition("NO-SUCH A-GPM");
         expect(unknown == adjectiveText, "skips a code that no lexicon has", unknown);
+
+        const std::string hebrewVerb = sword.getMorphDefinition("TH8675 TH8799");
+        expect(hebrewVerb == "TH8675 Kethiv: another word\n"
+                             "TH8799 Stem: Qal · Mood: Imperfect",
+               "explains the numbers for Hebrew verbs", hebrewVerb);
 
         for (const bool asHtml : {false, true}) {
             const std::string empty = sword.getStrongsDefinition("G5656", {}, asHtml);

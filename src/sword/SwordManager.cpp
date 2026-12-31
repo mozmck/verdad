@@ -6582,7 +6582,9 @@ std::string SwordManager::getMorphDefinition(const std::string& morphCode) {
 
     const auto define = [this](const std::string& code) -> std::string {
         std::string fallbackWithoutCjk;
-        for (const char* lexName : {"Robinson", "Packard", "OSHM"}) {
+        // StrongsMorph has the numbers that the KJV uses for Hebrew verbs. It is
+        // built by tools/build_hebrew_verb_codes.py.
+        for (const char* lexName : {"Robinson", "Packard", "OSHM", "StrongsMorph"}) {
             const std::string text =
                 readMorphLexiconEntry(getModule(lexName), code);
             if (text.empty()) continue;

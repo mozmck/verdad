@@ -28,6 +28,24 @@ tools/publish_modules.py --remove TR1894_es --upload
 
 People who have installed it keep it.
 
+## StrongsMorph: the Hebrew verb codes of the KJV
+
+The King James Version from CrossWire marks Hebrew verbs with numbers such as `TH8799`.
+`StrongsMorph` explains them ("Stem: Qal · Mood: Imperfect"), and Verdad shows that in the
+preview when the module is installed. Build it with the SWORD utilities installed:
+
+```bash
+tools/build_hebrew_verb_codes.py
+```
+
+The result is in `tools/data/hebrew-verb-codes/sword`, which isn't in Git. The stem and mood
+of each code are in `tools/hebrew_verb_codes.tsv`, and the explanations are in the script.
+Raise `VERSION` there when either changes.
+
+The numbers are the Bible Foundation's. The table was compared with the entries of CrossWire's
+`ChitStrongsHebrew`, with studybible.info where those disagree with themselves (`TH8681`,
+`TH8753` and `TH8786`), and with how often the KJV has each code.
+
 ## What the script checks
 
 - **The version.** Programs offer an update only if `Version` in the `.conf` file went up.

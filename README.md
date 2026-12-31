@@ -324,7 +324,8 @@ pretend service, so they need no key and cost nothing. The test of the review pa
 (`review-server`) is built when PHP 8.1 or newer is found. The Python tests cover
 the Spanish and German Apertium morphology importers
 (`spanish-morphology-importer`, `german-morphology-importer`), the Greek source
-text importer (`greek-source-importer`), the translations of the review page
+text importer (`greek-source-importer`), the Hebrew verb code module
+(`hebrew-verb-codes`), the translations of the review page
 (`review-page-texts`), of Verdad's own windows (`ui-translations`, with the C++
 test `translations`), and of the help pages (`help-pages`), the semantic pack
 builder (`semantic-pack-builder`), publishing modules (`publish-modules`), and the
