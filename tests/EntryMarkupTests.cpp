@@ -202,6 +202,11 @@ int main() {
             module.setKey(headword);
             module.setEntry((std::string("<entryFree>entry ") + headword + "</entryFree>").c_str());
         }
+        module.setKey("ΕΙΔΟΝ");
+        module.setEntry("<entryFree>from <ref><foreign xml:lang=\"grc\">ὁράω</foreign></ref>, "
+                        "<ref target=\"λόγος\"><foreign xml:lang=\"grc\">λόγος</foreign></ref>, "
+                        "<ref osisRef=\"John.1.1\"><hi rend=\"italic\">Jo</hi> 1:1</ref>, "
+                        "<ref osisRef=\"John.1.2\">1:2</ref>, <ref>plain</ref>.</entryFree>");
     }
     addConfig(library, "OSHM", "DataPath=./modules/morph/oshm\nModDrv=RawLD\n", "TEI");
     writeSharedKeyLexicon((morph / "oshm").string(), {
@@ -311,6 +316,18 @@ int main() {
                "shows each kind of label once", labels);
         expect(gloss.find("<span class=\"sense-label\">Qal.</span>") != std::string::npos,
                "marks the label for the style sheet", gloss);
+
+        const std::string references = sword.getDictionaryEntry("GreekWords", "ΕΙΔΟΝ");
+        const std::string readable = lines(references);
+        expect(readable.find("from ὁράω, λόγος, Jo 1:1, 1:2, plain.") != std::string::npos,
+               "shows the words of references that have markup", readable);
+        const auto count = [&references](const std::string& text) {
+            size_t found = 0;
+            for (size_t at = 0; (at = references.find(text, at)) != std::string::npos; ++at) ++found;
+            return found;
+        };
+        expect(count("<a ") == 3 && count("</a>") == 3,
+               "links only the references that have a target", references);
 
         // What is asked for, and the headword of the entry that it opens.
         const std::pair<const char*, const char*> headwords[] = {

@@ -1060,6 +1060,56 @@ std::string withSenseLabels(const std::string& html) {
     return out;
 }
 
+/// SWORD drops the text of a TEI reference that has markup of its own, as in
+/// "contr. from <ref><foreign>ἐάν</foreign></ref>", and closes a link that it never
+/// opened if there is no target. This takes out the markup inside a link, and the
+/// reference tags around a text that links to nothing.
+std::string withReadableReferences(const std::string& tei) {
+    static const std::string refStart = "<ref";
+    static const std::string refEnd = "</ref>";
+
+    std::string out;
+    size_t cursor = 0;
+    while (true) {
+        const size_t start = tei.find(refStart, cursor);
+        if (start == std::string::npos) break;
+        const size_t tagEnd = tei.find('>', start);
+        if (tagEnd == std::string::npos) break;
+
+        const char next = tei[start + refStart.size()];
+        const bool isReference =
+            next == '>' || std::isspace(static_cast<unsigned char>(next));
+        const size_t end = tei.find(refEnd, tagEnd);
+        if (!isReference || tei[tagEnd - 1] == '/' || end == std::string::npos) {
+            out.append(tei, cursor, tagEnd + 1 - cursor);
+            cursor = tagEnd + 1;
+            continue;
+        }
+
+        out.append(tei, cursor, start - cursor);
+        const std::string tag = tei.substr(start, tagEnd + 1 - start);
+        const std::string text = tei.substr(tagEnd + 1, end - tagEnd - 1);
+        const sword::XMLTag reference(tag.c_str());
+        const char* passage = reference.getAttribute("osisRef");
+        const char* target = passage ? passage : reference.getAttribute("target");
+        if (target && *target) {
+            out += tag;
+            bool inTag = false;
+            for (const char c : text) {
+                if (c == '<') inTag = true;
+                if (!inTag) out += c;
+                if (c == '>') inTag = false;
+            }
+            out += refEnd;
+        } else {
+            out += text;
+        }
+        cursor = end + refEnd.size();
+    }
+    out.append(tei, cursor, std::string::npos);
+    return out;
+}
+
 std::string renderLexiconEntryHtml(sword::SWModule* lex,
                                    const std::string& requestedKey,
                                    const std::string& lookupKey,
@@ -1071,6 +1121,11 @@ std::string renderLexiconEntryHtml(sword::SWModule* lex,
 
     std::string html = std::string(lex->renderText().c_str());
     if (lex->popError()) return "";
+    if (lex->getMarkup() == sword::FMT_TEI) {
+        const std::string raw = lex->getRawEntry();
+        const std::string readable = withReadableReferences(raw);
+        if (readable != raw) html = lex->renderText(readable.c_str()).c_str();
+    }
 
     const char* resolvedKey = lex->getKeyText();
     if (!resolvedKey || !lexiconEntryMatchesRequest(requestedKey, resolvedKey)) {
