@@ -173,6 +173,7 @@ int main() {
         {"HebrewCodes", "Feature=HebrewParse\n"},
         {"PlainHebrew", ""},
         {"Webster", ""},
+        {"GreekWords", ""},
     };
     for (const auto& [name, feature] : lexicons) {
         addConfig(library, name,
@@ -194,6 +195,13 @@ int main() {
                         "<sense n=\"II\">roman</sense><sense n=\"2. \">period</sense>"
                         "<sense n=\"(b) \">brackets</sense><sense>plain</sense>"
                         "<sense n=\"3\">... dots</sense></entryFree>");
+    }
+    {
+        sword::RawLD module((morph / "GreekWords").string().c_str());
+        for (const char* headword : {"00001", "ΛΌΓΟΣ", "ΔΈΩ", "ΔΈΩ_2", "ἌΝ_1", "ἌΝ_2", "TH0002"}) {
+            module.setKey(headword);
+            module.setEntry((std::string("<entryFree>entry ") + headword + "</entryFree>").c_str());
+        }
     }
     addConfig(library, "OSHM", "DataPath=./modules/morph/oshm\nModDrv=RawLD\n", "TEI");
     writeSharedKeyLexicon((morph / "oshm").string(), {
@@ -280,7 +288,7 @@ int main() {
             if (module.isGreekLexicon) greek += module.name + ' ';
             if (module.isHebrewLexicon) hebrew += module.name + ' ';
         }
-        expect(greek == "GreekHebrew StrongsGreek ", "finds the Greek lexicons", greek);
+        expect(greek == "GreekHebrew GreekWords StrongsGreek ", "finds the Greek lexicons", greek);
         expect(hebrew == "BDBGlosses_Strongs PlainHebrew ", "finds the Hebrew lexicons", hebrew);
         const std::string gloss =
             sword.getStrongsDefinition("H07121", {"BDBGlosses_Strongs"}, true);
@@ -303,6 +311,22 @@ int main() {
                "shows each kind of label once", labels);
         expect(gloss.find("<span class=\"sense-label\">Qal.</span>") != std::string::npos,
                "marks the label for the style sheet", gloss);
+
+        // What is asked for, and the headword of the entry that it opens.
+        const std::pair<const char*, const char*> headwords[] = {
+            {"ἌΝ_1", "ἌΝ_1"}, {"ἌΝ_2", "ἌΝ_2"}, {"ΔΈΩ_2", "ΔΈΩ_2"}, {"ΔΈΩ", "ΔΈΩ"},
+            {"λόγος", "ΛΌΓΟΣ"}, {"ἄν", "ἌΝ_1"}, {"ἄν_2", "ἌΝ_2"}, {"δέω", "ΔΈΩ"},
+            {"TH0002", "TH0002"}, {"G1", "00001"}, {"1", "00001"}, {"Strong's G0001", "00001"},
+            {"G2", ""}, {"H0002", ""}, {"ἌΝ_3", ""}, {"λόγο", ""},
+        };
+        for (const auto& [asked, headword] : headwords) {
+            std::string found;
+            const std::string html = sword.getDictionaryEntry("GreekWords", asked, &found);
+            const bool right = *headword
+                ? found == headword && html.find(std::string("entry ") + headword + "<") != std::string::npos
+                : found.empty() && html.find("entry-key") == std::string::npos;
+            expect(right, std::string("opens the headword asked for: ") + asked, found + ' ' + html);
+        }
 
         // SWORD starts from the entry it found last, so the order matters.
         const std::pair<const char*, const char*> verbs[] = {

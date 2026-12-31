@@ -861,8 +861,18 @@ std::string normalizeStrongsKey(const std::string& strongsNumber) {
     return key;
 }
 
+/// The Strong's number that a headword is, or nothing for a headword that only has
+/// a digit in it, such as "ἌΝ_1" or "V-2AAI-3S".
+std::string strongsKeyFromHeadword(const std::string& headword) {
+    static const std::regex wholeRe(R"(\s*(?:strong'?s\s*:?\s*)?([HG]?\d+[A-Z]?)\s*)",
+                                    std::regex::icase);
+    std::smatch match;
+    if (!std::regex_match(headword, match, wholeRe)) return "";
+    return normalizeStrongsKey(match[1].str());
+}
+
 std::string canonicalLexKey(const std::string& keyText) {
-    std::string key = normalizeStrongsKey(keyText);
+    std::string key = strongsKeyFromHeadword(keyText);
     if (key.empty()) return key;
 
     size_t i = 0;
@@ -989,15 +999,16 @@ std::string toLowerAscii(const std::string& s) {
 
 bool lexiconEntryMatchesRequest(const std::string& requestedKey,
                                 const std::string& resolvedKey) {
-    std::string strongKey = normalizeStrongsKey(requestedKey);
+    std::string strongKey = strongsKeyFromHeadword(requestedKey);
     if (!strongKey.empty()) {
         return keyMatchesRequest(strongKey, resolvedKey);
     }
 
-    std::string requested = toLowerAscii(trimCopy(requestedKey));
-    std::string resolved = toLowerAscii(trimCopy(resolvedKey));
-    if (requested.empty() || resolved.empty()) return false;
-    return requested == resolved;
+    // SWORD keeps headwords in capitals, also those in Greek.
+    sword::SWBuf requested = trimCopy(requestedKey).c_str();
+    sword::SWBuf resolved = trimCopy(resolvedKey).c_str();
+    if (!requested.length() || !resolved.length()) return false;
+    return requested.toUpper() == resolved.toUpper();
 }
 
 /// SWORD leaves the label of a sense, such as "2" or "Qal", in an attribute, where
@@ -5766,24 +5777,21 @@ std::string SwordManager::getDictionaryEntry(const std::string& moduleName,
     std::string displayKey = requestedKey;
     std::string text;
 
-    std::string normalizedStrong = normalizeStrongsKey(requestedKey);
+    const std::string strongKey = strongsKeyFromHeadword(requestedKey);
     std::vector<std::string> lookupKeys;
-    if (!normalizedStrong.empty()) {
-        displayKey = normalizedStrong;
-        char prefix = strongPrefixFromKey(normalizedStrong);
-        lookupKeys = strongLookupKeys(normalizedStrong, prefix);
+    if (!strongKey.empty()) {
+        displayKey = strongKey;
+        lookupKeys = strongLookupKeys(strongKey, strongPrefixFromKey(strongKey));
     } else if (!requestedKey.empty()) {
-        lookupKeys.push_back(requestedKey);
+        // Words that are spelled alike can have a number each, as in "ἌΝ_1".
+        lookupKeys = {requestedKey, requestedKey + "_1"};
     }
 
     std::string resolvedKey;
     for (const auto& lookupKey : lookupKeys) {
-        text = renderLexiconEntryHtml(mod, requestedKey, lookupKey, &resolvedKey);
+        text = renderLexiconEntryHtml(mod, strongKey.empty() ? lookupKey : requestedKey,
+                                      lookupKey, &resolvedKey);
         if (!text.empty()) break;
-    }
-
-    if (text.empty() && !requestedKey.empty() && lookupKeys.empty()) {
-        text = renderLexiconEntryHtml(mod, requestedKey, requestedKey, &resolvedKey);
     }
 
     if (!resolvedKey.empty()) {
