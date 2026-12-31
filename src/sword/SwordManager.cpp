@@ -1038,6 +1038,20 @@ bool containsNoCase(const std::string& haystack, const std::string& needle) {
     return false;
 }
 
+/// Whether a dictionary explains the Strong's numbers of a language. The config
+/// says so with a feature. The name only tells for a module without any, as names
+/// also match glossaries and lists of morphology codes.
+bool isStrongsLexicon(sword::SWModule* mod, const ModuleInfo& info,
+                      const char* feature, const std::string& language) {
+    if (info.type != "Lexicons / Dictionaries") return false;
+    if (!moduleConfigEntry(mod, "Feature").empty()) {
+        return moduleHasFeature(mod, feature);
+    }
+    return containsNoCase(info.name, language) ||
+           containsNoCase(info.description, language) ||
+           info.name == (language == "Greek" ? "Thayer" : "TWOT");
+}
+
 size_t findNoCase(const std::string& haystack,
                   const std::string& needle,
                   size_t start = 0) {
@@ -7327,6 +7341,8 @@ ModuleInfo SwordManager::buildModuleInfo(sword::SWModule* mod) const {
     info.hasMorph = std::find(info.featureLabels.begin(),
                               info.featureLabels.end(),
                               "Morphological tags") != info.featureLabels.end();
+    info.isGreekLexicon = isStrongsLexicon(mod, info, "GreekDef", "Greek");
+    info.isHebrewLexicon = isStrongsLexicon(mod, info, "HebrewDef", "Hebrew");
 
     return info;
 }

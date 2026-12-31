@@ -165,6 +165,25 @@ int main() {
 
     // SWORD writes only one entry for a key, so the two verb stems that share
     // one in OSHM are added to the index by hand.
+    // The config tells which language a lexicon is for, whatever its name says.
+    const std::pair<const char*, const char*> lexicons[] = {
+        {"BDBGlosses_Strongs", "Feature=HebrewDef\n"},
+        {"GreekHebrew", "Feature=GreekDef\n"},
+        {"HebrewCodes", "Feature=HebrewParse\n"},
+        {"PlainHebrew", ""},
+        {"Webster", ""},
+    };
+    for (const auto& [name, feature] : lexicons) {
+        addConfig(library, name,
+                  std::string("DataPath=./modules/morph/") + name + "\nModDrv=RawLD\n" + feature,
+                  "TEI");
+        sword::RawLD::createModule((morph / name).string().c_str());
+    }
+    {
+        sword::RawLD module((morph / "BDBGlosses_Strongs").string().c_str());
+        module.setKey("H7121");
+        module.setEntry("<entryFree n=\"H7121\"><hi rend=\"italic\">proclaim</hi></entryFree>");
+    }
     addConfig(library, "OSHM", "DataPath=./modules/morph/oshm\nModDrv=RawLD\n", "TEI");
     writeSharedKeyLexicon((morph / "oshm").string(), {
         {"HVHP3MS", R"(<entryFree n="HVhp3ms"> Hebrew: Verb hiphil perfect</entryFree>)"},
@@ -244,6 +263,18 @@ int main() {
                        word.find("@@@@") == std::string::npos,
                    "an entry without a definition shows its word but not the mark", word);
         }
+
+        std::string greek, hebrew;
+        for (const verdad::ModuleInfo& module : sword.getDictionaryModules()) {
+            if (module.isGreekLexicon) greek += module.name + ' ';
+            if (module.isHebrewLexicon) hebrew += module.name + ' ';
+        }
+        expect(greek == "GreekHebrew StrongsGreek ", "finds the Greek lexicons", greek);
+        expect(hebrew == "BDBGlosses_Strongs PlainHebrew ", "finds the Hebrew lexicons", hebrew);
+        const std::string gloss =
+            sword.getStrongsDefinition("H07121", {"BDBGlosses_Strongs"}, true);
+        expect(gloss.find("proclaim") != std::string::npos,
+               "reads a lexicon whose keys start with the letter", gloss);
 
         // SWORD starts from the entry it found last, so the order matters.
         const std::pair<const char*, const char*> stems[] = {

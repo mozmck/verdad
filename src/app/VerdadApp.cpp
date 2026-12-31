@@ -367,37 +367,17 @@ bool containsNoCase(const std::string& haystack, const std::string& needle) {
     return false;
 }
 
-bool isGreekPreviewDictionary(const ModuleInfo& mod) {
-    if (mod.name == "StrongsGreek" ||
-        mod.name == "StrongsRealGreek" ||
-        mod.name == "Thayer") {
-        return true;
-    }
+/// Whether a dictionary belongs to Greek or Hebrew study, so that its keys are not
+/// words to look up. This also covers glossaries and lists of morphology codes.
+bool isStrongsKeyedDictionary(const ModuleInfo& mod) {
+    if (mod.isGreekLexicon || mod.isHebrewLexicon) return true;
 
     return containsNoCase(mod.name, "Greek") ||
-           containsNoCase(mod.description, "Greek");
-}
-
-bool isHebrewPreviewDictionary(const ModuleInfo& mod) {
-    if (mod.name == "StrongsHebrew" ||
-        mod.name == "StrongsRealHebrew" ||
-        mod.name == "TWOT") {
-        return true;
-    }
-
-    return containsNoCase(mod.name, "Hebrew") ||
-           containsNoCase(mod.description, "Hebrew");
-}
-
-bool isStrongsKeyedDictionary(const ModuleInfo& mod) {
-    if (isGreekPreviewDictionary(mod) || isHebrewPreviewDictionary(mod)) {
-        return true;
-    }
-
-    return containsNoCase(mod.name, "Strong") ||
-           containsNoCase(mod.description, "Strong's") ||
-           mod.name == "TWOT" ||
-           mod.name == "Thayer";
+           containsNoCase(mod.description, "Greek") ||
+           containsNoCase(mod.name, "Hebrew") ||
+           containsNoCase(mod.description, "Hebrew") ||
+           containsNoCase(mod.name, "Strong") ||
+           containsNoCase(mod.description, "Strong's");
 }
 
 bool hasDictionaryModuleName(const std::vector<ModuleInfo>& modules,
@@ -1867,14 +1847,10 @@ std::vector<std::string> VerdadApp::strongsDictionaryModules(char strongPrefix) 
     for (const auto& mod : swordManager().getDictionaryModules()) {
         if (mod.name.empty()) continue;
 
-        bool include = false;
-        if (prefix == 'G') {
-            include = isGreekPreviewDictionary(mod);
-        } else if (prefix == 'H') {
-            include = isHebrewPreviewDictionary(mod);
+        if ((prefix == 'G' && mod.isGreekLexicon) ||
+            (prefix == 'H' && mod.isHebrewLexicon)) {
+            names.push_back(mod.name);
         }
-
-        if (include) names.push_back(mod.name);
     }
 
     return names;

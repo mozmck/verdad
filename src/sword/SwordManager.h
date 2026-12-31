@@ -43,6 +43,8 @@ struct ModuleInfo {
     std::vector<std::string> featureLabels;
     bool hasStrongs = false;
     bool hasMorph = false;
+    bool isGreekLexicon = false;  // Dictionary for Greek Strong's numbers
+    bool isHebrewLexicon = false; // Dictionary for Hebrew Strong's numbers
 };
 
 inline std::string searchResourceTypeTokenForModuleType(const std::string& type) {
