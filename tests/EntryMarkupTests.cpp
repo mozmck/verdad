@@ -24,10 +24,12 @@ void expect(bool condition, const std::string& description, const std::string& h
     ++failures;
 }
 
-void addConfig(const fs::path& library, const std::string& name, const std::string& entries) {
+void addConfig(const fs::path& library, const std::string& name,
+                const std::string& entries, const std::string& sourceType = "OSIS") {
     fs::create_directories(library / "mods.d");
     std::ofstream(library / "mods.d" / (name + ".conf"))
-        << '[' << name << "]\nSourceType=OSIS\nEncoding=UTF-8\nLang=en\nDescription=" << name
+        << '[' << name << "]\nSourceType=" << sourceType
+        << "\nEncoding=UTF-8\nLang=en\nDescription=" << name
         << '\n' << entries;
 }
 
@@ -67,8 +69,10 @@ int main() {
     const fs::path library = home / ".sword";
     const fs::path notes = library / "modules" / "notes";
     const fs::path days = library / "modules" / "days";
+    const fs::path morph = library / "modules" / "morph";
     fs::create_directories(notes);
     fs::create_directories(days);
+    fs::create_directories(morph);
     setenv("HOME", home.c_str(), 1);
     setenv("SWORD_PATH", library.c_str(), 1);
 
@@ -95,6 +99,20 @@ int main() {
         module.setEntry(R"(<div type="section">Morning</div> <reference osisRef="Josh.5.12">Josh 5:12</reference>)");
     }
 
+    addConfig(library, "Robinson", "DataPath=./modules/morph/robinson\nModDrv=RawLD\n",
+               "TEI");
+    const std::string morphPath = (morph / "robinson").string();
+    sword::RawLD::createModule(morphPath.c_str());
+    {
+        sword::RawLD module(morphPath.c_str());
+        module.setKey("V-RAI-3P");
+        module.setEntry(R"(<entryFree sortKey="V-RAI-3P"> <title><hi rend="bold">V-RAI-3P</hi></title> <def> <hi rend="italic">Part of Speech</hi>: Verb<lb/><hi rend="italic">Tense</hi>: peRfect<lb/><hi rend="italic">Voice</hi>: Active<lb/><hi rend="italic">Mood</hi>: Indicative<lb/><hi rend="italic">Person</hi>: third<lb/><hi rend="italic">Number</hi>: Plural </def> </entryFree>)");
+        module.setKey("A-GPM");
+        module.setEntry(R"(<entryFree sortKey="A-GPM"> <title><hi rend="bold">A-GPM</hi></title> <def> <hi rend="italic">Part of Speech</hi>: Adjective<lb/><hi rend="italic">Case</hi>: Genitive<lb/><hi rend="italic">Number</hi>: Plural<lb/><hi rend="italic">Gender</hi>: Masculine </def> </entryFree>)");
+        module.setKey("VZ-AAI3P");
+        module.setEntry(R"(<entryFree sortKey="VZ-AAI3P"> <title><hi rend="bold">VZ-AAI3P</hi></title> <def><lb/><hi rend="italic">Part of speech:</hi> verb  <lb/><hi rend="italic">Mood:</hi> indicative </def> </entryFree>)");
+    }
+
     {
         verdad::SwordManager sword;
         const bool ready = sword.initialize();
@@ -119,6 +137,23 @@ int main() {
         expect(day.find("Josh 5:12") != std::string::npos, "shows the devotional", day);
         expect(wrapsRestOfPage(day, "<div class=\"dictionary daily-devotion\">"),
                "the devotional stays inside its block", day);
+
+        const std::string morphText = sword.getMorphDefinition("V-RAI-3P");
+        expect(morphText ==
+                   "V-RAI-3P Part of Speech: Verb · Tense: peRfect · "
+                   "Voice: Active · Mood: Indicative · Person: third · Number: Plural",
+               "separates morphology fields in a TEI lexicon entry", morphText);
+
+        const std::string adjectiveText = sword.getMorphDefinition("A-GPM");
+        expect(adjectiveText ==
+                   "A-GPM Part of Speech: Adjective · Case: Genitive · "
+                   "Number: Plural · Gender: Masculine",
+               "finds a morphology code that has no digits", adjectiveText);
+
+        const std::string packardText = sword.getMorphDefinition("VZ-AAI3P");
+        expect(packardText ==
+                   "VZ-AAI3P · Part of speech: verb · Mood: indicative",
+               "finds a morphology code with digits after a letter", packardText);
     }
 
     std::error_code ignored;

@@ -1974,6 +1974,86 @@ std::string collapseWhitespaceCopy(const std::string& text) {
     return trimCopy(out);
 }
 
+/// Turn SWORD's rendered morphology markup into one line with the fields
+/// apart. The plain-text TEI filter drops <lb/> tags, which runs Robinson's
+/// fields together ("VerbTense: peRfect"); each line break becomes a
+/// middle dot surrounded by spaces.
+std::string morphologyDefinitionText(const std::string& html) {
+    std::string text;
+    text.reserve(html.size());
+    for (size_t i = 0; i < html.size();) {
+        if (html[i] != '<') {
+            text.push_back(html[i++]);
+            continue;
+        }
+        const size_t end = html.find('>', i + 1);
+        if (end == std::string::npos) {
+            text.push_back(html[i++]);
+            continue;
+        }
+        size_t nameStart = i + 1;
+        if (nameStart < end && html[nameStart] == '/') ++nameStart;
+        size_t nameEnd = nameStart;
+        while (nameEnd < end &&
+               std::isalpha(static_cast<unsigned char>(html[nameEnd]))) {
+            ++nameEnd;
+        }
+        const std::string name =
+            toLowerAscii(html.substr(nameStart, nameEnd - nameStart));
+        const bool closing = i + 1 < end && html[i + 1] == '/';
+        if (!closing && (name == "br" || name == "lb")) {
+            text.push_back('\n');
+        }
+        i = end + 1;
+    }
+
+    text = decodeHtmlEntities(text);
+
+    std::string out;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        const size_t end = text.find('\n', pos);
+        const std::string field = collapseWhitespaceCopy(
+            text.substr(pos, end == std::string::npos
+                                 ? std::string::npos
+                                 : end - pos));
+        if (!field.empty()) {
+            if (!out.empty()) out += " \xC2\xB7 ";
+            out += field;
+        }
+        if (end == std::string::npos) break;
+        pos = end + 1;
+    }
+    return out;
+}
+
+/// Morphology codes are not Strong's numbers: "A-GPM" and "CONJ" have no
+/// digits, and "VZ-AAI3P" has digits after a letter. Comparing them directly
+/// keeps the Strong's normalization from rejecting valid morphology keys.
+bool morphKeyMatchesRequest(const std::string& requestedKey,
+                              const std::string& resolvedKey) {
+    const std::string requested = toLowerAscii(trimCopy(requestedKey));
+    if (requested.empty()) return false;
+    return requested == toLowerAscii(trimCopy(resolvedKey));
+}
+
+/// Like readLexiconEntry, but keeps the breaks between morphology fields.
+std::string readMorphLexiconEntry(sword::SWModule* lex,
+                                   const std::string& key) {
+    if (!lex || key.empty()) return "";
+
+    lex->setKey(key.c_str());
+    if (lex->popError()) return "";
+
+    const std::string html = std::string(lex->renderText().c_str());
+    if (lex->popError()) return "";
+
+    const char* resolvedKey = lex->getKeyText();
+    if (!resolvedKey || !morphKeyMatchesRequest(key, resolvedKey)) return "";
+
+    return morphologyDefinitionText(html);
+}
+
 struct HtmlWordToken {
     std::string text;
     size_t start = 0;
@@ -6489,7 +6569,7 @@ std::string SwordManager::getMorphDefinition(const std::string& morphCode) {
     for (const auto& lexName : morphLexicons) {
         sword::SWModule* lex = getModule(lexName);
         if (lex) {
-            std::string text = readLexiconEntry(lex, key);
+            std::string text = readMorphLexiconEntry(lex, key);
             if (text.empty()) continue;
             if (!containsCjkText(text)) return text;
             if (fallbackWithoutCjk.empty()) {
