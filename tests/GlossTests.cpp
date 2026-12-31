@@ -165,6 +165,15 @@ void testModules(const verdad::SwordManager& sword) {
     expect(!sword.moduleHasTransliterations("Glossed"),
            "a module without OSISXlit has no transliterations");
 }
+
+void testTenseNumbers(verdad::SwordManager& sword) {
+    const std::string html = sword.getChapterText("TenseNumbers", "John", 1, false, 0, {});
+    expectContains(html, R"(<span class="w" data-strong="G1080" data-morph="V-AAI-3S G5656">)",
+                   "a Greek tense number is not one of the word's Strong's numbers");
+    expectContains(html, R"(<span class="w" data-strong="H0559" data-morph="TH8799">)",
+                   "a Hebrew tense number is not one of the word's Strong's numbers");
+    expectMissing(html, "strongs:8799", "a tense number has no Strong's link");
+}
 }
 
 int main() {
@@ -193,6 +202,12 @@ int main() {
     addModule(library, "OldName", "GlobalOptionFilter=OSISRuby\n", {});
     addModule(library, "Plain", strongs, {{"John 1:1", R"(<w lemma="strong:G3588">ὁ</w>)"}});
 
+    addModule(library, "TenseNumbers", strongs, {
+        {"John 1:1",
+         R"(<w lemma="strong:G1080" morph="robinson:V-AAI-3S strongsMorph:G5656">ἐγέννησεν</w> )"
+         R"(<w lemma="strong:H0559" morph="strongMorph:TH8799">said</w>)"},
+    });
+
     // Use only the modules above, never the ones installed on this computer.
     setenv("HOME", home.c_str(), 1);
     setenv("SWORD_PATH", library.c_str(), 1);
@@ -204,6 +219,7 @@ int main() {
         testCopiedText(sword);
         testTransliterations(sword);
         testModules(sword);
+        testTenseNumbers(sword);
     }
 
     std::error_code ignored;

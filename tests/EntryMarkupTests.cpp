@@ -139,6 +139,18 @@ int main() {
         module.setEntry(R"(<entryFree sortKey="G5656"> <title><hi rend="bold">G5656</hi></title> <def> <ref target="V-AAI">V-AAI</ref> </def> </entryFree>)");
     }
 
+    addConfig(library, "StrongsGreek",
+              "DataPath=./modules/morph/strongsgreek\nModDrv=RawLD\nFeature=GreekDef\n", "TEI");
+    const std::string strongsPath = (morph / "strongsgreek").string();
+    sword::RawLD::createModule(strongsPath.c_str());
+    {
+        sword::RawLD module(strongsPath.c_str());
+        module.setKey("00031A");
+        module.setEntry(R"(<entryFree n="0031a"> <orth>ἀγγέλλω</orth><lb/> <orth rend="bold" type="trans">ajggevllw</orth> <def> @@@@0031a </def> </entryFree>)");
+        module.setKey("05656");
+        module.setEntry(R"(<entryFree n="5656"> <def> @@@@5656 </def> </entryFree>)");
+    }
+
     // SWORD writes only one entry for a key, so the two verb stems that share
     // one in OSHM are added to the index by hand.
     addConfig(library, "OSHM", "DataPath=./modules/morph/oshm\nModDrv=RawLD\n", "TEI");
@@ -205,6 +217,16 @@ int main() {
 
         const std::string unknown = sword.getMorphDefinition("NO-SUCH A-GPM");
         expect(unknown == adjectiveText, "skips a code that no lexicon has", unknown);
+
+        for (const bool asHtml : {false, true}) {
+            const std::string empty = sword.getStrongsDefinition("G5656", {}, asHtml);
+            expect(empty.empty(), "an entry with only a mark has no definition", empty);
+
+            const std::string word = sword.getStrongsDefinition("G0031a", {}, asHtml);
+            expect(word.find("ἀγγέλλω") != std::string::npos &&
+                       word.find("@@@@") == std::string::npos,
+                   "an entry without a definition shows its word but not the mark", word);
+        }
 
         // SWORD starts from the entry it found last, so the order matters.
         const std::pair<const char*, const char*> stems[] = {

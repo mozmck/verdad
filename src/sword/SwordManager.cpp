@@ -813,6 +813,20 @@ std::string stripCjkText(const std::string& s) {
     return trimCopy(out);
 }
 
+/// StrongsGreek marks the entries that have no definition with their number,
+/// as in "@@@@5656". Leave that mark out.
+std::string withoutMissingEntryMark(const std::string& text) {
+    static const std::regex markRe(R"(\s*@@@@\d+[A-Za-z]?)");
+    return std::regex_replace(text, markRe, "");
+}
+
+/// True when there is more than a number and punctuation in the text.
+bool hasLetters(const std::string& text) {
+    return std::any_of(text.begin(), text.end(), [](unsigned char c) {
+        return c >= 0x80 || std::isalpha(c);
+    });
+}
+
 std::string cleanupLexiconText(const std::string& s) {
     // Preserve full lexicon payload; only trim outer whitespace.
     return trimCopy(s);
@@ -954,7 +968,9 @@ std::string readLexiconEntry(sword::SWModule* lex, const std::string& key) {
     const char* resolvedKey = lex->getKeyText();
     if (!resolvedKey || !keyMatchesRequest(key, resolvedKey)) return "";
 
-    return cleanupLexiconText(copySwordText(lex->stripText()));
+    const std::string text = cleanupLexiconText(
+        withoutMissingEntryMark(copySwordText(lex->stripText())));
+    return hasLetters(text) ? text : "";
 }
 
 char toLowerAsciiChar(char c) {
@@ -1002,7 +1018,7 @@ std::string renderLexiconEntryHtml(sword::SWModule* lex,
     }
 
     if (resolvedKeyOut) *resolvedKeyOut = resolvedKey;
-    return html;
+    return withoutMissingEntryMark(html);
 }
 
 bool containsNoCase(const std::string& haystack, const std::string& needle) {
@@ -2793,7 +2809,9 @@ bool parseSmallBlockMeta(const std::string& block, HoverMeta& meta) {
         pos = aEnd + 1;
     }
 
-    if (marker && meta.strong.empty()) {
+    // The text of a morph link can be a tense number, "(G5656)" or "(8799)",
+    // which is not the Strong's number of a word.
+    if (marker && meta.strong.empty() && meta.morph.empty()) {
         std::string token = firstStrongTokenFromText(stripTags(block));
         if (!token.empty()) addStrongToken(meta, token);
     }
