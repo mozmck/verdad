@@ -1979,50 +1979,16 @@ std::string collapseWhitespaceCopy(const std::string& text) {
 /// fields together ("VerbTense: peRfect"); each line break becomes a
 /// middle dot surrounded by spaces.
 std::string morphologyDefinitionText(const std::string& html) {
-    std::string text;
-    text.reserve(html.size());
-    for (size_t i = 0; i < html.size();) {
-        if (html[i] != '<') {
-            text.push_back(html[i++]);
-            continue;
-        }
-        const size_t end = html.find('>', i + 1);
-        if (end == std::string::npos) {
-            text.push_back(html[i++]);
-            continue;
-        }
-        size_t nameStart = i + 1;
-        if (nameStart < end && html[nameStart] == '/') ++nameStart;
-        size_t nameEnd = nameStart;
-        while (nameEnd < end &&
-               std::isalpha(static_cast<unsigned char>(html[nameEnd]))) {
-            ++nameEnd;
-        }
-        const std::string name =
-            toLowerAscii(html.substr(nameStart, nameEnd - nameStart));
-        const bool closing = i + 1 < end && html[i + 1] == '/';
-        if (!closing && (name == "br" || name == "lb")) {
-            text.push_back('\n');
-        }
-        i = end + 1;
-    }
-
-    text = decodeHtmlEntities(text);
+    static const std::regex breakRe(R"(<br\s*/?>)", std::regex::icase);
+    std::istringstream lines(stripTags(std::regex_replace(html, breakRe, "\n")));
 
     std::string out;
-    size_t pos = 0;
-    while (pos <= text.size()) {
-        const size_t end = text.find('\n', pos);
-        const std::string field = collapseWhitespaceCopy(
-            text.substr(pos, end == std::string::npos
-                                 ? std::string::npos
-                                 : end - pos));
-        if (!field.empty()) {
-            if (!out.empty()) out += " \xC2\xB7 ";
-            out += field;
-        }
-        if (end == std::string::npos) break;
-        pos = end + 1;
+    std::string line;
+    while (std::getline(lines, line)) {
+        const std::string field = collapseWhitespaceCopy(line);
+        if (field.empty()) continue;
+        if (!out.empty()) out += " \xC2\xB7 ";
+        out += field;
     }
     return out;
 }
@@ -2037,20 +2003,59 @@ bool morphKeyMatchesRequest(const std::string& requestedKey,
     return requested == toLowerAscii(trimCopy(resolvedKey));
 }
 
+/// True for the number some Bibles add after a verb's code, as in
+/// "V-AAI-3S G5656" or "TH8804". It only names the tense, voice, and mood.
+bool isTenseNumber(const std::string& code) {
+    const size_t letters = code.size() > 1 && code[0] == 'T' ? 1 : 0;
+    if (code.size() < letters + 2 ||
+        (code[letters] != 'G' && code[letters] != 'H')) {
+        return false;
+    }
+    return code.find_first_not_of("0123456789", letters + 1) ==
+           std::string::npos;
+}
+
+/// Move the lexicon to the entry for a morphology code. SWORD keeps lexicon
+/// keys in capitals, so OSHM's "HVqp3ms" (qal) and "HVQp3ms" (qal passive) are
+/// two entries with one key, and SWORD stops at either of them. OSHM gives the
+/// exact code in the entry's n attribute.
+bool findMorphLexiconEntry(sword::SWModule* lex, const std::string& code) {
+    const auto hasKey = [&]() {
+        const char* resolvedKey = lex->getKeyText();
+        return resolvedKey && morphKeyMatchesRequest(code, resolvedKey);
+    };
+    const auto isExact = [&]() {
+        const std::string entry = lex->getRawEntry();
+        const size_t start = entry.find("<entryFree");
+        std::string exactCode;
+        return start == std::string::npos ||
+               !extractAttributeValue(entry.substr(start), "n", exactCode) ||
+               decodeHtmlEntities(exactCode) == code;
+    };
+
+    lex->setKey(code.c_str());
+    if (lex->popError()) return false;
+    (void)lex->getRawEntry();  // Moves the key to the entry that SWORD found.
+    if (lex->popError() || !hasKey()) return false;
+    if (isExact()) return true;
+
+    for (const int step : {-1, 1}) {
+        while (true) {
+            lex->increment(step);
+            if (lex->popError() || !hasKey()) break;
+            if (isExact()) return true;
+        }
+    }
+    return false;
+}
+
 /// Like readLexiconEntry, but keeps the breaks between morphology fields.
 std::string readMorphLexiconEntry(sword::SWModule* lex,
-                                   const std::string& key) {
-    if (!lex || key.empty()) return "";
+                                   const std::string& code) {
+    if (!lex || code.empty() || !findMorphLexiconEntry(lex, code)) return "";
 
-    lex->setKey(key.c_str());
+    const std::string html = lex->renderText().c_str();
     if (lex->popError()) return "";
-
-    const std::string html = std::string(lex->renderText().c_str());
-    if (lex->popError()) return "";
-
-    const char* resolvedKey = lex->getKeyText();
-    if (!resolvedKey || !morphKeyMatchesRequest(key, resolvedKey)) return "";
-
     return morphologyDefinitionText(html);
 }
 
@@ -6557,29 +6562,37 @@ std::string SwordManager::getMorphDefinition(const std::string& morphCode) {
     std::lock_guard<std::mutex> lock(mutex_);
     if (!mgr_) return "";
 
-    std::string key = trimCopy(morphCode);
-    if (key.empty()) return "";
-
-    std::string fallbackWithoutCjk;
-    // Try morphology lexicons
-    std::vector<std::string> morphLexicons = {
-        "Robinson", "Packard", "OSHM"
-    };
-
-    for (const auto& lexName : morphLexicons) {
-        sword::SWModule* lex = getModule(lexName);
-        if (lex) {
-            std::string text = readMorphLexiconEntry(lex, key);
+    const auto define = [this](const std::string& code) -> std::string {
+        std::string fallbackWithoutCjk;
+        for (const char* lexName : {"Robinson", "Packard", "OSHM"}) {
+            const std::string text =
+                readMorphLexiconEntry(getModule(lexName), code);
             if (text.empty()) continue;
             if (!containsCjkText(text)) return text;
             if (fallbackWithoutCjk.empty()) {
-                std::string stripped = stripCjkText(text);
-                if (!stripped.empty()) fallbackWithoutCjk = stripped;
+                fallbackWithoutCjk = stripCjkText(text);
             }
         }
-    }
+        return fallbackWithoutCjk;
+    };
 
-    return fallbackWithoutCjk;
+    std::vector<std::string> codes;
+    splitTokens(morphCode, ' ', codes);
+
+    // Robinson only points a tense number to a shorter code ("V-AAI"), which
+    // adds nothing after the word's full code. Show it when there is no other.
+    std::string out;
+    for (const bool tenseNumbers : {false, true}) {
+        if (!out.empty()) break;
+        for (const auto& code : codes) {
+            if (isTenseNumber(code) != tenseNumbers) continue;
+            const std::string text = define(code);
+            if (text.empty()) continue;
+            if (!out.empty()) out += '\n';
+            out += text;
+        }
+    }
+    return out;
 }
 
 std::vector<std::string> SwordManager::getBookNames(const std::string& moduleName,

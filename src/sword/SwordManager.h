@@ -355,7 +355,8 @@ public:
         const std::string& strongsNumber,
         const std::vector<std::string>& preferredLexicons = {});
 
-    /// Get morphology definition
+    /// Get the definitions of a word's morphology codes, one on each line.
+    /// @param morphCode  One code, or several with spaces between them
     std::string getMorphDefinition(const std::string& morphCode);
 
     /// Get list of book names for a module.

@@ -6,12 +6,15 @@
 #include <zipcomprs.h>
 #include <zverse.h>
 
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <random>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace fs = std::filesystem;
 
@@ -45,6 +48,27 @@ public:
         doSetText(key.getTestament(), key.getTestamentIndex(), text, -1);
     }
 };
+
+/// Writes a lexicon in which several entries can share one key, as the verb
+/// stems in OSHM do. SWORD itself replaces an entry that has the same key.
+void writeSharedKeyLexicon(
+        const std::string& path,
+        const std::vector<std::pair<std::string, std::string>>& entries) {
+    std::ofstream index(path + ".idx", std::ios::binary);
+    std::ofstream data(path + ".dat", std::ios::binary);
+    std::uint32_t start = 0;
+    const auto writeNumber = [&index](std::uint32_t value, int bytes) {
+        for (int i = 0; i < bytes; ++i) index.put(static_cast<char>(value >> (8 * i)));
+    };
+    for (const auto& [key, text] : entries) {
+        const std::string record = key + "\r\n" + text;
+        const auto size = static_cast<std::uint32_t>(record.size());
+        writeNumber(start, 4);
+        writeNumber(size, 2);
+        data << record;
+        start += size;
+    }
+}
 
 /// True when the block opened by `openTag` lasts until the end of the page and
 /// every other block is closed inside it.
@@ -111,7 +135,20 @@ int main() {
         module.setEntry(R"(<entryFree sortKey="A-GPM"> <title><hi rend="bold">A-GPM</hi></title> <def> <hi rend="italic">Part of Speech</hi>: Adjective<lb/><hi rend="italic">Case</hi>: Genitive<lb/><hi rend="italic">Number</hi>: Plural<lb/><hi rend="italic">Gender</hi>: Masculine </def> </entryFree>)");
         module.setKey("VZ-AAI3P");
         module.setEntry(R"(<entryFree sortKey="VZ-AAI3P"> <title><hi rend="bold">VZ-AAI3P</hi></title> <def><lb/><hi rend="italic">Part of speech:</hi> verb  <lb/><hi rend="italic">Mood:</hi> indicative </def> </entryFree>)");
+        module.setKey("G5656");
+        module.setEntry(R"(<entryFree sortKey="G5656"> <title><hi rend="bold">G5656</hi></title> <def> <ref target="V-AAI">V-AAI</ref> </def> </entryFree>)");
     }
+
+    // SWORD writes only one entry for a key, so the two verb stems that share
+    // one in OSHM are added to the index by hand.
+    addConfig(library, "OSHM", "DataPath=./modules/morph/oshm\nModDrv=RawLD\n", "TEI");
+    writeSharedKeyLexicon((morph / "oshm").string(), {
+        {"HVHP3MS", R"(<entryFree n="HVhp3ms"> Hebrew: Verb hiphil perfect</entryFree>)"},
+        {"HVHP3MS", R"(<entryFree n="HVHp3ms"> Hebrew: Verb hophal perfect</entryFree>)"},
+        {"HVPP3MS", R"(<entryFree n="HVpp3ms"> Hebrew: Verb piel perfect</entryFree>)"},
+        {"HVQP3MS", R"(<entryFree n="HVqp3ms"> Hebrew: Verb qal perfect</entryFree>)"},
+        {"HVQP3MS", R"(<entryFree n="HVQp3ms"> Hebrew: Verb qal passive perfect</entryFree>)"},
+    });
 
     {
         verdad::SwordManager sword;
@@ -154,6 +191,37 @@ int main() {
         expect(packardText ==
                    "VZ-AAI3P · Part of speech: verb · Mood: indicative",
                "finds a morphology code with digits after a letter", packardText);
+
+        const std::string twoCodes = sword.getMorphDefinition("A-GPM VZ-AAI3P");
+        expect(twoCodes == adjectiveText + "\n" + packardText,
+               "explains each code of a word that has two", twoCodes);
+
+        const std::string withNumber = sword.getMorphDefinition("V-RAI-3P G5656");
+        expect(withNumber == morphText,
+               "leaves out a tense number after the full code", withNumber);
+
+        const std::string numberOnly = sword.getMorphDefinition("G5656");
+        expect(numberOnly == "G5656 V-AAI", "shows a tense number that is alone", numberOnly);
+
+        const std::string unknown = sword.getMorphDefinition("NO-SUCH A-GPM");
+        expect(unknown == adjectiveText, "skips a code that no lexicon has", unknown);
+
+        // SWORD starts from the entry it found last, so the order matters.
+        const std::pair<const char*, const char*> stems[] = {
+            {"HVqp3ms", "HVqp3ms Hebrew: Verb qal perfect"},
+            {"HVQp3ms", "HVQp3ms Hebrew: Verb qal passive perfect"},
+            {"HVhp3ms", "HVhp3ms Hebrew: Verb hiphil perfect"},
+            {"HVQp3ms", "HVQp3ms Hebrew: Verb qal passive perfect"},
+            {"HVHp3ms", "HVHp3ms Hebrew: Verb hophal perfect"},
+            {"HVqp3ms", "HVqp3ms Hebrew: Verb qal perfect"},
+            {"HVhp3ms", "HVhp3ms Hebrew: Verb hiphil perfect"},
+            {"HVPp3ms", ""},
+        };
+        for (const auto& [code, definition] : stems) {
+            const std::string text = sword.getMorphDefinition(code);
+            expect(text == definition,
+                   std::string("tells Hebrew verb stems apart by case: ") + code, text);
+        }
     }
 
     std::error_code ignored;
