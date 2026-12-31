@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <random>
+#include <regex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -182,7 +183,17 @@ int main() {
     {
         sword::RawLD module((morph / "BDBGlosses_Strongs").string().c_str());
         module.setKey("H7121");
-        module.setEntry("<entryFree n=\"H7121\"><hi rend=\"italic\">proclaim</hi></entryFree>");
+        module.setEntry("<entryFree n=\"H7121\"><hi rend=\"italic\">proclaim</hi> "
+                        "<sense n=\"Qal\">.<sense n=\"1\">.  <sense n=\"a\">. cry</sense> "
+                        "<sense n=\"b\">. shout</sense></sense></sense></entryFree>");
+    }
+    {
+        sword::RawLD module((morph / "GreekHebrew").string().c_str());
+        module.setKey("G0001");
+        module.setEntry("<entryFree n=\"G0001\"><sense n=\"0\">none</sense>"
+                        "<sense n=\"II\">roman</sense><sense n=\"2. \">period</sense>"
+                        "<sense n=\"(b) \">brackets</sense><sense>plain</sense>"
+                        "<sense n=\"3\">... dots</sense></entryFree>");
     }
     addConfig(library, "OSHM", "DataPath=./modules/morph/oshm\nModDrv=RawLD\n", "TEI");
     writeSharedKeyLexicon((morph / "oshm").string(), {
@@ -276,8 +287,25 @@ int main() {
         expect(gloss.find("proclaim") != std::string::npos,
                "reads a lexicon whose keys start with the letter", gloss);
 
+        // The text of an entry as the reader sees it, with | for a line break.
+        const auto lines = [](const std::string& html) {
+            std::string text = std::regex_replace(html, std::regex("<br\\s*/?>"), "|");
+            text = std::regex_replace(text, std::regex("<[^>]*>"), "");
+            text = std::regex_replace(text, std::regex("\\s+"), " ");
+            return std::regex_replace(text, std::regex("^ | $| (?=\\|)"), "");
+        };
+        const std::string stems = lines(gloss);
+        expect(stems == "H7121proclaim|Qal. 1. a. cry|b. shout",
+               "shows the stem and the numbers of the senses", stems);
+        const std::string labels =
+            lines(sword.getStrongsDefinition("G0001", {"GreekHebrew"}, true));
+        expect(labels == "G0001|none|II. roman|2. period|(b) brackets|plain|3. ... dots",
+               "shows each kind of label once", labels);
+        expect(gloss.find("<span class=\"sense-label\">Qal.</span>") != std::string::npos,
+               "marks the label for the style sheet", gloss);
+
         // SWORD starts from the entry it found last, so the order matters.
-        const std::pair<const char*, const char*> stems[] = {
+        const std::pair<const char*, const char*> verbs[] = {
             {"HVqp3ms", "HVqp3ms Hebrew: Verb qal perfect"},
             {"HVQp3ms", "HVQp3ms Hebrew: Verb qal passive perfect"},
             {"HVhp3ms", "HVhp3ms Hebrew: Verb hiphil perfect"},
@@ -287,7 +315,7 @@ int main() {
             {"HVhp3ms", "HVhp3ms Hebrew: Verb hiphil perfect"},
             {"HVPp3ms", ""},
         };
-        for (const auto& [code, definition] : stems) {
+        for (const auto& [code, definition] : verbs) {
             const std::string text = sword.getMorphDefinition(code);
             expect(text == definition,
                    std::string("tells Hebrew verb stems apart by case: ") + code, text);

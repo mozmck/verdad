@@ -1000,6 +1000,55 @@ bool lexiconEntryMatchesRequest(const std::string& requestedKey,
     return requested == resolved;
 }
 
+/// SWORD leaves the label of a sense, such as "2" or "Qal", in an attribute, where
+/// nobody sees it. This puts it before the text. Lexicons write "1. ", "(a) ", or
+/// just "1", some with the period in the text instead, and "0" for no number.
+std::string withSenseLabels(const std::string& html) {
+    static const std::string senseStart = "<span class=\"sense\" n=\"";
+    static const std::string lineBreak = "<br/>";
+
+    std::string out;
+    size_t cursor = 0;
+    size_t labelEnd = std::string::npos; // Where the text after the last label starts
+    while (true) {
+        const size_t start = html.find(senseStart, cursor);
+        if (start == std::string::npos) break;
+        const size_t labelStart = start + senseStart.size();
+        const size_t quote = html.find('"', labelStart);
+        if (quote == std::string::npos || html.compare(quote, 2, "\">") != 0) break;
+
+        // A sense that starts right after the label of another stays on its line.
+        size_t textEnd = start;
+        if (start >= cursor + lineBreak.size() &&
+            html.compare(start - lineBreak.size(), lineBreak.size(), lineBreak) == 0 &&
+            start - lineBreak.size() == labelEnd) {
+            textEnd = labelEnd;
+        }
+        out.append(html, cursor, textEnd - cursor);
+        out.append(html, start, quote + 2 - start);
+        cursor = quote + 2;
+
+        std::string label = trimCopy(html.substr(labelStart, quote - labelStart));
+        if (label.empty() || label == "0") continue;
+
+        const auto skipSpaces = [&html](size_t pos) {
+            while (pos < html.size() && std::isspace(static_cast<unsigned char>(html[pos]))) ++pos;
+            return pos;
+        };
+        size_t text = skipSpaces(cursor);
+        if (label.back() != '.' && label.back() != ')') {
+            label += '.';
+            if (html.compare(text, 1, ".") == 0 && html.compare(text, 2, "..") != 0) {
+                text = skipSpaces(text + 1);
+            }
+        }
+        out += "<span class=\"sense-label\">" + label + "</span> ";
+        cursor = labelEnd = text;
+    }
+    out.append(html, cursor, std::string::npos);
+    return out;
+}
+
 std::string renderLexiconEntryHtml(sword::SWModule* lex,
                                    const std::string& requestedKey,
                                    const std::string& lookupKey,
@@ -1018,7 +1067,7 @@ std::string renderLexiconEntryHtml(sword::SWModule* lex,
     }
 
     if (resolvedKeyOut) *resolvedKeyOut = resolvedKey;
-    return withoutMissingEntryMark(html);
+    return withSenseLabels(withoutMissingEntryMark(html));
 }
 
 bool containsNoCase(const std::string& haystack, const std::string& needle) {

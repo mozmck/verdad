@@ -564,6 +564,11 @@ div.dictionary {
     line-height: 1.3;
 }
 
+/* The number or name of a sense, such as "2." or "Qal.". Also in the preview. */
+.sense-label {
+    font-weight: bold;
+}
+
 div.dictionary .entry-key {
     font-size: 1.2em;
     font-weight: bold;
