@@ -1803,7 +1803,7 @@ void HtmlWidget::setHtml(const std::string& html, const std::string& baseUrl) {
         scrollbar_->resize(x() + w() - kScrollbarExtent, y(),
                            kScrollbarExtent, h());
     } else {
-        scrollbar_->hide();
+        showScrollbar(scrollbar_, false);
     }
 
     renderDocument();
@@ -1853,7 +1853,7 @@ void HtmlWidget::setAllowHorizontalScroll(bool allow) {
     allowHorizontalScroll_ = allow;
     if (!allowHorizontalScroll_) {
         scrollX_ = 0;
-        if (hScrollbar_) hScrollbar_->hide();
+        showScrollbar(hScrollbar_, false);
     }
 
     if (doc_) {
@@ -2204,7 +2204,7 @@ void HtmlWidget::restoreSnapshot(const Snapshot& snapshot) {
                 scrollbar_->value(scrollY_, viewportHeight(), 0,
                                   std::max(viewportHeight(), contentHeight_));
             } else {
-                scrollbar_->hide();
+                showScrollbar(scrollbar_, false);
             }
         }
         perf::logf("HtmlWidget::restoreSnapshot(copy) fastPath=%d snapW=%d widthSnapSb=%d widthDesiredSb=%d snapSB=%d desiredSB=%d",
@@ -2284,7 +2284,7 @@ void HtmlWidget::restoreSnapshot(Snapshot&& snapshot) {
                 scrollbar_->value(scrollY_, viewportHeight(), 0,
                                   std::max(viewportHeight(), contentHeight_));
             } else {
-                scrollbar_->hide();
+                showScrollbar(scrollbar_, false);
             }
         }
         perf::logf("HtmlWidget::restoreSnapshot(move) fastPath=%d snapW=%d widthSnapSb=%d widthDesiredSb=%d snapSB=%d desiredSB=%d",
@@ -2324,19 +2324,26 @@ void HtmlWidget::renderDocument() {
     textFragments_.clear();
 }
 
+void HtmlWidget::showScrollbar(Fl_Scrollbar* bar, bool shown) {
+    if (!bar || shown == static_cast<bool>(bar->visible())) return;
+    if (shown) {
+        bar->show();
+    } else if (bar == Fl::belowmouse() || bar == Fl::pushed()) {
+        bar->hide();
+    } else {
+        // hide() would also close every open tooltip, and stop one that is about to
+        // open: a change in the preview took it away from the word below the mouse.
+        bar->clear_visible();
+        redraw();
+    }
+}
+
 void HtmlWidget::applyScrollbarState(bool needV, bool needH) {
     if (!scrollbar_) return;
 
-    if (needV) scrollbar_->show();
-    else scrollbar_->hide();
-
-    if (allowHorizontalScroll_ && hScrollbar_) {
-        if (needH) hScrollbar_->show();
-        else hScrollbar_->hide();
-    } else if (hScrollbar_) {
-        hScrollbar_->hide();
-        needH = false;
-    }
+    if (!allowHorizontalScroll_ && hScrollbar_) needH = false;
+    showScrollbar(scrollbar_, needV);
+    showScrollbar(hScrollbar_, needH);
 
     int viewW = viewportWidth();
     int viewH = viewportHeight();
@@ -2372,8 +2379,8 @@ void HtmlWidget::applyScrollbarState(bool needV, bool needH) {
 void HtmlWidget::updateScrollbar(bool layoutFresh) {
     perf::ScopeTimer timer("HtmlWidget::updateScrollbar");
     if (!doc_) {
-        scrollbar_->hide();
-        if (hScrollbar_) hScrollbar_->hide();
+        showScrollbar(scrollbar_, false);
+        showScrollbar(hScrollbar_, false);
         scrollX_ = 0;
         scrollY_ = 0;
         return;
@@ -2382,11 +2389,8 @@ void HtmlWidget::updateScrollbar(bool layoutFresh) {
     bool needV = scrollbar_ && scrollbar_->visible();
     bool needH = allowHorizontalScroll_ && hScrollbar_ && hScrollbar_->visible();
     auto applyVisibility = [&](bool vertical, bool horizontal) {
-        if (vertical) scrollbar_->show();
-        else scrollbar_->hide();
-
-        if (allowHorizontalScroll_ && horizontal) hScrollbar_->show();
-        else if (hScrollbar_) hScrollbar_->hide();
+        showScrollbar(scrollbar_, vertical);
+        showScrollbar(hScrollbar_, allowHorizontalScroll_ && horizontal);
     };
 
     if (!layoutFresh) {
@@ -2744,6 +2748,9 @@ int HtmlWidget::handle(int event) {
                     lastHoverModule_ = module;
                     lastHoverTitle_  = title;
                     if (!title.empty()) {
+                        // The new text can get the address of the old one. FLTK would take
+                        // it for the same and show nothing, unless the old one is closed.
+                        Fl_Tooltip::current(nullptr);
                         copy_tooltip(title.c_str());
                         int tooltipX = Fl::event_x() - x();
                         int tooltipY = Fl::event_y() - y();

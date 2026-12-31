@@ -385,6 +385,9 @@ private:
     /// Apply current scrollbar visibility/layout without rerendering the document.
     void applyScrollbarState(bool needVertical, bool needHorizontal);
 
+    /// Shows or hides a scroll bar without closing a tooltip.
+    void showScrollbar(Fl_Scrollbar* bar, bool shown);
+
     /// Update scrollbar range
     void updateScrollbar(bool layoutFresh = false);
 
