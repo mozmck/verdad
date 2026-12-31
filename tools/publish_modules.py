@@ -118,6 +118,16 @@ def modules_in(folder: Path) -> Dict[str, Module]:
     return found
 
 
+def rsync_supports_chmod() -> bool:
+    """Tells if rsync takes --chmod=D755,F644. Apple's openrsync doesn't."""
+    try:
+        done = subprocess.run(["rsync", "--chmod=D755,F644", "--version"],
+                               stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError:
+        return False
+    return done.returncode == 0
+
+
 class Repository:
     """The copy of the repository on this computer, and the way to the server."""
 
@@ -208,7 +218,14 @@ class Repository:
 
     def send(self, removing: bool) -> None:
         """Sends what has changed, so that the list never names a file that isn't there."""
-        options = ["-rtc", "--delete-after", "--delay-updates", "--chmod=D755,F644"]
+        options = ["-rtc", "--delete-after", "--delay-updates"]
+        if rsync_supports_chmod():
+            options.append("--chmod=D755,F644")
+        else:
+            # Apple's openrsync refuses --chmod=D755,F644. Give the files the
+            # modes here instead, so rsync sends them with those.
+            for path in [self.web, *self.web.rglob("*")]:
+                path.chmod(0o755 if path.is_dir() else 0o644)
         target = self.upload_to + "/"
         contents = [f"{self.web}/modules", f"{self.web}/packages"]
         lists = [f"{self.web}/{name}" for name in ("mods.d", LIST, MANIFEST)]

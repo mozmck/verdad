@@ -6,6 +6,8 @@ import functools
 import http.server
 import io
 import json
+import os
+import shlex
 import shutil
 import sys
 import tarfile
@@ -14,6 +16,7 @@ import threading
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
 import publish_modules  # noqa: E402
@@ -173,6 +176,28 @@ class PublishModulesTest(unittest.TestCase):
         self.module("One")
         (self.work / "settings.ini").unlink()
         self.assertIn("[repository]", self.upload(works=False))
+
+    def test_without_chmod_in_rsync(self) -> None:
+        """Apple's openrsync refuses --chmod=D755,F644."""
+        real = shutil.which("rsync")
+        wrapper = self.root / "bin"
+        wrapper.mkdir()
+        fake = wrapper / "rsync"
+        fake.write_text(
+            "#!/bin/sh\n"
+            "for argument in \"$@\"; do\n"
+            "    if [ \"$argument\" = \"--chmod=D755,F644\" ]; then\n"
+            "        echo \"rsync: --chmod=D755,F644: invalid argument\" >&2\n"
+            "        exit 1\n"
+            "    fi\n"
+            "done\n"
+            f"exec {shlex.quote(real)} \"$@\"\n")
+        fake.chmod(0o755)
+        self.module("One")
+        path = f"{wrapper}{os.pathsep}{os.environ['PATH']}"
+        with mock.patch.dict(os.environ, {"PATH": path}):
+            self.assertIn("One: 1.0, new (Public Domain)", self.upload())
+        self.assertEqual(self.published()["modules/texts/ztext/one/nt.bzz"], b"text")
 
 
 if __name__ == "__main__":
