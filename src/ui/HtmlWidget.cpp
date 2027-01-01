@@ -9,6 +9,7 @@
 
 #include <FL/Fl.H>
 #include <FL/Fl_Tooltip.H>
+#include <FL/Fl_Window.H>
 #include <FL/fl_draw.H>
 #include <FL/Fl_Scrollbar.H>
 #include <FL/fl_utf8.h>
@@ -2845,9 +2846,12 @@ int HtmlWidget::handle(int event) {
     }
 
     case FL_ENTER:
+        shownCursor_.reset();
         return 1;
 
     case FL_LEAVE:
+        showCursor(FL_CURSOR_DEFAULT);
+        shownCursor_.reset();
         if (hoverCallback_ && (!lastHoverWord_.empty() || !lastHoverHref_.empty() ||
                                 !lastHoverStrong_.empty() || !lastHoverMorph_.empty() ||
                                 !lastHoverModule_.empty() || !lastHoverTitle_.empty())) {
@@ -3331,11 +3335,16 @@ void HtmlWidget::on_mouse_event(const litehtml::element::ptr& /*el*/,
 
 void HtmlWidget::set_cursor(const char* cursor) {
     if (!cursor) return;
-    if (strcmp(cursor, "pointer") == 0) {
-        fl_cursor(FL_CURSOR_HAND);
-    } else {
-        fl_cursor(FL_CURSOR_DEFAULT);
-    }
+    showCursor(strcmp(cursor, "pointer") == 0 ? FL_CURSOR_HAND : FL_CURSOR_DEFAULT);
+}
+
+void HtmlWidget::showCursor(Fl_Cursor cursor) {
+    // litehtml sets the cursor at every move of the mouse. FLTK passes each call on to the
+    // system, and asks to be called only for another cursor.
+    if (shownCursor_ == cursor || !window()) return;
+    shownCursor_ = cursor;
+    // Not fl_cursor(), which is for the window that was used last.
+    window()->cursor(cursor);
 }
 
 void HtmlWidget::transform_text(std::string& text,

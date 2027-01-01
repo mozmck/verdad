@@ -1,11 +1,13 @@
 #ifndef VERDAD_CHOICE_POPUP_UTILS_H
 #define VERDAD_CHOICE_POPUP_UTILS_H
 
+#include <FL/Fl.H>
 #include <FL/Fl_Hold_Browser.H>
 #include <FL/Fl_Window.H>
 #include <FL/fl_draw.H>
 
 #include <algorithm>
+#include <functional>
 #include <string>
 #include <vector>
 #include <utility>
@@ -75,7 +77,9 @@ inline bool rootPointInsideWidget(const Fl_Widget* widget, int rootX, int rootY)
            rootY < widgetY + widget->h();
 }
 
-inline PopupOwner* popupOwnerAtRootPoint(int rootX, int rootY) {
+/// The choice at a point of the screen. Only those in the given window count: the
+/// choices of a window behind a dialog can be at the same place.
+inline PopupOwner* popupOwnerAtRootPoint(int rootX, int rootY, const Fl_Window* topWindow) {
     auto& owners = popupOwners();
     for (auto it = owners.rbegin(); it != owners.rend(); ++it) {
         PopupOwner* owner = *it;
@@ -83,12 +87,64 @@ inline PopupOwner* popupOwnerAtRootPoint(int rootX, int rootY) {
 
         Fl_Widget* anchor = owner->popupAnchorWidget();
         if (!anchor || !anchor->active_r() || !anchor->visible_r()) continue;
+        if (anchor->top_window() != topWindow) continue;
         if (rootPointInsideWidget(anchor, rootX, rootY)) {
             return owner;
         }
     }
     return nullptr;
 }
+
+/// Makes a window a popup, in the same way as the menus of FLTK.
+inline void setUpPopupWindow(Fl_Window& window) {
+    window.set_menu_window();
+    // On macOS, a menu window that isn't modal opens behind a dialog.
+    window.set_modal();
+    window.clear_border();
+}
+
+/// Closes the popup of a choice after a press outside of it. If the press was on
+/// another choice of the same window, the popup of that one opens.
+inline void closePopupForPress(PopupOwner& owner, int rootX, int rootY) {
+    if (!owner.popupIsVisible()) return;
+
+    PopupOwner* target =
+        popupOwnerAtRootPoint(rootX, rootY, owner.popupAnchorWidget()->top_window());
+    owner.hideOwnedPopup();
+    if (target == &owner) {
+        owner.takeOwnedFocus();
+    } else if (target) {
+        if (Fl::visible_focus()) Fl::focus(target->popupAnchorWidget());
+        target->showOwnedPopup();
+    }
+}
+
+/// Does something as soon as the current event is over, and only once if it is asked
+/// for again before that. FLTK sends a press outside of a popup twice on macOS. If the
+/// first one closed the popup, the second one would press what is below the mouse: a
+/// press on the choice itself would open the popup again.
+class AfterEvent {
+public:
+    AfterEvent() = default;
+    AfterEvent(const AfterEvent&) = delete;
+    AfterEvent& operator=(const AfterEvent&) = delete;
+    ~AfterEvent() { Fl::remove_timeout(run, this); }
+
+    void start(std::function<void()> action) {
+        if (action_) return;
+        action_ = std::move(action);
+        Fl::add_timeout(0.0, run, this);
+    }
+
+private:
+    static void run(void* data) {
+        // The action may delete this object.
+        const auto action = std::exchange(static_cast<AfterEvent*>(data)->action_, nullptr);
+        if (action) action();
+    }
+
+    std::function<void()> action_;
+};
 
 inline std::string displayLabelForMenuText(const char* text) {
     if (!text) return "";

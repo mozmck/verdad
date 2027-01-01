@@ -32,6 +32,7 @@
 #include <list>
 #include <map>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -322,6 +323,8 @@ private:
     std::string lastHoverMorph_;
     std::string lastHoverModule_;
     std::string lastHoverTitle_;
+    /// The cursor that this widget set since the mouse came in.
+    std::optional<Fl_Cursor> shownCursor_;
 
     // Where one character is drawn, relative to its fragment.
     struct CharSpan {
@@ -387,6 +390,9 @@ private:
 
     /// Shows or hides a scroll bar without closing a tooltip.
     void showScrollbar(Fl_Scrollbar* bar, bool shown);
+
+    /// Sets the cursor of the window, if it isn't that one already.
+    void showCursor(Fl_Cursor cursor);
 
     /// Update scrollbar range
     void updateScrollbar(bool layoutFresh = false);

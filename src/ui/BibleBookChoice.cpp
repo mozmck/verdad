@@ -70,15 +70,14 @@ public:
         , owner_(owner) {
         box(FL_UP_BOX);
         color(FL_BACKGROUND2_COLOR);
-        set_menu_window();
-        clear_border();
+        choice_popup::setUpPopupWindow(*this);
     }
 
     int handle(int event) override {
         if (owner_) {
             if (event == FL_PUSH &&
                 !owner_->popupContainsRootPoint(Fl::event_x_root(), Fl::event_y_root())) {
-                owner_->hidePopup();
+                close_.start([owner = owner_] { owner->hidePopup(); });
                 return 1;
             }
 
@@ -95,6 +94,7 @@ public:
 
 private:
     BibleBookChoice* owner_ = nullptr;
+    choice_popup::AfterEvent close_;
 };
 
 class BibleBookChoiceBrowser : public Fl_Hold_Browser {

@@ -358,6 +358,11 @@ set(HEADERS
     src/ui/VerseContext.h
 )
 
+if(APPLE)
+    list(APPEND SOURCES src/ui/MacMouseTracking.mm)
+    list(APPEND HEADERS src/ui/MacMouseTracking.h)
+endif()
+
 # The texts in the language of the user, and the names of the books of the Bible. Nearly
 # every source file asks for texts, so all programs and tests below are linked with it.
 add_library(verdad-texts STATIC

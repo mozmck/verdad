@@ -54,23 +54,16 @@ public:
         , owner_(owner) {
         box(FL_UP_BOX);
         color(FL_BACKGROUND2_COLOR);
-        set_menu_window();
-        clear_border();
+        choice_popup::setUpPopupWindow(*this);
     }
 
     int handle(int event) override {
         if (owner_) {
             if (event == FL_PUSH &&
                 !owner_->popupContainsRootPoint(Fl::event_x_root(), Fl::event_y_root())) {
-                choice_popup::PopupOwner* target =
-                    choice_popup::popupOwnerAtRootPoint(Fl::event_x_root(), Fl::event_y_root());
-                owner_->hidePopup();
-                if (target && target != owner_) {
-                    if (Fl::visible_focus()) Fl::focus(target->popupAnchorWidget());
-                    target->showOwnedPopup();
-                } else if (target == owner_) {
-                    owner_->takeOwnedFocus();
-                }
+                close_.start([owner = owner_, x = Fl::event_x_root(), y = Fl::event_y_root()] {
+                    choice_popup::closePopupForPress(*owner, x, y);
+                });
                 return 1;
             }
 
@@ -87,6 +80,7 @@ public:
 
 private:
     WrappingChoice* owner_ = nullptr;
+    choice_popup::AfterEvent close_;
 };
 
 class WrappingChoiceColumnBrowser : public Fl_Hold_Browser {

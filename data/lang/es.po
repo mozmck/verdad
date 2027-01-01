@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Verdad\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-30 15:06-0600\n"
+"POT-Creation-Date: 2026-12-31 23:41-0600\n"
 "PO-Revision-Date: 2026-12-30 14:00-0600\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -812,10 +812,6 @@ msgstr "No se pudo copiar {from} a {to}: {problem}"
 #: src/app/VerdadApp.cpp
 msgid "Failed to clear {path}"
 msgstr "No se pudo vaciar {path}"
-
-#: src/app/VerdadApp.cpp
-msgid "Resources"
-msgstr "Recursos"
 
 #: src/app/VerdadApp.cpp
 msgid ""

@@ -579,7 +579,9 @@ private:
     void updateHover(int hoveredLink) {
         if (hoveredLink_ == hoveredLink) return;
         hoveredLink_ = hoveredLink;
-        fl_cursor(hoveredLink_ >= 0 ? FL_CURSOR_HAND : FL_CURSOR_DEFAULT);
+        if (window()) {
+            window()->cursor(hoveredLink_ >= 0 ? FL_CURSOR_HAND : FL_CURSOR_DEFAULT);
+        }
         redraw();
     }
 

@@ -15,6 +15,9 @@
 #include "ui/BiblePane.h"
 #include "ui/LabelFit.h"
 #include "ui/LeftPane.h"
+#if defined(__APPLE__)
+#include "ui/MacMouseTracking.h"
+#endif
 
 #include <FL/Fl.H>
 #include <FL/Fl_File_Icon.H>
@@ -564,7 +567,7 @@ std::vector<std::string> candidateDataDirs() {
         fs::path dir(exeDir);
 #if defined(__APPLE__)
         // Inside .app bundle: Contents/MacOS/../Resources
-        dirs.push_back((dir.parent_path() / tr("Resources")).string());
+        dirs.push_back((dir.parent_path() / "Resources").string());
 #endif
         // Build tree or portable install
         dirs.push_back((dir / "data").string());
@@ -806,6 +809,9 @@ bool VerdadApp::initialize(int argc, char* argv[]) {
     applyThemePalette(appearanceSettings_.themeMode);
     Fl_File_Icon::load_system_icons();
     Fl::set_fonts("-*");
+#if defined(__APPLE__)
+    keepMouseTracking();
+#endif
     logStep("FLTK setup");
 
     // Create main window
