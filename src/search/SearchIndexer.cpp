@@ -6,6 +6,7 @@
 #include "search/SemanticSearch.h"
 #include "search/SmartSearch.h"
 #include "search/TopicSearch.h"
+#include "sword/LexiconEntries.h"
 #include "sword/SwordPaths.h"
 #include "sword/SwordText.h"
 
@@ -965,6 +966,16 @@ void collectSequentialKeys(sword::SWModule* target,
                            std::vector<std::string>& keysOut,
                            std::unordered_map<std::string, std::string>& titlesOut) {
     if (!target) return;
+
+    if (const auto* lexicon = dynamic_cast<const sword::SWLD*>(target)) {
+        for (const std::string& headword : headwordsOf(*lexicon)) {
+            std::string key = trimCopy(headword);
+            if (key.empty()) continue;
+            titlesOut.emplace(key, key);
+            keysOut.push_back(std::move(key));
+        }
+        return;
+    }
 
     std::unique_ptr<sword::SWKey> restoreKey(
         target->getKey() ? target->getKey()->clone() : nullptr);

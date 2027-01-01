@@ -1263,6 +1263,10 @@ void BiblePane::refreshModules() {
     applyModuleChoiceValue(moduleChoice_, moduleName_);
     if (parallelMode_) syncParallelHeader();
     moduleChoice_->redraw();
+    // The first Bible was just installed.
+    if (moduleName_.empty() && !bibleChoiceModules_.empty()) {
+        setModule(bibleChoiceModules_.front());
+    }
 }
 
 bool BiblePane::shows(const std::string& moduleName) const {
@@ -1965,7 +1969,8 @@ void BiblePane::updateDisplay() {
         return;
     }
 
-    if (currentBook_.empty()) {
+    // The list of books must be that of the Bible that is shown.
+    if (currentBook_.empty() || populatedBookModule_ != moduleName_) {
         populateBooks();
     }
     if (currentBook_.empty()) {

@@ -3,8 +3,10 @@
 
 #include <filemgr.h>
 #include <rawld.h>
+#include <rawld4.h>
 #include <versekey.h>
 #include <zipcomprs.h>
+#include <zld.h>
 #include <zverse.h>
 
 #include <cstdint>
@@ -12,6 +14,9 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <map>
+#include <memory>
 #include <random>
 #include <regex>
 #include <string>
@@ -53,6 +58,7 @@ public:
 
 /// Writes a lexicon in which several entries can share one key, as the verb
 /// stems in OSHM do. SWORD itself replaces an entry that has the same key.
+/// An entry without a key has no text at all, and SWORD reads the next key for it.
 void writeSharedKeyLexicon(
         const std::string& path,
         const std::vector<std::pair<std::string, std::string>>& entries) {
@@ -63,13 +69,52 @@ void writeSharedKeyLexicon(
         for (int i = 0; i < bytes; ++i) index.put(static_cast<char>(value >> (8 * i)));
     };
     for (const auto& [key, text] : entries) {
-        const std::string record = key + "\r\n" + text;
+        const std::string record = key.empty() ? "" : key + "\r\n" + text;
         const auto size = static_cast<std::uint32_t>(record.size());
         writeNumber(start, 4);
         writeNumber(size, 2);
         data << record;
         start += size;
     }
+}
+
+/// Fills a lexicon, in any of the formats of SWORD, in which headwords can have several
+/// entries. A text that starts with "@" is a link to the headword after it. SWORD would
+/// replace an entry with the same headword, so each gets one of its own at first.
+void writeRepeatedHeadwords(
+        const std::string& path, std::unique_ptr<sword::SWLD> module,
+        const std::vector<std::pair<std::string, std::string>>& entries) {
+    std::map<std::string, int> count;
+    std::vector<std::pair<std::string, std::string>> renamed;
+    for (const auto& [headword, text] : entries) {
+        std::string own = headword;
+        own.back() = static_cast<char>(own.back() + count[headword]++);
+        if (own != headword) renamed.emplace_back(own, headword);
+        if (text[0] == '@') {
+            const sword::SWKey link(own.c_str());
+            module->setKey(text.c_str() + 1);
+            module->linkEntry(&link);
+        } else {
+            module->setKey(own.c_str());
+            module->setEntry(text.c_str());
+        }
+    }
+    module.reset();  // Writes what is left to the files.
+
+    std::ifstream in(path + ".dat", std::ios::binary);
+    std::string data{std::istreambuf_iterator<char>(in), {}};
+    in.close();
+    for (const auto& [own, headword] : renamed) {
+        data.replace(data.find(own + "\r\n"), own.size(), headword);
+    }
+    std::ofstream(path + ".dat", std::ios::binary) << data;
+}
+
+/// The texts of the entries on a page, with a "|" between them.
+std::string entryTexts(const std::string& html) {
+    std::string text = std::regex_replace(html, std::regex("<div class=\"entry-key\">.*?</div>"), "");
+    text = std::regex_replace(text, std::regex("<hr class=\"entry-divider\" />"), "|");
+    return std::regex_replace(text, std::regex("<[^>]*>|\\s"), "");
 }
 
 /// True when the block opened by `openTag` lasts until the end of the page and
@@ -219,6 +264,48 @@ int main() {
         {"HVQP3MS", R"(<entryFree n="HVQp3ms"> Hebrew: Verb qal passive perfect</entryFree>)"},
     });
 
+    std::vector<std::pair<std::string, std::string>> repeated = {
+        {"00002", "<def>one</def>"}, {"00002", "<def>two</def>"},
+        {"ALPHA", "<def>alpha</def>"},
+        {"ARK", "<def>boat</def>"}, {"ARK", "@TARGET"},
+        {"KADESH", "<def>city</def>"}, {"KADESH", "<def>desert</def>"},
+        {"KEY", "<def>lock</def>"}, {"KEY", "@TARGET"}, {"KEY", "<def>music</def>"},
+        {"NAN", "<def>same</def>"}, {"NAN", "<def><hi rend=\"italic\">same</hi> </def>"},
+        {"NAN", "<def>other</def>"},
+        {"SALMON", "<def>hill</def>"}, {"SALMON", "<lb/>"},
+        {"TARGET", "<def>aim</def>"},
+        {"ZION", "<def>first</def>"}, {"ZION", "<def>last</def>"},
+    };
+    for (const std::string driver : {"RawLD", "RawLD4", "zLD"}) {
+        const std::string path = (morph / ("Repeated" + driver)).string();
+        std::unique_ptr<sword::SWLD> module;
+        if (driver == "RawLD") {
+            sword::RawLD::createModule(path.c_str());
+            module = std::make_unique<sword::RawLD>(path.c_str());
+        } else if (driver == "RawLD4") {
+            sword::RawLD4::createModule(path.c_str());
+            module = std::make_unique<sword::RawLD4>(path.c_str());
+        } else {
+            sword::zLD::createModule(path.c_str());
+            module = std::make_unique<sword::zLD>(path.c_str(), nullptr, nullptr, 200,
+                                                  new sword::ZipCompress());
+            // SWORD reads links in this format, but it writes them as a text.
+            for (auto& entry : repeated) {
+                if (entry.second[0] == '@') entry.second = "<def>aim</def>";
+            }
+        }
+        writeRepeatedHeadwords(path, std::move(module), repeated);
+        addConfig(library, "Repeated" + driver,
+                  "DataPath=./modules/morph/Repeated" + driver + "\nModDrv=" + driver +
+                      "\nCompressType=ZIP\n",
+                  "TEI");
+    }
+    addConfig(library, "RepeatedDays", "DataPath=./modules/days/repeated\nModDrv=RawLD\n"
+                                       "Feature=DailyDevotion\n");
+    writeSharedKeyLexicon((days / "repeated").string(), {
+        {"", ""}, {"01.01", "Genesis"}, {"03.00", "March"}, {"03.00", "July"}, {"03.01", "Exodus"},
+    });
+
     {
         verdad::SwordManager sword;
         const bool ready = sword.initialize();
@@ -356,6 +443,53 @@ int main() {
         for (const auto& [text, expected] : texts) {
             const std::string capitals = verdad::inCapitals(text);
             expect(capitals == expected, std::string("writes in capitals: ") + text, capitals);
+        }
+
+        // SWORD starts from the entry it found last, so each is looked up after each other.
+        const std::map<std::string, std::string> shown = {
+            {"00002", "one|two"}, {"ALPHA", "alpha"}, {"ARK", "boat|aim"},
+            {"KADESH", "city|desert"}, {"KEY", "lock|aim|music"}, {"NAN", "same|other"}, {"SALMON", "hill"},
+            {"TARGET", "aim"}, {"ZION", "first|last"},
+        };
+        for (const char* lexicon : {"RepeatedRawLD", "RepeatedRawLD4", "RepeatedzLD"}) {
+            const std::string name = lexicon;
+            std::vector<std::string> headwords;
+            for (const auto& [before, ignored] : shown) {
+                headwords.push_back(before);
+                for (const auto& [asked, texts] : shown) {
+                    sword.getDictionaryEntry(lexicon, before);
+                    std::string found;
+                    const std::string html = sword.getDictionaryEntry(lexicon, asked, &found);
+                    expect(entryTexts(html) == texts && found == asked,
+                           name + " shows all entries of " + asked + " after " + before, html);
+                }
+                sword.getDictionaryEntry(lexicon, before);
+                const std::string html = sword.getStrongsDefinition("H0002", {lexicon}, true);
+                expect(entryTexts(html) == "one|two",
+                       name + " explains a number with all entries after " + before, html);
+                sword.getDictionaryEntry(lexicon, before);
+                const std::string text = sword.getStrongsDefinition("H0002", {lexicon});
+                expect(text == "one\n\ntwo", name + " has all texts of a number after " + before, text);
+            }
+            // The arrows of the dictionary pane follow this list.
+            std::string listed;
+            for (const std::string& key : *sword.getDictionaryKeys(lexicon)) listed += key + ' ';
+            std::string expected;
+            for (const std::string& headword : headwords) expected += headword + ' ';
+            expect(listed == expected, name + " lists each headword once", listed);
+        }
+        for (const char* before : {"01.01", "03.00", "03.01"}) {
+            for (const auto& [day, texts] : {std::pair<const char*, const char*>{"01.01", "Genesis"},
+                                             {"03.00", "March|July"}, {"03.01", "Exodus"}}) {
+                sword.getDictionaryEntry("RepeatedDays", before);
+                const std::string html = sword.getDictionaryEntry("RepeatedDays", day);
+                expect(entryTexts(html) == texts,
+                       std::string("shows all that a devotion has for ") + day + " after " + before, html);
+            }
+            sword.getDictionaryEntry("RepeatedDays", before);
+            auto summaries = sword.getDailyDevotionMonthSummaries("RepeatedDays", 2027, 1);
+            expect(summaries["2027-01-01"] == "Genesis",
+                   std::string("sums up a day after ") + before, summaries["2027-01-01"]);
         }
 
         // SWORD starts from the entry it found last, so the order matters.

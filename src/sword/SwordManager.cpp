@@ -3,6 +3,7 @@
 #include "app/Translations.h"
 #include "import/ImportedModuleManager.h"
 #include "sword/Capitals.h"
+#include "sword/LexiconEntries.h"
 #include "sword/ScriptureLink.h"
 #include "sword/ScriptureReference.h"
 #include "sword/SwordPaths.h"
@@ -322,6 +323,43 @@ std::string dailyDevotionLookupKey(const std::string& raw) {
 }
 
 std::string balanceDivs(std::string html);
+std::string stripTags(const std::string& html);
+std::string collapseWhitespaceCopy(const std::string& text);
+
+/// The texts of the entries that a headword has, in one text. Some modules have an entry
+/// twice, or one with nothing but a stray tag, and these are left out.
+std::string joinEntries(const std::vector<std::string>& entries, const std::string& divider) {
+    if (entries.empty()) return "";
+    if (entries.size() == 1) return entries.front();
+
+    std::string out;
+    std::vector<std::string> seen;
+    for (const std::string& entry : entries) {
+        std::string shown = entry.find("<img") == std::string::npos
+            ? collapseWhitespaceCopy(stripTags(entry)) : entry;
+        if (shown.empty() || std::find(seen.begin(), seen.end(), shown) != seen.end()) continue;
+        seen.push_back(std::move(shown));
+        if (!out.empty()) out += divider;
+        out += entry;
+    }
+    return out.empty() ? entries.front() : out;
+}
+
+const char* const kEntryDivider = "\n<hr class=\"entry-divider\" />\n";
+
+/// All that a daily devotion has for a day.
+std::string dailyDevotionHtml(sword::SWModule* mod, const std::string& key,
+                              std::string* resolvedKeyOut = nullptr) {
+    std::vector<std::string> entries;
+    forEachEntry(*mod, key, [&] {
+        std::string html = mod->renderText().c_str();
+        if (mod->popError()) return;
+        const std::string headword = trimCopy(safeConfigEntry(mod->getKeyText()));
+        if (resolvedKeyOut && !headword.empty()) *resolvedKeyOut = headword;
+        if (containsNonWhitespace(html)) entries.push_back(balanceDivs(std::move(html)));
+    });
+    return joinEntries(entries, kEntryDivider);
+}
 
 std::string renderDailyDevotionEntryHtml(sword::SWModule* mod,
                                          const std::string& key,
@@ -334,24 +372,15 @@ std::string renderDailyDevotionEntryHtml(sword::SWModule* mod,
         lookupKey = todayDailyDevotionKey();
     }
 
-    mod->setKey(lookupKey.c_str());
-    if (mod->popError()) return "";
-
-    std::string html = std::string(mod->renderText().c_str());
-    if (mod->popError()) return "";
-
-    std::string resolvedKey = trimCopy(safeConfigEntry(mod->getKeyText()));
-    if (resolvedKey.empty()) {
-        resolvedKey = lookupKey;
-    }
+    std::string resolvedKey = lookupKey;
+    const std::string html = dailyDevotionHtml(mod, lookupKey, &resolvedKey);
     if (resolvedKeyOut) *resolvedKeyOut = resolvedKey;
-
-    if (!containsNonWhitespace(html)) return "";
+    if (html.empty()) return "";
 
     std::ostringstream out;
     out << "<div class=\"dictionary daily-devotion\">\n";
     out << "<div class=\"entry-key\">" << htmlEscapeAttr(resolvedKey) << "</div>\n";
-    out << balanceDivs(std::move(html));
+    out << html;
     out << "\n</div>\n";
     return out.str();
 }
@@ -966,21 +995,19 @@ std::vector<std::string> strongLookupKeys(const std::string& key, char prefix) {
     return keys;
 }
 
+/// The text of all entries that a lexicon has for a Strong's number.
 std::string readLexiconEntry(sword::SWModule* lex, const std::string& key) {
     if (!lex || key.empty()) return "";
 
-    lex->setKey(key.c_str());
-    if (lex->popError()) return "";
-
-    // Ensure entry text is loaded for this key before stripping markup.
-    (void)lex->renderText();
-    if (lex->popError()) return "";
-
-    const char* resolvedKey = lex->getKeyText();
-    if (!resolvedKey || !keyMatchesRequest(key, resolvedKey)) return "";
-
-    const std::string text = cleanupLexiconText(
-        withoutMissingEntryMark(copySwordText(lex->stripText())));
+    std::vector<std::string> entries;
+    forEachEntry(*lex, key, [&] {
+        const std::string text = copySwordText(lex->stripText());
+        if (lex->popError()) return;
+        const char* resolvedKey = lex->getKeyText();
+        if (!resolvedKey || !keyMatchesRequest(key, resolvedKey)) return;
+        entries.push_back(cleanupLexiconText(withoutMissingEntryMark(text)));
+    });
+    const std::string text = joinEntries(entries, "\n\n");
     return hasLetters(text) ? text : "";
 }
 
@@ -1109,30 +1136,26 @@ std::string withReadableReferences(const std::string& tei) {
     return out;
 }
 
-std::string renderLexiconEntryHtml(sword::SWModule* lex,
-                                   const std::string& requestedKey,
-                                   const std::string& lookupKey,
-                                   std::string* resolvedKeyOut = nullptr) {
-    if (!lex || lookupKey.empty()) return "";
+/// Each entry that a lexicon has for a headword, as HTML.
+std::vector<std::string> renderLexiconEntries(sword::SWModule* lex,
+                                              const std::string& requestedKey,
+                                              const std::string& lookupKey,
+                                              std::string* resolvedKeyOut = nullptr) {
+    std::vector<std::string> entries;
+    if (!lex || lookupKey.empty()) return entries;
 
-    lex->setKey(lookupKey.c_str());
-    if (lex->popError()) return "";
+    forEachEntry(*lex, lookupKey, [&] {
+        const std::string html = lex->getMarkup() == sword::FMT_TEI
+            ? lex->renderText(withReadableReferences(lex->getRawEntry()).c_str()).c_str()
+            : lex->renderText().c_str();
+        if (lex->popError()) return;
 
-    std::string html = std::string(lex->renderText().c_str());
-    if (lex->popError()) return "";
-    if (lex->getMarkup() == sword::FMT_TEI) {
-        const std::string raw = lex->getRawEntry();
-        const std::string readable = withReadableReferences(raw);
-        if (readable != raw) html = lex->renderText(readable.c_str()).c_str();
-    }
-
-    const char* resolvedKey = lex->getKeyText();
-    if (!resolvedKey || !lexiconEntryMatchesRequest(requestedKey, resolvedKey)) {
-        return "";
-    }
-
-    if (resolvedKeyOut) *resolvedKeyOut = resolvedKey;
-    return withSenseLabels(withoutMissingEntryMark(html));
+        const char* resolvedKey = lex->getKeyText();
+        if (!resolvedKey || !lexiconEntryMatchesRequest(requestedKey, resolvedKey)) return;
+        if (resolvedKeyOut) *resolvedKeyOut = resolvedKey;
+        entries.push_back(withSenseLabels(withoutMissingEntryMark(html)));
+    });
+    return entries;
 }
 
 bool containsNoCase(const std::string& haystack, const std::string& needle) {
@@ -5777,24 +5800,10 @@ std::shared_ptr<const std::vector<std::string>> SwordManager::getDictionaryKeys(
                 std::string key = trimCopy(entry.key);
                 if (!key.empty()) keys.push_back(std::move(key));
             }
-        } else {
-            std::unique_ptr<sword::SWKey> restoreKey(
-                mod->getKey() ? mod->getKey()->clone() : nullptr);
-            mod->setPosition(sword::TOP);
-            if (!mod->popError()) {
-                for (size_t count = 0; count < 50000; ++count) {
-                    std::string key = trimCopy(mod->getKeyText());
-                    if (!key.empty() &&
-                        (keys.empty() || keys.back() != key)) {
-                        keys.push_back(std::move(key));
-                    }
-                    (*mod)++;
-                    if (mod->popError()) break;
-                }
-            }
-            if (restoreKey) {
-                mod->setKey(*restoreKey);
-                mod->popError();
+        } else if (const auto* lexicon = dynamic_cast<const sword::SWLD*>(mod)) {
+            for (const std::string& headword : headwordsOf(*lexicon)) {
+                std::string key = trimCopy(headword);
+                if (!key.empty()) keys.push_back(std::move(key));
             }
         }
     }
@@ -5848,8 +5857,10 @@ std::string SwordManager::getDictionaryEntry(const std::string& moduleName,
 
     std::string resolvedKey;
     for (const auto& lookupKey : lookupKeys) {
-        text = renderLexiconEntryHtml(mod, strongKey.empty() ? lookupKey : requestedKey,
-                                      lookupKey, &resolvedKey);
+        text = joinEntries(
+            renderLexiconEntries(mod, strongKey.empty() ? lookupKey : requestedKey,
+                                 lookupKey, &resolvedKey),
+            kEntryDivider);
         if (!text.empty()) break;
     }
 
@@ -5913,11 +5924,8 @@ SwordManager::getDailyDevotionMonthSummaries(const std::string& moduleName,
     const int dayCount = reading::daysInMonth(year, month);
     for (int day = 1; day <= dayCount; ++day) {
         const std::string lookupKey = formatDailyDevotionKey(month, day);
-        mod->setKey(lookupKey.c_str());
-        if (mod->popError()) continue;
-
-        std::string html = std::string(mod->renderText().c_str());
-        if (mod->popError() || !containsNonWhitespace(html)) continue;
+        const std::string html = dailyDevotionHtml(mod, lookupKey);
+        if (html.empty()) continue;
 
         std::string summary = summarizeDailyDevotionHtml(html);
         if (summary.empty()) continue;
@@ -5953,11 +5961,8 @@ SwordManager::getDailyReadingPlanMonthSummaries(const std::string& moduleName,
     const int dayCount = reading::daysInMonth(year, month);
     for (int day = 1; day <= dayCount; ++day) {
         const std::string lookupKey = formatDailyDevotionKey(month, day);
-        mod->setKey(lookupKey.c_str());
-        if (mod->popError()) continue;
-
-        std::string html = std::string(mod->renderText().c_str());
-        if (mod->popError() || !containsNonWhitespace(html)) continue;
+        const std::string html = dailyDevotionHtml(mod, lookupKey);
+        if (html.empty()) continue;
 
         std::string summary = summarizeDailyReadingPlanHtml(html);
         if (summary.empty()) continue;
@@ -6652,8 +6657,9 @@ std::string SwordManager::getStrongsDefinition(
             if (text.empty()) continue;
             if (!containsCjkText(text)) {
                 if (!asHtml) return text;
-                std::string html = renderLexiconEntryHtml(lex, key, lookupKey);
-                if (html.find('<') == std::string::npos) {
+                std::vector<std::string> entries = renderLexiconEntries(lex, key, lookupKey);
+                for (std::string& html : entries) {
+                    if (html.find('<') != std::string::npos) continue;
                     html = htmlEscapeAttr(html);
                     size_t pos = 0;
                     while ((pos = html.find('\n', pos)) != std::string::npos) {
@@ -6661,7 +6667,7 @@ std::string SwordManager::getStrongsDefinition(
                         pos += 6;
                     }
                 }
-                return linkifyLexiconReferences(html);
+                return linkifyLexiconReferences(joinEntries(entries, kEntryDivider));
             }
             if (fallbackWithoutCjk.empty()) {
                 std::string stripped = stripCjkText(text);

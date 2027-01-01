@@ -1388,7 +1388,8 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
         return true;
     }
 
-    // Legacy format fallback.
+    // Legacy format fallback. The file may also have no session at all.
+    mainWindow_->ensureDefaultStudyTab();
     if (mainWindow_->biblePane()) {
         auto itMod = prefs.find("bible_module");
         if (itMod != prefs.end() && !itMod->second.empty()) {
@@ -2141,7 +2142,8 @@ std::string VerdadApp::textStyleOverrideCss() const {
             << "  color: " << cssHex(palette.mutedForeground) << " !important;\n"
             << "}\n"
             << "div.commentary-separator,\n"
-            << "hr.daily-devotion-divider {\n"
+            << "hr.daily-devotion-divider,\n"
+            << "hr.entry-divider {\n"
             << "  border-top-color: " << cssHex(palette.border) << " !important;\n"
             << "}\n"
             << "div.commentary-verse.commentary-selected > div.commentary-gutter > a.versenum-link > span.commentary-versenum,\n"

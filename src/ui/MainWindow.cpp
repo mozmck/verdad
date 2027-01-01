@@ -1871,7 +1871,13 @@ void MainWindow::recordActiveStudyHistory() {
         state.historyIndex = static_cast<int>(state.history.size()) - 1;
     }
 
-    if (sameEntry(state.history[state.historyIndex], entry)) {
+    // The same place, from when no Bible was installed yet.
+    StudyHistoryEntry& current = state.history[state.historyIndex];
+    if (trimCopy(current.module).empty() && current.reference == entry.reference) {
+        current.module = entry.module;
+    }
+
+    if (sameEntry(current, entry)) {
         syncBibleHistoryUi();
         return;
     }

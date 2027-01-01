@@ -576,6 +576,13 @@ div.dictionary .entry-key {
     margin-bottom: 6px;
 }
 
+/* Between entries with the same headword. Also in the preview. */
+hr.entry-divider {
+    border: 0;
+    border-top: 1px solid #d3dde6;
+    margin: 8px 0;
+}
+
 div.daily-reading-summary {
     margin: 0 0 6px 0;
     line-height: 1.45;
