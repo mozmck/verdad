@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Verdad\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2027-01-01 12:49-0600\n"
+"POT-Creation-Date: 2027-01-01 13:09-0600\n"
 "PO-Revision-Date: 2026-12-30 14:00-0600\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -1485,6 +1485,7 @@ msgid "Future"
 msgstr "Futuro"
 
 #: src/project/GreekSource.cpp src/sword/LanguageNames.cpp
+#: src/ui/MainWindow.cpp
 msgid "Hebrew"
 msgstr "Hebreo"
 
@@ -2599,7 +2600,7 @@ msgstr "Ruso"
 msgid "Dutch"
 msgstr "Neerlandés"
 
-#: src/sword/LanguageNames.cpp
+#: src/sword/LanguageNames.cpp src/ui/MainWindow.cpp
 msgid "Greek"
 msgstr "Griego"
 
@@ -2952,7 +2953,7 @@ msgstr "Notas al pie"
 msgid "Cross references"
 msgstr "Referencias cruzadas"
 
-#: src/sword/SwordManager.cpp
+#: src/sword/SwordManager.cpp src/ui/MainWindow.cpp
 msgid "Strong's numbers"
 msgstr "Números de Strong"
 
@@ -4466,10 +4467,6 @@ msgstr[0] "+{n} variante"
 msgstr[1] "+{n} variantes"
 
 #: src/ui/MainWindow.cpp
-msgid "Errors: None"
-msgstr "Errores: Ninguno"
-
-#: src/ui/MainWindow.cpp
 msgid "Errors:"
 msgstr "Errores:"
 
@@ -4791,6 +4788,10 @@ msgstr "Configuración"
 msgid "Appearance"
 msgstr "Apariencia"
 
+#: src/ui/MainWindow.cpp
+msgid "Windows and menus"
+msgstr "Ventanas y menús"
+
 #: src/ui/MainWindow.cpp src/ui/ModuleManagerDialog.cpp
 msgid "Language:"
 msgstr "Idioma:"
@@ -4816,36 +4817,40 @@ msgid "Dark"
 msgstr "Oscuro"
 
 #: src/ui/MainWindow.cpp
-msgid "Application font:"
-msgstr "Letra de la aplicación:"
+msgid "Font and size:"
+msgstr "Letra y tamaño:"
 
 #: src/ui/MainWindow.cpp
 msgid "No matching fonts"
 msgstr "Ningún tipo de letra coincide"
 
 #: src/ui/MainWindow.cpp
-msgid "Application size:"
-msgstr "Tamaño de la aplicación:"
+msgid "Extra space in lists:"
+msgstr "Espacio extra en listas:"
 
 #: src/ui/MainWindow.cpp
-msgid "Text font:"
-msgstr "Letra del texto:"
+msgid "Bible text and books"
+msgstr "Texto bíblico y libros"
 
 #: src/ui/MainWindow.cpp
-msgid "Text size:"
-msgstr "Tamaño del texto:"
-
-#: src/ui/MainWindow.cpp
-msgid "Pane line height:"
-msgstr "Interlineado de paneles:"
-
-#: src/ui/MainWindow.cpp
-msgid "Browser line spacing:"
-msgstr "Interlineado de listas:"
+msgid "Line height:"
+msgstr "Interlineado:"
 
 #: src/ui/MainWindow.cpp
 msgid "Hover delay (ms):"
 msgstr "Espera del ratón (ms):"
+
+#: src/ui/MainWindow.cpp
+msgid "Studypads"
+msgstr "Cuadernos"
+
+#: src/ui/MainWindow.cpp
+msgid "Tab width:"
+msgstr "Ancho del tabulador:"
+
+#: src/ui/MainWindow.cpp
+msgid "Parallel and interlinear Bibles"
+msgstr "Biblias paralelas e interlineales"
 
 #: src/ui/MainWindow.cpp
 msgid "The toolbar Bible stays first; companions are added in this order."
@@ -4904,32 +4909,28 @@ msgid "Tag defaults apply to every tag whose color is set to Default."
 msgstr "Estos colores se usan para todas las etiquetas con el color Predeterminado."
 
 #: src/ui/MainWindow.cpp
-msgid "Greek Strong's dict:"
-msgstr "Dicc. Strong griego:"
-
-#: src/ui/MainWindow.cpp
 msgid "No Greek dictionaries installed"
 msgstr "No hay diccionarios griegos instalados"
-
-#: src/ui/MainWindow.cpp
-msgid "Hebrew Strong's dict:"
-msgstr "Dicc. Strong hebreo:"
 
 #: src/ui/MainWindow.cpp
 msgid "No Hebrew dictionaries installed"
 msgstr "No hay diccionarios hebreos instalados"
 
 #: src/ui/MainWindow.cpp
-msgid "Dictionary for words in {language}"
-msgstr "Diccionario para palabras en {language}"
+msgid "Words"
+msgstr "Palabras"
 
 #: src/ui/MainWindow.cpp
-msgid "No {language} dictionaries installed"
-msgstr "Ningún diccionario instalado ({language})"
+msgid "No dictionary is installed for these languages: {languages}"
+msgstr "No hay ningún diccionario instalado para estos idiomas: {languages}"
 
 #: src/ui/MainWindow.cpp
-msgid "Show offline English translations on word hover"
-msgstr "Mostrar la traducción al inglés de una palabra al pasar el ratón, sin conexión"
+msgid "Offline English translations"
+msgstr "Traducciones al inglés sin conexión"
+
+#: src/ui/MainWindow.cpp
+msgid "Show them when the mouse rests on a word"
+msgstr "Mostrarlas al dejar el ratón sobre una palabra"
 
 #: src/ui/MainWindow.cpp
 msgid "Dictionary folder:"
@@ -4942,6 +4943,10 @@ msgstr "Examinar"
 #: src/ui/MainWindow.cpp
 msgid "Rescan"
 msgstr "Releer"
+
+#: src/ui/MainWindow.cpp
+msgid "Look again for dictionaries in this folder"
+msgstr "Buscar de nuevo los diccionarios de esta carpeta"
 
 #: src/ui/MainWindow.cpp
 msgid "Choose Offline Dictionary Folder"
@@ -4968,16 +4973,32 @@ msgid "By module"
 msgstr "Por módulo"
 
 #: src/ui/MainWindow.cpp
-msgid "Use semantic retrieval when a verified model pack and index are ready"
-msgstr "Usar la búsqueda semántica cuando haya un modelo verificado y un índice listos"
+msgid "Semantic search (optional)"
+msgstr "Búsqueda semántica (opcional)"
+
+#: src/ui/MainWindow.cpp
+msgid "Also find verses by their meaning, once a model and indexes are ready"
+msgstr "Buscar también por el significado, cuando haya un modelo e índices listos"
 
 #: src/ui/MainWindow.cpp
 msgid "Model: Not installed. Enhanced BM25 and Bible topics remain active."
 msgstr "Modelo: No instalado. Siguen activos la búsqueda BM25 mejorada y los temas bíblicos."
 
 #: src/ui/MainWindow.cpp
-msgid "Semantic index status is being checked."
-msgstr "Se está revisando el estado del índice semántico."
+msgid "Smart search works without a model, too. The files at the model source can't be installed as they are: tools/semantic/build_linux_pack.py makes a ZIP file of them for Verdad."
+msgstr "La búsqueda inteligente funciona también sin un modelo. Los archivos de la fuente del modelo no se pueden instalar tal cual: tools/semantic/build_linux_pack.py hace con ellos un archivo ZIP para Verdad."
+
+#: src/ui/MainWindow.cpp
+msgid "Model source..."
+msgstr "Fuente del modelo..."
+
+#: src/ui/MainWindow.cpp
+msgid "Install from file..."
+msgstr "Instalar de un archivo..."
+
+#: src/ui/MainWindow.cpp src/ui/ModuleSourcesDialog.cpp src/ui/TagPanel.cpp
+msgid "Remove"
+msgstr "Quitar"
 
 #: src/ui/MainWindow.cpp
 msgid "Reference Bibles:"
@@ -5008,20 +5029,16 @@ msgid "error"
 msgstr "error"
 
 #: src/ui/MainWindow.cpp
-msgid "Without the optional pack, Smart search uses enhanced BM25 plus Nave/TSK. Upstream model files are not directly installable; create the verified ZIP with tools/semantic/build_linux_pack.py."
-msgstr "Sin el paquete opcional, la búsqueda inteligente usa BM25 mejorado con Nave/TSK. Los archivos originales del modelo no se pueden instalar directamente; cree el ZIP verificado con tools/semantic/build_linux_pack.py."
+msgid "Semantic index status is being checked."
+msgstr "Se está revisando el estado del índice semántico."
 
 #: src/ui/MainWindow.cpp
-msgid "Model source..."
-msgstr "Fuente del modelo..."
+msgid "Build indexes"
+msgstr "Crear índices"
 
 #: src/ui/MainWindow.cpp
-msgid "Install from file..."
-msgstr "Instalar de un archivo..."
-
-#: src/ui/MainWindow.cpp src/ui/ModuleSourcesDialog.cpp src/ui/TagPanel.cpp
-msgid "Remove"
-msgstr "Quitar"
+msgid "Cancel build"
+msgstr "Cancelar"
 
 #: src/ui/MainWindow.cpp
 msgid "Open the upstream model files. Verdad requires the ZIP produced by tools/semantic/build_linux_pack.py."
@@ -5067,14 +5084,6 @@ msgstr "¿Quitar el paquete del modelo semántico y los índices creados?"
 #: src/ui/MainWindow.cpp
 msgid "Semantic indexes: none."
 msgstr "Índices semánticos: ninguno."
-
-#: src/ui/MainWindow.cpp
-msgid "Build indexes"
-msgstr "Crear índices"
-
-#: src/ui/MainWindow.cpp
-msgid "Cancel build"
-msgstr "Cancelar"
 
 #: src/ui/MainWindow.cpp
 msgid "Semantic index: Cancelling; completed-book progress will be retained."
@@ -5146,24 +5155,16 @@ msgid "Semantic: Not ready ({ready} of {all}; {size} stored)."
 msgstr "Semántico: No está listo ({ready} de {all}; guardado: {size})."
 
 #: src/ui/MainWindow.cpp
-msgid "Editor"
-msgstr "Editor"
-
-#: src/ui/MainWindow.cpp
-msgid "Editor tab width:"
-msgstr "Ancho del tabulador:"
-
-#: src/ui/MainWindow.cpp
-msgid "Studypad line height:"
-msgstr "Interlineado de cuadernos:"
-
-#: src/ui/MainWindow.cpp
 msgid "Data"
 msgstr "Datos"
 
 #: src/ui/MainWindow.cpp
 msgid "User data folder:"
 msgstr "Carpeta de datos:"
+
+#: src/ui/MainWindow.cpp
+msgid "Your tags, reading plans, studypads, and translation projects are in this folder. If you choose another one, Verdad copies them there and goes on with the copies."
+msgstr "En esta carpeta están sus etiquetas, planes de lectura, cuadernos y proyectos de traducción. Si elige otra, Verdad los copia allí y sigue con las copias."
 
 #: src/ui/MainWindow.cpp
 msgid "Choose User Data Folder"

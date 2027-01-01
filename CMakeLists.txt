@@ -231,6 +231,7 @@ set(SOURCES
     src/ui/FilterableChoiceWidget.cpp
     src/ui/WebReviewDialog.cpp
     src/ui/WordingInput.cpp
+    src/ui/ScrollBox.cpp
     src/ui/WindowSizeKeeper.cpp
     src/ui/WrappingChoice.cpp
     src/ui/WrappingInputChoice.cpp
@@ -328,6 +329,7 @@ set(HEADERS
     src/ui/TextInput.h
     src/ui/WebReviewDialog.h
     src/ui/WordingInput.h
+    src/ui/ScrollBox.h
     src/ui/WindowSizeKeeper.h
     src/ui/WrappingChoice.h
     src/ui/WrappingInputChoice.h

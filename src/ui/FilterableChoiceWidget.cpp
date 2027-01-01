@@ -763,6 +763,19 @@ int FilterableChoiceWidget::dispatchEvent(int event, Fl_Window* window) {
             !open->popupContainsRootPoint(rootX, rootY)) {
             open->finishEditing();
         }
+    } else if (event == FL_MOUSEWHEEL) {
+        // The wheel must not move the box away from under its open list.
+        if (FilterableChoiceWidget* open = openPopupOwner()) {
+            const int rootX = Fl::event_x_root();
+            const int rootY = Fl::event_y_root();
+            if (open->popupContainsRootPoint(rootX, rootY) ||
+                choice_popup::rootPointInsideWidget(open, rootX, rootY)) {
+                Fl_Scrollbar& bar = open->popupBrowser_->scrollbar;
+                if (bar.visible()) bar.handle(event);
+                return 1;
+            }
+            open->finishEditing();
+        }
     } else if (event == FL_KEYBOARD) {
         if (FilterableChoiceWidget* focused = widgetWithFocus()) {
             const int key = Fl::event_key();
