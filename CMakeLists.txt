@@ -197,6 +197,7 @@ set(SOURCES
     src/project/VerseState.cpp
     src/project/ZipFile.cpp
     src/sword/ApprovedBible.cpp
+    src/sword/Capitals.cpp
     src/sword/HttpTransport.cpp
     src/sword/LanguageNames.cpp
     src/sword/ModuleCatalog.cpp
@@ -286,6 +287,7 @@ set(HEADERS
     src/project/VerseState.h
     src/project/ZipFile.h
     src/sword/ApprovedBible.h
+    src/sword/Capitals.h
     src/sword/HttpTransport.h
     src/sword/LanguageNames.h
     src/sword/ModuleCatalog.h
@@ -387,6 +389,7 @@ add_executable(verdad-bench
     src/bench_main.cpp
     src/app/PlatformPaths.cpp
     src/import/ImportedModuleManager.cpp
+    src/sword/Capitals.cpp
     src/sword/ScriptureLink.cpp
     src/sword/ScriptureReference.cpp
     src/sword/SwordManager.cpp
@@ -463,6 +466,7 @@ if(BUILD_TESTING)
             src/app/PlatformPaths.cpp
             src/import/ImportedModuleManager.cpp
             src/search/SearchSnippet.cpp
+            src/sword/Capitals.cpp
             src/sword/ScriptureLink.cpp
             src/sword/ScriptureReference.cpp
             src/sword/SwordManager.cpp
@@ -537,6 +541,7 @@ if(BUILD_TESTING)
             src/app/PlatformPaths.cpp
             src/import/ImportedModuleManager.cpp
             src/search/SearchSnippet.cpp
+            src/sword/Capitals.cpp
             src/sword/ScriptureLink.cpp
             src/sword/ScriptureReference.cpp
             src/sword/SwordManager.cpp

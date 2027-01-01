@@ -2,6 +2,7 @@
 #include "app/BookNames.h"
 #include "app/Translations.h"
 #include "import/ImportedModuleManager.h"
+#include "sword/Capitals.h"
 #include "sword/ScriptureLink.h"
 #include "sword/ScriptureReference.h"
 #include "sword/SwordPaths.h"
@@ -1005,10 +1006,8 @@ bool lexiconEntryMatchesRequest(const std::string& requestedKey,
     }
 
     // SWORD keeps headwords in capitals, also those in Greek.
-    sword::SWBuf requested = trimCopy(requestedKey).c_str();
-    sword::SWBuf resolved = trimCopy(resolvedKey).c_str();
-    if (!requested.length() || !resolved.length()) return false;
-    return requested.toUpper() == resolved.toUpper();
+    const std::string requested = inCapitals(trimCopy(requestedKey));
+    return !requested.empty() && requested == inCapitals(trimCopy(resolvedKey));
 }
 
 /// SWORD leaves the label of a sense, such as "2" or "Qal", in an attribute, where
@@ -5838,8 +5837,13 @@ std::string SwordManager::getDictionaryEntry(const std::string& moduleName,
         displayKey = strongKey;
         lookupKeys = strongLookupKeys(strongKey, strongPrefixFromKey(strongKey));
     } else if (!requestedKey.empty()) {
-        // Words that are spelled alike can have a number each, as in "ἌΝ_1".
-        lookupKeys = {requestedKey, requestedKey + "_1"};
+        // SWORD can't write every letter in capitals, and some modules tell small letters
+        // from capitals. Words that are spelled alike can have a number each, as in "ἌΝ_1".
+        const std::string capitals = inCapitals(requestedKey);
+        for (const char* number : {"", "_1"}) {
+            lookupKeys.push_back(requestedKey + number);
+            if (capitals != requestedKey) lookupKeys.push_back(capitals + number);
+        }
     }
 
     std::string resolvedKey;

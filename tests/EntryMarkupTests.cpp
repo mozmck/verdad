@@ -1,7 +1,10 @@
+#include "sword/Capitals.h"
 #include "sword/SwordManager.h"
 
 #include <filemgr.h>
 #include <rawld.h>
+#include <swbuf.h>
+#include <utilstr.h>
 #include <versekey.h>
 #include <zipcomprs.h>
 #include <zverse.h>
@@ -198,7 +201,8 @@ int main() {
     }
     {
         sword::RawLD module((morph / "GreekWords").string().c_str());
-        for (const char* headword : {"00001", "ΛΌΓΟΣ", "ΔΈΩ", "ΔΈΩ_2", "ἌΝ_1", "ἌΝ_2", "TH0002"}) {
+        for (const char* headword : {"00001", "ΛΌΓΟΣ", "ΔΈΩ", "ΔΈΩ_2", "ἌΝ_1", "ἌΝ_2", "TH0002",
+                                     "ΣΩ͂ΜΑ", "ἍΙΔΗΣ", "ΑΥ̓́ΞΗΣΙΣ", "ῬΗ͂ΜΑ"}) {
             module.setKey(headword);
             module.setEntry((std::string("<entryFree>entry ") + headword + "</entryFree>").c_str());
         }
@@ -334,6 +338,7 @@ int main() {
             {"ἌΝ_1", "ἌΝ_1"}, {"ἌΝ_2", "ἌΝ_2"}, {"ΔΈΩ_2", "ΔΈΩ_2"}, {"ΔΈΩ", "ΔΈΩ"},
             {"λόγος", "ΛΌΓΟΣ"}, {"ἄν", "ἌΝ_1"}, {"ἄν_2", "ἌΝ_2"}, {"δέω", "ΔΈΩ"},
             {"TH0002", "TH0002"}, {"G1", "00001"}, {"1", "00001"}, {"Strong's G0001", "00001"},
+            {"σῶμα", "ΣΩ͂ΜΑ"}, {"ᾅδης", "ἍΙΔΗΣ"}, {"αὔξησις", "ΑΥ̓́ΞΗΣΙΣ"}, {"ῥῆμα", "ῬΗ͂ΜΑ"},
             {"G2", ""}, {"H0002", ""}, {"ἌΝ_3", ""}, {"λόγο", ""},
         };
         for (const auto& [asked, headword] : headwords) {
@@ -343,6 +348,31 @@ int main() {
                 ? found == headword && html.find(std::string("entry ") + headword + "<") != std::string::npos
                 : found.empty() && html.find("entry-key") == std::string::npos;
             expect(right, std::string("opens the headword asked for: ") + asked, found + ' ' + html);
+        }
+
+        // Headwords are written in the capitals of ICU, which SWORD has on Linux only.
+        const auto capitalsOfSword = [](const std::string& text) {
+            return std::string(sword::SWBuf(text.c_str()).toUpper().c_str());
+        };
+        const std::pair<SW_u32, SW_u32> letters[] = {{0x20, 0x17F}, {0x370, 0x58F}, {0x1E00, 0x1FFF}};
+        for (const auto& [first, last] : letters) {
+            if (capitalsOfSword("ς") != "Σ") break;
+            for (SW_u32 letter = first; letter <= last; ++letter) {
+                // In a word, as toUpper() cuts off capitals that take three times the room.
+                sword::SWBuf text = "word ";
+                sword::getUTF8FromUniChar(letter, &text);
+                const std::string capitals = verdad::inCapitals(text.c_str());
+                expect(capitals == capitalsOfSword(text.c_str()),
+                       std::string("writes in capitals: ") + text.c_str(), capitals);
+            }
+        }
+        const std::pair<const char*, const char*> texts[] = {
+            {"λόγος", "ΛΌΓΟΣ"}, {"ᾅδης", "ἍΙΔΗΣ"}, {"Señor", "SEÑOR"}, {"אָב", "אָב"}, {"", ""},
+            {"a\xFFz \xCF", "A\xFFZ \xCF"},
+        };
+        for (const auto& [text, expected] : texts) {
+            const std::string capitals = verdad::inCapitals(text);
+            expect(capitals == expected, std::string("writes in capitals: ") + text, capitals);
         }
 
         // SWORD starts from the entry it found last, so the order matters.
