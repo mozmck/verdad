@@ -281,6 +281,7 @@ set(HEADERS
     src/sword/Capitals.h
     src/sword/HttpTransport.h
     src/sword/LanguageNames.h
+    src/sword/LexiconEntries.h
     src/sword/ModuleCatalog.h
     src/sword/ModuleInstallManager.h
     src/sword/ModuleInstaller.h
