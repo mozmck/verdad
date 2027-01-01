@@ -1,7 +1,7 @@
 #ifndef VERDAD_FILTER_INPUT_H
 #define VERDAD_FILTER_INPUT_H
 
-#include <FL/Fl_Input.H>
+#include "ui/TextInput.h"
 
 #include <functional>
 #include <string>
@@ -10,7 +10,7 @@ namespace verdad {
 
 /// A box to type words in that narrow a list. While it is empty it tells what
 /// can be typed. Escape or the cross at its right end empties it.
-class FilterInput : public Fl_Input {
+class FilterInput : public TextInput {
 public:
     FilterInput(int X, int Y, int W, int H, std::string hint);
 

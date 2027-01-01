@@ -23,7 +23,7 @@ constexpr const char* kGuaraniLetters[][2] = {
 
 } // namespace
 
-WordingInput::WordingInput(int X, int Y, int W, int H) : Fl_Multiline_Input(X, Y, W, H) {
+WordingInput::WordingInput(int X, int Y, int W, int H) : MultilineTextInput(X, Y, W, H) {
     wrap(1);
     tab_nav(1);
     when(FL_WHEN_CHANGED);
@@ -46,7 +46,7 @@ int WordingInput::handle(int event) {
             return 1;
         }
     }
-    const int handled = Fl_Multiline_Input::handle(event);
+    const int handled = MultilineTextInput::handle(event);
     // The mouse and the up and down keys can end up inside a letter.
     if (handled && size() > 0) {
         const std::string all = text();

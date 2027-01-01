@@ -6,6 +6,7 @@
 #include "ui/HtmlWidget.h"
 #include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
+#include "ui/TextInput.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WindowSizeKeeper.h"
 #include "ui/WordingInput.h"
@@ -79,7 +80,7 @@ void AgreedWordsWindow::build() {
         return box;
     };
     findLabel_ = label(tr("Find a word"));
-    find_ = new Fl_Input(0, 0, 10, kRowH);
+    find_ = new TextInput(0, 0, 10, kRowH);
     find_->tooltip(tr("Greek with or without accents, an English meaning, a wording of the "
                       "translation, or a Strong's number"));
     find_->when(FL_WHEN_CHANGED);

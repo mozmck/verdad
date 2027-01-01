@@ -9,6 +9,7 @@
 #include "ui/BiblePane.h"
 #include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
+#include "ui/TextInput.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -151,11 +152,11 @@ private:
 
         auto* nameLabel = new Fl_Box(margin, 16, labelW, 24, tr("Name"));
         nameLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        nameInput_ = new Fl_Input(margin + labelW, 14, 662, rowH);
+        nameInput_ = new TextInput(margin + labelW, 14, 662, rowH);
 
         auto* notesLabel = new Fl_Box(margin, 52, labelW, 24, tr("Notes"));
         notesLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        descriptionInput_ = new Fl_Multiline_Input(margin + labelW, 50, 662, 68);
+        descriptionInput_ = new MultilineTextInput(margin + labelW, 50, 662, 68);
 
         auto* timeframeLabelBox = new Fl_Box(margin, 132, 110, 24, tr("Time frame"));
         timeframeLabelBox->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
@@ -212,7 +213,7 @@ private:
 
         auto* customLabel = new Fl_Box(margin, 278, 160, 24, tr("Custom books"));
         customLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        customBooksInput_ = new Fl_Multiline_Input(margin, 304, 466, 272);
+        customBooksInput_ = new MultilineTextInput(margin, 304, 466, 272);
         customBooksInput_->tooltip(tr("One book per line. Optional repeat suffix: John x5"));
         customBooksInput_->callback(onControlChanged, this);
         customBooksInput_->when(FL_WHEN_CHANGED);

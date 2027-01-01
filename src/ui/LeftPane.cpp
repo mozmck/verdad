@@ -11,6 +11,7 @@
 #include "ui/FocusUtils.h"
 #include "ui/LabelFit.h"
 #include "ui/StyledTabs.h"
+#include "ui/TextInput.h"
 #include "sword/SwordManager.h"
 #include "search/SemanticSearch.h"
 
@@ -27,10 +28,10 @@ namespace {
 
 /// Search input that starts the deferred semantic worker as soon as the user
 /// begins a search, so the model loads while they type instead of at startup.
-class SearchInput : public Fl_Input {
+class SearchInput : public TextInput {
 public:
     SearchInput(VerdadApp* app, int X, int Y, int W, int H)
-        : Fl_Input(X, Y, W, H), app_(app) {}
+        : TextInput(X, Y, W, H), app_(app) {}
 
     int handle(int event) override {
         // FL_FOCUS alone is not a user action: the window focuses this input on show.
@@ -40,7 +41,7 @@ public:
                 semantic->warmUpAsync();
             }
         }
-        return Fl_Input::handle(event);
+        return TextInput::handle(event);
     }
 
 private:

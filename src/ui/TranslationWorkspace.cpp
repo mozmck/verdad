@@ -13,6 +13,7 @@
 #include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
+#include "ui/TextInput.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WebReviewDialog.h"
 
@@ -170,7 +171,7 @@ public:
         code_ = input(118, tr("Language code"), project.code);
         code_->tooltip(tr("The short code of the language, such as gn for Guaraní."));
         label(16, 156, 120, 26, tr("Style notes"));
-        style_ = new Fl_Multiline_Input(140, 152, 464, 110);
+        style_ = new MultilineTextInput(140, 152, 464, 110);
         style_->wrap(1);
         style_->tab_nav(1);
         style_->value(project.style.c_str());
@@ -202,7 +203,7 @@ protected:
 private:
     static Fl_Input* input(int y, const char* text, const std::string& value) {
         label(16, y + 4, 120, 26, text);
-        auto* out = new Fl_Input(140, y, 464, 26);
+        auto* out = new TextInput(140, y, 464, 26);
         out->value(value.c_str());
         return out;
     }
@@ -297,7 +298,7 @@ public:
             16, 14, 528, 26, tr("Put approved verses into a Bible module on this computer"));
         check_->value(wanted ? 1 : 0);
         label(16, 54, 100, 26, tr("Short name"));
-        input_ = new Fl_Input(120, 50, 200, 26);
+        input_ = new TextInput(120, 50, 200, 26);
         input_->value(name.c_str());
         label(16, 90, 528, 104,
               tr("The module always has the verses that are approved, and no others. You find it "

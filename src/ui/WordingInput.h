@@ -1,9 +1,9 @@
 #ifndef VERDAD_WORDING_INPUT_H
 #define VERDAD_WORDING_INPUT_H
 
+#include "ui/TextInput.h"
+
 #include <FL/Fl_Group.H>
-#include <FL/Fl_Input.H>
-#include <FL/Fl_Multiline_Input.H>
 
 #include <functional>
 #include <string>
@@ -13,7 +13,7 @@ namespace verdad {
 
 /// Editor for wording in the language of a translation. It moves over and
 /// removes a letter together with its accents, and has no line breaks.
-class WordingInput : public Fl_Multiline_Input {
+class WordingInput : public MultilineTextInput {
 public:
     WordingInput(int X, int Y, int W, int H);
 

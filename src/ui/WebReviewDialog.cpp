@@ -9,6 +9,7 @@
 #include "sword/SwordManager.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
+#include "ui/TextInput.h"
 #include "ui/TranslationWorkspace.h"
 #include "ui/UiFontUtils.h"
 
@@ -333,7 +334,7 @@ private:
 
         const int fields = right - kFields - 108;
         way_ = label(kLeft, 76, kFields - kLeft, 26);
-        name_ = new Fl_Input(kFields, 76, fields / 2 - 40, 26);
+        name_ = new TextInput(kFields, 76, fields / 2 - 40, 26);
         name_->value((settings_.person.empty() ? workspace_.person() : settings_.person).c_str());
         passwordLabel_ = label(kFields + fields / 2 - 32, 76, 72, 26, tr("Password"));
         password_ = new Fl_Secret_Input(kFields + fields / 2 + 40, 76,

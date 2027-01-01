@@ -14,6 +14,7 @@
 #include "ui/HtmlWidget.h"
 #include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
+#include "ui/TextInput.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WindowSizeKeeper.h"
 
@@ -294,7 +295,7 @@ void DraftWindow::build() {
     on<&DraftWindow::changePlan>(which_);
 
     label(14, 124, 100, tr("Style notes"));
-    style_ = new Fl_Multiline_Input(118, 124, right - 118, 84);
+    style_ = new MultilineTextInput(118, 124, right - 118, 84);
     style_->wrap(1);
     style_->tooltip(tr("Given to the AI with every request, and kept in the project."));
 

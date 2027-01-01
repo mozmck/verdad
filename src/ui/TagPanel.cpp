@@ -10,6 +10,7 @@
 #include "ui/LeftPane.h"
 #include "ui/MainWindow.h"
 #include "ui/TagColors.h"
+#include "ui/TextInput.h"
 #include "ui/UiFontUtils.h"
 
 #include <FL/Fl.H>
@@ -297,14 +298,14 @@ public:
         y += 66;
 
         if (target_.isVerse()) {
-            referenceInput_ = new Fl_Input(16, y, dialog_.w() - 32, 28,
-                                           tr("Verses (e.g. Genesis 1:1-5):"));
+            referenceInput_ = new TextInput(16, y, dialog_.w() - 32, 28,
+                                            tr("Verses (e.g. Genesis 1:1-5):"));
             referenceInput_->align(FL_ALIGN_TOP_LEFT);
             referenceInput_->value(referenceText(target_.sourceKey).c_str());
             y += 56;
         }
 
-        input_ = new Fl_Input(16, y, dialog_.w() - 32, 28, tr("Tag:"));
+        input_ = new TextInput(16, y, dialog_.w() - 32, 28, tr("Tag:"));
         input_->align(FL_ALIGN_TOP_LEFT);
         input_->when(FL_WHEN_CHANGED);
         input_->callback(onInputChanged, this);
@@ -494,12 +495,12 @@ public:
         y += 58;
 
         if (askName) {
-            nameInput_ = new Fl_Input(16, y, dialog_.w() - 32, 28, tr("Name:"));
+            nameInput_ = new TextInput(16, y, dialog_.w() - 32, 28, tr("Name:"));
             nameInput_->align(FL_ALIGN_TOP_LEFT);
             y += 50;
         }
 
-        filterInput_ = new Fl_Input(16, y, dialog_.w() - 32, 28, tr("Parent (type to filter):"));
+        filterInput_ = new TextInput(16, y, dialog_.w() - 32, 28, tr("Parent (type to filter):"));
         filterInput_->align(FL_ALIGN_TOP_LEFT);
         filterInput_->when(FL_WHEN_CHANGED);
         filterInput_->callback(onFilterChanged, this);
@@ -633,10 +634,10 @@ private:
 
 } // namespace
 
-class TagFilterInput : public Fl_Input {
+class TagFilterInput : public TextInput {
 public:
     TagFilterInput(TagPanel* owner, int X, int Y, int W, int H)
-        : Fl_Input(X, Y, W, H)
+        : TextInput(X, Y, W, H)
         , owner_(owner) {}
 
     int handle(int event) override {
@@ -646,7 +647,7 @@ public:
             owner_->clearFilter(true);
             return 1;
         }
-        return Fl_Input::handle(event);
+        return TextInput::handle(event);
     }
 
 private:

@@ -366,7 +366,7 @@ tests are skipped. With `-DBUILD_TESTING=OFF` it is not required.
 `libcurl4-openssl-dev` matches the Linux CI build. `ccache` is optional and is
 used automatically when installed.
 
-FLTK 1.4.4 is built statically from `libs/fltk` with its bundled PNG, JPEG, and
+FLTK 1.4.5 is built statically from `libs/fltk` with its bundled PNG, JPEG, and
 zlib support, litehtml is built from `libs/litehtml`, and SWORD is built
 statically from `libs/sword`. `data/master.css`, the help pages (`data/help.html`,
 `data/translation-guide.html`, and their translations), `data/masterRepoList.conf`,

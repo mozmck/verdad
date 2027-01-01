@@ -326,6 +326,7 @@ set(HEADERS
     src/ui/FileDialogs.h
     src/ui/FilterInput.h
     src/ui/FilterableChoiceWidget.h
+    src/ui/TextInput.h
     src/ui/WebReviewDialog.h
     src/ui/WordingInput.h
     src/ui/WindowSizeKeeper.h

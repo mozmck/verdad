@@ -6,6 +6,7 @@
 #include "ui/LabelFit.h"
 #include "ui/ListTable.h"
 #include "ui/ModuleManagerDialog.h"
+#include "ui/TextInput.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WindowSizeKeeper.h"
 
@@ -81,7 +82,7 @@ void askForSource(const char* title, const std::string& name, const std::string&
         box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     };
     label(tr("Name:"));
-    auto* nameInput = new Fl_Input(fieldX, Y, kW - 16 - fieldX, kRowH);
+    auto* nameInput = new TextInput(fieldX, Y, kW - 16 - fieldX, kRowH);
     nameInput->value(name.c_str());
     Y += kRowH + kGap;
     label(local ? tr("Folder:") : tr("Address:"));

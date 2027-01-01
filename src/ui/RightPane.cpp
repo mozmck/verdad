@@ -18,6 +18,7 @@
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/TagColors.h"
 #include "ui/TagPanel.h"
+#include "ui/TextInput.h"
 #include "ui/UiFontUtils.h"
 #include "ui/StyledTabs.h"
 #include "ui/WrappingChoice.h"
@@ -281,12 +282,12 @@ std::string highlightHtmlText(const std::string& html,
     return out;
 }
 
-class ReadingPlanDayInput : public Fl_Input {
+class ReadingPlanDayInput : public TextInput {
 public:
     using MultilinePasteHandler = std::function<void(const std::string&)>;
 
     ReadingPlanDayInput(int X, int Y, int W, int H, const char* label = nullptr)
-        : Fl_Input(X, Y, W, H, label) {}
+        : TextInput(X, Y, W, H, label) {}
 
     void setMultilinePasteHandler(MultilinePasteHandler handler) {
         multilinePasteHandler_ = std::move(handler);
@@ -304,7 +305,7 @@ public:
                 }
             }
         }
-        return Fl_Input::handle(event);
+        return TextInput::handle(event);
     }
 
 private:
@@ -1814,10 +1815,10 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                           24,
                                           tr("Name"));
     dailyPlanNameLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    dailyPlanNameInput_ = new Fl_Input(dailyPlanEditorGroup_->x() + kPlanLabelW,
-                                       dailyPlanEditorGroup_->y(),
-                                       596,
-                                       24);
+    dailyPlanNameInput_ = new TextInput(dailyPlanEditorGroup_->x() + kPlanLabelW,
+                                        dailyPlanEditorGroup_->y(),
+                                        596,
+                                        24);
     dailyPlanNameInput_->when(FL_WHEN_CHANGED);
     dailyPlanNameInput_->callback(onDailyPlanEditorFieldChanged, this);
 
@@ -1840,7 +1841,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                            24,
                                            tr("Notes"));
     dailyPlanNotesLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    dailyPlanDescriptionInput_ = new Fl_Multiline_Input(dailyPlanEditorGroup_->x() + kPlanLabelW,
+    dailyPlanDescriptionInput_ = new MultilineTextInput(dailyPlanEditorGroup_->x() + kPlanLabelW,
                                                         dailyPlanEditorGroup_->y() + 30,
                                                         dailyPlanEditorGroup_->w() - kPlanLabelW,
                                                         48);

@@ -10,7 +10,7 @@
 namespace verdad {
 
 FilterInput::FilterInput(int X, int Y, int W, int H, std::string hint)
-    : Fl_Input(X, Y, W, H)
+    : TextInput(X, Y, W, H)
     , hint_(std::move(hint)) {
     when(FL_WHEN_CHANGED);
     callback([](Fl_Widget* widget, void*) {
@@ -79,14 +79,14 @@ int FilterInput::handle(int event) {
         break;
     default: break;
     }
-    const int handled = Fl_Input::handle(event);
+    const int handled = TextInput::handle(event);
     // The hint and the cross depend on whether there is text.
     if (event == FL_KEYBOARD || event == FL_PASTE) redraw();
     return handled;
 }
 
 void FilterInput::draw() {
-    Fl_Input::draw();
+    TextInput::draw();
     if (size() > 0) {
         const int arm = std::max(3, h() / 8);
         const int X = crossX() + h() / 2;

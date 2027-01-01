@@ -17,6 +17,7 @@
 #include "ui/ReviewPanel.h"
 #include "ui/ModuleManagerDialog.h"
 #include "ui/StyledTabs.h"
+#include "ui/TextInput.h"
 #include "ui/TranslationWorkspace.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WindowSizeKeeper.h"
@@ -465,12 +466,12 @@ public:
 
         auto* tagsLabel = new Fl_Box(x, y, 76, 24, tr("Tags"));
         tagsLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        tagsInput_ = new Fl_Input(x + 80, y, 812, 24);
+        tagsInput_ = new TextInput(x + 80, y, 812, 24);
         y += 32;
 
         auto* notesLabel = new Fl_Box(x, y, 76, 24, tr("Notes"));
         notesLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        notesInput_ = new Fl_Multiline_Input(x + 80, y, 812, 72);
+        notesInput_ = new MultilineTextInput(x + 80, y, 812, 72);
         y += 82;
 
         statusBox_ = new Fl_Box(x, y, 892, 48, "");
@@ -2887,6 +2888,11 @@ void MainWindow::restoreSessionState(const SessionState& state) {
     int rw = state.windowW > 100 ? state.windowW : w();
     int rh = state.windowH > 100 ? state.windowH : h();
     resize(rx, ry, rw, rh);
+    if (state.windowX >= 0 && state.windowY >= 0) {
+        // On Windows with more than one screen, FLTK opens the first window at the
+        // mouse unless it is told on which screen the window belongs.
+        screen_num(Fl::screen_num(rx, ry, rw, rh));
+    }
 
     // Restore top-level splitter width.
     if (mainTile_ && leftPane_ && studyArea_) {

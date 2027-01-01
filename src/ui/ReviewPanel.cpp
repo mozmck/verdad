@@ -11,6 +11,7 @@
 #include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 #include "ui/ModuleChoiceUtils.h"
+#include "ui/TextInput.h"
 #include "ui/UiFontUtils.h"
 #include "ui/WebReviewDialog.h"
 #include "ui/WordingInput.h"
@@ -196,7 +197,7 @@ void ReviewPanel::build() {
     checks_ = new Fl_Box(x(), y(), 10, kChecksH);
     checks_->align(FL_ALIGN_LEFT | FL_ALIGN_TOP | FL_ALIGN_INSIDE | FL_ALIGN_WRAP |
                    FL_ALIGN_CLIP);
-    noteInput_ = new Fl_Input(x(), y(), 10, kRowH);
+    noteInput_ = new TextInput(x(), y(), 10, kRowH);
     noteInput_->tooltip(tr("A note for the other reviewers and for the next draft. It is saved "
                            "with your decision."));
     reasons_ = new Fl_Menu_Button(x(), y(), kReasonsW, kRowH, tr("Reason"));
