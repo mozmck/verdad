@@ -1868,6 +1868,7 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     dailyPlanDayScroll_->box(FL_DOWN_FRAME);
     dailyPlanDayScroll_->type(Fl_Scroll::VERTICAL_ALWAYS);
     dailyPlanDayScroll_->scrollbar_size(14);
+    dailyPlanDayScroll_->scrollbar.linesize(34); // the height of a day
     dailyPlanDayScroll_->begin();
     dailyPlanDayListGroup_ = new Fl_Group(dailyPlanDayScroll_->x(),
                                           dailyPlanDayScroll_->y(),

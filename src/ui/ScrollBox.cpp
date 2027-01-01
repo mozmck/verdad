@@ -9,8 +9,8 @@ namespace verdad {
 namespace {
 
 constexpr int kScrollbarSize = 14;
-/// How far one step of the mouse wheel goes: about a row.
-constexpr int kWheelStep = 34;
+/// About the height of a row. An arrow of the scrollbar moves the rows by this much.
+constexpr int kRowStep = 34;
 /// Left free above and below a row that is scrolled into view.
 constexpr int kRowMargin = 8;
 
@@ -39,7 +39,7 @@ ScrollBox::ScrollBox(int X, int Y, int W, int H)
     scrollbar_size(kScrollbarSize);
     // The keyboard goes from row to row, not to the scrollbar.
     scrollbar.clear_visible_focus();
-    scrollbar.linesize(kWheelStep);
+    scrollbar.linesize(kRowStep);
 
     // The room for the scrollbar stays free, so nothing moves when it appears.
     const int border = Fl::box_dx(box());

@@ -6,6 +6,7 @@
 #include "ui/BidiLayout.h"
 #include "ui/HtmlStylesheet.h"
 #include "ui/TextBoundary.h"
+#include "ui/WheelSpeed.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Tooltip.H>
@@ -29,6 +30,17 @@
 
 namespace verdad {
 namespace {
+
+/// The height of a line of plain text, as chosen in the settings.
+int textLineHeight() {
+#ifndef VERDAD_NO_APP_FONT_LOOKUP
+    if (const auto* app = VerdadApp::instance()) {
+        const auto& text = app->appearanceSettings();
+        return static_cast<int>(text.textFontSize * text.textLineHeight);
+    }
+#endif
+    return 17;
+}
 
 constexpr int kScrollbarExtent = 16;
 constexpr size_t kSharedTextWidthCacheLimit = 4096;
@@ -2799,7 +2811,8 @@ int HtmlWidget::handle(int event) {
 
     case FL_MOUSEWHEEL: {
         int dx = Fl::event_dx() * 30;
-        int dy = Fl::event_dy() * 30;
+        int dy = Fl::event_dy() *
+                 std::max(30, wheelDistance(textLineHeight(), viewportHeight()));
         bool handled = false;
 
         if (allowHorizontalScroll_ && hScrollbar_ && hScrollbar_->visible()) {

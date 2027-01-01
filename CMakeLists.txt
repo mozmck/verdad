@@ -232,6 +232,7 @@ set(SOURCES
     src/ui/WebReviewDialog.cpp
     src/ui/WordingInput.cpp
     src/ui/ScrollBox.cpp
+    src/ui/WheelSpeed.cpp
     src/ui/WindowSizeKeeper.cpp
     src/ui/WrappingChoice.cpp
     src/ui/WrappingInputChoice.cpp
@@ -330,6 +331,7 @@ set(HEADERS
     src/ui/WebReviewDialog.h
     src/ui/WordingInput.h
     src/ui/ScrollBox.h
+    src/ui/WheelSpeed.h
     src/ui/WindowSizeKeeper.h
     src/ui/WrappingChoice.h
     src/ui/WrappingInputChoice.h
@@ -397,6 +399,7 @@ add_executable(verdad-bench
     src/ui/BidiLayout.cpp
     src/ui/TextBoundary.cpp
     src/ui/HtmlWidget.cpp
+    src/ui/WheelSpeed.cpp
 )
 
 if(WIN32)

@@ -1,6 +1,7 @@
 #include "ui/FilterableChoiceWidget.h"
 
 #include "ui/ChoicePopupUtils.h"
+#include "ui/WheelSpeed.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Browser_.H>
@@ -770,8 +771,7 @@ int FilterableChoiceWidget::dispatchEvent(int event, Fl_Window* window) {
             const int rootY = Fl::event_y_root();
             if (open->popupContainsRootPoint(rootX, rootY) ||
                 choice_popup::rootPointInsideWidget(open, rootX, rootY)) {
-                Fl_Scrollbar& bar = open->popupBrowser_->scrollbar;
-                if (bar.visible()) bar.handle(event);
+                scrollWithWheel(open->popupBrowser_->scrollbar);
                 return 1;
             }
             open->finishEditing();

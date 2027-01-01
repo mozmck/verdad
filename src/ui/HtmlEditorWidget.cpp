@@ -4,6 +4,7 @@
 #include "app/VerdadApp.h"
 #include "ui/BidiLayout.h"
 #include "ui/TextBoundary.h"
+#include "ui/WheelSpeed.h"
 #include "ui/WrappingChoice.h"
 #include "ui/UiFontUtils.h"
 #include "sword/ScriptureReference.h"
@@ -1548,7 +1549,10 @@ int HtmlEditorTextArea::handle(int event) {
         if (vscroll_ && vscroll_->visible() && Fl::event_inside(vscroll_)) {
             return Fl_Group::handle(event);
         }
-        scrollBy(Fl::event_dy() * std::max(24, owner_->textSize_));
+        scrollBy(Fl::event_dy() *
+                 std::max(24, wheelDistance(static_cast<int>(owner_->textSize_ *
+                                                             owner_->lineHeight_),
+                                            h())));
         return 1;
     case FL_KEYBOARD:
     case FL_SHORTCUT:

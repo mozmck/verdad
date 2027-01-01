@@ -303,6 +303,12 @@ int ListTable::handle(int event) {
         Fl_Table::handle(event);
         showTip();
         return 1;
+    case FL_MOUSEWHEEL: {
+        const int handled = Fl_Table::handle(event);
+        // Another row is under the mouse now.
+        showTip();
+        return handled;
+    }
     case FL_LEAVE:
         tipCell_ = {};
         Fl_Tooltip::exit(this);

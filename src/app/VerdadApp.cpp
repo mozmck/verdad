@@ -15,6 +15,7 @@
 #include "ui/BiblePane.h"
 #include "ui/LabelFit.h"
 #include "ui/LeftPane.h"
+#include "ui/WheelSpeed.h"
 #if defined(__APPLE__)
 #include "ui/MacMouseTracking.h"
 #endif
@@ -774,6 +775,7 @@ bool VerdadApp::initialize(int argc, char* argv[]) {
     ensureConfigDir();
     loadEarlyPreferences();
     startLanguage();
+    speedUpWheel();
     ensureUserDataDir();
     logStep("config dirs");
 
