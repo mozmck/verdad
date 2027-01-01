@@ -52,6 +52,10 @@ namespace fs = std::filesystem;
 using PreferenceMap = std::unordered_map<std::string, std::string>;
 
 constexpr char kWindowSizePrefix[] = "window_size_";
+constexpr size_t kMaxRecentModules = 6;
+/// In the order of the enum RecentModules.
+constexpr const char* kRecentModulesKeys[] = {"recent_bibles", "recent_commentaries",
+                                              "recent_dictionaries", "recent_general_books"};
 
 std::string joinPath(const std::string& base, const std::string& leaf) {
     return (fs::path(base) / leaf).string();
@@ -1230,6 +1234,13 @@ bool VerdadApp::applyPreferencesMap(const PreferenceMap& prefs,
             splitCsv(lookup("interlinear_modules"));
     }
 
+    for (size_t i = 0; i < recentModules_.size(); ++i) {
+        recentModules_[i] = splitCsv(lookup(kRecentModulesKeys[i]));
+        if (recentModules_[i].size() > kMaxRecentModules) {
+            recentModules_[i].resize(kMaxRecentModules);
+        }
+    }
+
     SearchSettings importedSearch = searchSettings_;
     importedSearch.assistanceMode =
         searchAssistanceModeFromToken(lookup("search_assistance_mode"),
@@ -1445,6 +1456,9 @@ void VerdadApp::savePreferences() {
         file << "default_tag_highlight_color=" << optionDisplaySettings_.defaultTagHighlightColor << "\n";
         file << "default_parallel_modules="
              << joinCsv(bibleSettings_.defaultParallelModules) << "\n";
+        for (size_t i = 0; i < recentModules_.size(); ++i) {
+            file << kRecentModulesKeys[i] << "=" << joinCsv(recentModules_[i]) << "\n";
+        }
         const int searchModeLevel = static_cast<int>(searchSettings_.assistanceMode);
         file << "search_assistance_mode="
              << searchAssistanceModeToken(searchSettings_.assistanceMode) << "\n";
@@ -1753,6 +1767,17 @@ void VerdadApp::setBibleSettings(const BibleSettings& settings) {
     if (mainWindow_) {
         mainWindow_->applyBibleSettings();
     }
+}
+
+void VerdadApp::addRecentModule(RecentModules kind, const std::string& chosen,
+                                const std::string& previous) {
+    auto& recent = recentModules_[static_cast<size_t>(kind)];
+    for (const std::string& name : {previous, chosen}) {
+        if (name.empty()) continue;
+        recent.erase(std::remove(recent.begin(), recent.end(), name), recent.end());
+        recent.insert(recent.begin(), name);
+    }
+    if (recent.size() > kMaxRecentModules) recent.resize(kMaxRecentModules);
 }
 
 void VerdadApp::setModuleManagerSettings(

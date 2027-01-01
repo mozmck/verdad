@@ -1,6 +1,7 @@
 #ifndef VERDAD_APP_H
 #define VERDAD_APP_H
 
+#include <array>
 #include <cstddef>
 #include <map>
 #include <memory>
@@ -22,6 +23,9 @@ class ReadingPlanManager;
 class ImportedModuleManager;
 class MainWindow;
 class ModuleCatalog;
+
+/// The kinds of modules that are remembered when they are chosen from a list.
+enum class RecentModules { Bibles, Commentaries, Dictionaries, GeneralBooks };
 
 enum class SearchAssistanceMode {
     Exact,
@@ -316,6 +320,15 @@ public:
     /// Update the default companion modules used by Bible comparison views.
     void setBibleSettings(const BibleSettings& settings);
 
+    /// The modules of a kind that were chosen last from a list, the latest first.
+    const std::vector<std::string>& recentModules(RecentModules kind) const {
+        return recentModules_[static_cast<std::size_t>(kind)];
+    }
+
+    /// Remember that a module was chosen from a list, and the one that it replaced.
+    void addRecentModule(RecentModules kind, const std::string& chosen,
+                         const std::string& previous = "");
+
     /// Build runtime CSS overrides for HTML-rendered text panes.
     std::string textStyleOverrideCss() const;
 
@@ -390,6 +403,7 @@ private:
     WikDictScanReport offlineTranslationScanReport_;
     OptionDisplaySettings optionDisplaySettings_;
     BibleSettings bibleSettings_;
+    std::array<std::vector<std::string>, 4> recentModules_;  // for each RecentModules
     ModuleManagerSettings moduleManagerSettings_;
     std::map<std::string, std::pair<int, int>> windowSizes_;
     std::unique_ptr<ModuleCatalog> moduleCatalog_;

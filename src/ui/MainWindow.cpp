@@ -11,6 +11,7 @@
 #include "ui/AgreedWordsWindow.h"
 #include "ui/DraftWindow.h"
 #include "ui/HtmlWidget.h"
+#include "ui/ItemChoice.h"
 #include "ui/LabelFit.h"
 #include "ui/ModuleChoiceUtils.h"
 #include "ui/RightPane.h"
@@ -333,16 +334,6 @@ char strongPrefixFromToken(const std::string& token) {
     if (!std::isalpha(static_cast<unsigned char>(token[0]))) return 0;
     return static_cast<char>(
         std::toupper(static_cast<unsigned char>(token[0])));
-}
-
-std::string escapeChoiceLabel(const std::string& label) {
-    std::string escaped = label;
-    size_t pos = 0;
-    while ((pos = escaped.find('/', pos)) != std::string::npos) {
-        escaped.replace(pos, 1, "\\/");
-        pos += 2;
-    }
-    return escaped;
 }
 
 std::string normalizeLanguageCode(const std::string& languageCode) {
@@ -1277,66 +1268,28 @@ std::vector<std::string> dictionaryLanguageCodes(
     return ordered;
 }
 
-std::string unescapeChoiceLabel(const char* label) {
-    if (!label) return "";
-
-    std::string unescaped;
-    for (size_t i = 0; label[i] != '\0'; ++i) {
-        if (label[i] == '\\' && label[i + 1] == '/') {
-            unescaped.push_back('/');
-            ++i;
-            continue;
-        }
-        unescaped.push_back(label[i]);
-    }
-    return unescaped;
-}
-
-int findChoiceIndexByLabel(Fl_Choice* choice, const std::string& label) {
-    if (!choice || label.empty()) return -1;
-
-    for (int i = 0; i < choice->size(); ++i) {
-        const Fl_Menu_Item* item = choice->menu() ? &choice->menu()[i] : nullptr;
-        if (!item || !item->label()) continue;
-
-        if (label == item->label() ||
-            label == unescapeChoiceLabel(item->label())) {
-            return i;
-        }
-    }
-
-    return -1;
-}
-
-bool populateChoiceWithItems(Fl_Choice* choice,
-                             const std::vector<std::string>& items,
-                             const std::string& selected,
-                             const std::string& emptyLabel) {
-    if (!choice) return false;
-    choice->clear();
-
-    if (items.empty()) {
-        if (!emptyLabel.empty()) {
-            choice->add(emptyLabel.c_str());
-            choice->value(0);
-        }
+/// Fills a box of the settings with the modules that have these names, and shows the
+/// selected one. Returns false if there are none.
+bool setDictionaries(ItemChoice* choice,
+                     const std::vector<ModuleInfo>& dictionaries,
+                     const std::vector<std::string>& names,
+                     const std::string& selected,
+                     const std::string& emptyLabel) {
+    std::vector<ModuleInfo> modules;
+    std::copy_if(dictionaries.begin(), dictionaries.end(), std::back_inserter(modules),
+                 [&](const ModuleInfo& module) {
+                     return std::find(names.begin(), names.end(), module.name) != names.end();
+                 });
+    if (modules.empty()) {
+        choice->setSelectedValue(emptyLabel);
         choice->deactivate();
         return false;
     }
 
-    choice->activate();
-    for (const auto& item : items) {
-        choice->add(escapeChoiceLabel(item).c_str());
-    }
-
-    int selectedIndex = selected.empty() ? -1 : findChoiceIndexByLabel(choice, selected);
-
-    if (selectedIndex >= 0) {
-        choice->value(selectedIndex);
-    } else if (choice->size() > 0) {
-        choice->value(0);
-    }
-
+    ItemList list;
+    list.addModules(modules);
+    choice->setList(std::move(list));
+    choice->setChosen(choice->list().has(selected) ? selected : names.front());
     return true;
 }
 
@@ -3955,6 +3908,8 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         dictionaryLanguageCodes(self->app_, currentPreview);
     std::vector<ModuleInfo> bibleModules =
         self->app_->swordManager().getBibleModules();
+    std::vector<ModuleInfo> dictionaryModules =
+        self->app_->swordManager().getDictionaryModules();
 
     // Some languages need more room for the labels than English, and so does a large font.
     const int labelW =
@@ -4107,35 +4062,23 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     bibleHelp->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
     rowY += rowStep;
 
-    std::vector<std::string> parallelChoiceModules;
-    parallelChoiceModules.reserve(bibleModules.size() + 1);
-    parallelChoiceModules.push_back("");
-    for (const auto& module : bibleModules) {
-        parallelChoiceModules.push_back(module.name);
-    }
+    auto parallelBibles = std::make_shared<ItemList>();
+    parallelBibles->add("", tr("(None)"));
+    parallelBibles->addModules(bibleModules);
 
-    std::vector<Fl_Choice*> defaultParallelChoices;
+    std::vector<ItemChoice*> defaultParallelChoices;
     const size_t maxDefaultParallel =
         VerdadApp::BibleSettings::kMaxDefaultParallelCompanions;
     for (size_t i = 0; i < maxDefaultParallel; ++i) {
         auto* label = new Fl_Box(labelX, rowY, labelW, 24);
         label->copy_label(tr("Parallel {number}:", {{"number", std::to_string(i + 2)}}).c_str());
         label->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-        auto* choice = new WrappingChoice(fieldX, rowY, fieldW, 24);
-        choice->add(tr("(None)"));
-        for (const auto& module : bibleModules) {
-            choice->add(module_choice::escapeMenuLabel(
-                module_choice::formatLabel(module)).c_str());
-        }
-        choice->value(0);
-        if (i < currentBible.defaultParallelModules.size()) {
-            auto it = std::find(parallelChoiceModules.begin(),
-                                parallelChoiceModules.end(),
-                                currentBible.defaultParallelModules[i]);
-            if (it != parallelChoiceModules.end()) {
-                choice->value(static_cast<int>(it - parallelChoiceModules.begin()));
-            }
-        }
+        auto* choice = new ItemChoice(fieldX, rowY, fieldW, 24);
+        choice->setList(parallelBibles);
+        choice->setRecent(&self->app_->recentModules(RecentModules::Bibles));
+        const bool isSet = i < currentBible.defaultParallelModules.size() &&
+                           parallelBibles->has(currentBible.defaultParallelModules[i]);
+        choice->setChosen(isSet ? currentBible.defaultParallelModules[i] : "");
         choice->tooltip(i < VerdadApp::BibleSettings::kMaxInterlinearCompanions
                             ? tr("Default companion for parallel and interlinear views")
                             : tr("Default companion for parallel view"));
@@ -4190,9 +4133,10 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
     rowY = groupY + groupPadY;
     Fl_Box* greekDictLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Greek Strong's dict:"));
     greekDictLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    Fl_Choice* greekDictChoice = new WrappingChoice(fieldX, rowY, fieldW, 24);
-    bool hasGreekPreviewDictionaries = populateChoiceWithItems(
+    auto* greekDictChoice = new ItemChoice(fieldX, rowY, fieldW, 24);
+    bool hasGreekPreviewDictionaries = setDictionaries(
         greekDictChoice,
+        dictionaryModules,
         greekDictionaryModules,
         self->app_->preferredPreviewDictionary('G'),
         tr("No Greek dictionaries installed"));
@@ -4200,9 +4144,10 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
 
     Fl_Box* hebrewDictLabel = new Fl_Box(labelX, rowY, labelW, 24, tr("Hebrew Strong's dict:"));
     hebrewDictLabel->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    Fl_Choice* hebrewDictChoice = new WrappingChoice(fieldX, rowY, fieldW, 24);
-    bool hasHebrewPreviewDictionaries = populateChoiceWithItems(
+    auto* hebrewDictChoice = new ItemChoice(fieldX, rowY, fieldW, 24);
+    bool hasHebrewPreviewDictionaries = setDictionaries(
         hebrewDictChoice,
+        dictionaryModules,
         hebrewDictionaryModules,
         self->app_->preferredPreviewDictionary('H'),
         tr("No Hebrew dictionaries installed"));
@@ -4210,7 +4155,7 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
 
     struct LanguageRow {
         std::string languageCode;
-        Fl_Choice* choice = nullptr;
+        ItemChoice* choice = nullptr;
         bool hasChoices = false;
     };
     std::vector<LanguageRow> languageRows;
@@ -4224,15 +4169,16 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         label->copy_tooltip(tr("Dictionary for words in {language}",
                                {{"language", languageDisplayName(code)}}).c_str());
 
-        auto* choice = new WrappingChoice(fieldX, rowY, fieldW, 24);
+        auto* choice = new ItemChoice(fieldX, rowY, fieldW, 24);
         std::vector<std::string> modules = self->app_->wordDictionaryModules(code);
         std::string emptyLabel = tr("No {language} dictionaries installed",
                                     {{"language", languageDisplayName(code)}});
-        bool hasChoices = populateChoiceWithItems(
+        bool hasChoices = setDictionaries(
             choice,
+            dictionaryModules,
             modules,
             self->app_->preferredWordDictionary(code),
-            emptyLabel.c_str());
+            emptyLabel);
 
         languageRows.push_back(LanguageRow{code, choice, hasChoices});
         rowY += rowStep;
@@ -4966,13 +4912,9 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
         }
 
         updatedBible.defaultParallelModules.clear();
-        for (Fl_Choice* choice : defaultParallelChoices) {
-            const int index = choice ? choice->value() : -1;
-            if (index <= 0 ||
-                index >= static_cast<int>(parallelChoiceModules.size())) {
-                continue;
-            }
-            const std::string& module = parallelChoiceModules[index];
+        for (const ItemChoice* choice : defaultParallelChoices) {
+            const std::string module = choice->chosen();
+            if (module.empty()) continue;
             if (std::find(updatedBible.defaultParallelModules.begin(),
                           updatedBible.defaultParallelModules.end(), module) ==
                 updatedBible.defaultParallelModules.end()) {
@@ -4980,23 +4922,13 @@ void MainWindow::onViewSettings(Fl_Widget* /*w*/, void* data) {
             }
         }
 
-        const Fl_Menu_Item* greekDictItem = greekDictChoice->mvalue();
-        if (hasGreekPreviewDictionaries && greekDictItem && greekDictItem->label()) {
-            updatedPreview.greekModule = greekDictItem->label();
+        if (hasGreekPreviewDictionaries) updatedPreview.greekModule = greekDictChoice->chosen();
+        if (hasHebrewPreviewDictionaries) {
+            updatedPreview.hebrewModule = hebrewDictChoice->chosen();
         }
-
-        const Fl_Menu_Item* hebrewDictItem = hebrewDictChoice->mvalue();
-        if (hasHebrewPreviewDictionaries && hebrewDictItem && hebrewDictItem->label()) {
-            updatedPreview.hebrewModule = hebrewDictItem->label();
-        }
-
         for (const auto& row : languageRows) {
-            if (!row.hasChoices || !row.choice) continue;
-
-            const Fl_Menu_Item* item = row.choice->mvalue();
-            if (item && item->label()) {
-                updatedPreview.languageModules[row.languageCode] = item->label();
-            }
+            if (!row.hasChoices) continue;
+            updatedPreview.languageModules[row.languageCode] = row.choice->chosen();
         }
 
         updatedOfflineTranslation.enabled =

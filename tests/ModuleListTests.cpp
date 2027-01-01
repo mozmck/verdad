@@ -4,6 +4,8 @@
 #include "sword/ModuleInstaller.h"
 #include "sword/ModuleListing.h"
 #include "sword/ModuleSourceList.h"
+#include "sword/SwordManager.h"
+#include "ui/ItemList.h"
 
 #include <installmgr.h>
 #include <swmgr.h>
@@ -361,6 +363,78 @@ void testCatalog() {
     require(ModuleCatalog(cache).load(test.path / "missing", true)->empty(), "a missing folder");
 }
 
+void testItemList() {
+    const auto module = [](const std::string& name, const std::string& description,
+                          const std::string& language) {
+        ModuleInfo info;
+        info.name = name;
+        info.description = description;
+        info.language = language;
+        return info;
+    };
+    ItemList bibles;
+    bibles.addModules({
+        module("KJV", "King James Version (1769)", "en"),
+        module("SpaRV", "La Santa Biblia Reina-Valera (1909)", "es"),
+        module("SpaRVG", "Reina Valera G\xc3\xb3mez", "es"),
+        module("TR", "Textus Receptus (1550/1894)", "grc"),
+        module("TR1894", "Textus Receptus | Scrivener", "grc"),
+        module("YLT", "Young's Literal Translation", "en"),
+        module("engkjvcpb", "KJV Cambridge Paragraph Bible", "en"),
+        module("f35", "", "grc"),
+    });
+    const auto names = [&](const std::string& typed) {
+        std::string found;
+        for (const std::size_t row : bibles.find(typed)) {
+            found += (found.empty() ? "" : " ") + bibles.id(row);
+        }
+        return found;
+    };
+    const auto expect = [&](const std::string& typed, const std::string& wanted) {
+        const std::string found = names(typed);
+        require(found == wanted, "Bibles for \"" + typed + "\": " + found);
+    };
+
+    expect("", "engkjvcpb f35 KJV SpaRV SpaRVG TR TR1894 YLT");
+    expect(" ( ", "engkjvcpb f35 KJV SpaRV SpaRVG TR TR1894 YLT");
+    expect("tr", "TR TR1894 YLT");        // the name, its beginning, then a word
+    expect("kjv", "KJV engkjvcpb");
+    expect("king", "KJV");
+    expect("gomez", "SpaRVG");            // without the accent
+    expect("valera reina", "SpaRV SpaRVG");
+    expect("reina-valera", "SpaRV SpaRVG");
+    expect("spanish 1909", "SpaRV");      // the language and the description
+    expect("SPANISH", "SpaRV SpaRVG");
+    expect("reina greek", "");
+
+    require(bibles.labels()[1] == "f35" &&
+                bibles.labels()[6] == "TR1894: Textus Receptus | Scrivener",
+            "labels of Bibles");
+    require(bibles.rowOf("KJV") == 2 && !bibles.has("kjv") && bibles.firstId() == "engkjvcpb" &&
+                bibles.labelOf("KJV") == "KJV: King James Version (1769)" &&
+                bibles.labelOf("gone") == "gone",
+            "rows of Bibles");
+    const ItemList others = bibles.without({"KJV", "TR", "missing"});
+    require(others.size() == 6 && !others.has("KJV") &&
+                others.find("receptus") == std::vector<std::size_t>{4},
+            "a list without some Bibles");
+    require(ItemList().empty() && ItemList().firstId().empty() && ItemList().find("kjv").empty(),
+            "an empty list");
+
+    // Other items keep their order, and can have the same label.
+    ItemList plans;
+    plans.add("7", "Whole Bible (3/365)");
+    plans.add("2", "New Testament");
+    plans.add("9", "Whole Bible (3/365)");
+    plans.addModules({module("abc", "", "en"), module("Abbott", "", "en")});
+    require(plans.find("bible") == std::vector<std::size_t>{0, 2} && plans.id(2) == "9" &&
+                plans.find("new testament") == std::vector<std::size_t>{1} &&
+                plans.id(3) == "Abbott" && plans.size() == 5 &&
+                plans.generalItems() == 3 && plans.without({"2"}).generalItems() == 2 &&
+                bibles.generalItems() == 0,
+            "a list of other items");
+}
+
 CatalogModule entry(const std::string& name, const std::string& description,
                     const std::string& version, const std::string& language = "en",
                     const std::string& about = "", const std::string& type = "Biblical Texts") {
@@ -527,6 +601,7 @@ int main() {
     testModuleFiles();
     testCatalog();
     testListing();
+    testItemList();
     testSources();
     if (failures != 0) {
         std::cerr << failures << " module list test(s) failed.\n";

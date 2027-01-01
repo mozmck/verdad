@@ -224,6 +224,8 @@ set(SOURCES
     src/ui/ReviewPanel.cpp
     src/ui/TranslationWorkspace.cpp
     src/ui/BibleBookChoice.cpp
+    src/ui/ItemChoice.cpp
+    src/ui/ItemList.cpp
     src/ui/FileDialogs.cpp
     src/ui/FilterInput.cpp
     src/ui/FilterableChoiceWidget.cpp
@@ -285,6 +287,7 @@ set(HEADERS
     src/sword/ModuleCatalog.h
     src/sword/ModuleInstallManager.h
     src/sword/ModuleInstaller.h
+    src/sword/ModuleLabel.h
     src/sword/ModuleListing.h
     src/sword/ModuleSourceConfig.h
     src/sword/ModuleSourceList.h
@@ -317,6 +320,8 @@ set(HEADERS
     src/ui/ReviewPanel.h
     src/ui/TranslationWorkspace.h
     src/ui/BibleBookChoice.h
+    src/ui/ItemChoice.h
+    src/ui/ItemList.h
     src/ui/FileDialogs.h
     src/ui/FilterInput.h
     src/ui/FilterableChoiceWidget.h
@@ -502,6 +507,7 @@ if(BUILD_TESTING)
         src/sword/ModuleSourceList.cpp
         src/sword/SwordPaths.cpp
         src/sword/TransferErrors.cpp
+        src/ui/ItemList.cpp
     )
     target_include_directories(verdad-module-list-tests PRIVATE
         ${CMAKE_SOURCE_DIR}/src

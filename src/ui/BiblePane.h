@@ -8,6 +8,7 @@
 #include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Menu_Button.H>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -17,6 +18,8 @@ namespace verdad {
 class VerdadApp;
 class HtmlWidget;
 class BibleBookChoice;
+class ItemChoice;
+class ItemList;
 
 /// Center pane for Bible text display.
 /// Single-view (no internal tabs). Context tabs are managed by MainWindow.
@@ -155,6 +158,7 @@ public:
     void refreshDailyReadingPlanBar();
 
 protected:
+    void draw() override;
     int handle(int event) override;
     void resize(int X, int Y, int W, int H) override;
 
@@ -165,7 +169,7 @@ private:
     Fl_Group* navBar_;
     BibleBookChoice* bookChoice_;
     Fl_Choice* chapterChoice_;
-    Fl_Choice* moduleChoice_;
+    ItemChoice* moduleChoice_;
     Fl_Button* prevButton_;
     Fl_Button* nextButton_;
     Fl_Box* historyLeftSeparator_;
@@ -194,8 +198,7 @@ private:
     Fl_Widget* dailyReadingBarWidget_;
     Fl_Check_Button* dailyReadingCompleteButton_;
     Fl_Button* dailyReadingPlanButton_;
-    std::vector<std::string> bibleChoiceModules_;
-    std::vector<std::string> bibleChoiceLabels_;
+    std::shared_ptr<const ItemList> bibles_;  // of all lists to choose a Bible from
     std::vector<std::string> books_;  // in the order of bookChoice_, with SWORD's names
     std::string populatedBookModule_;
     int populatedChapterCount_ = 0;
@@ -213,7 +216,7 @@ private:
     // Parallel mode
     struct ParallelHeaderColumn {
         Fl_Group* group = nullptr;
-        Fl_Choice* moduleChoice = nullptr;
+        ItemChoice* moduleChoice = nullptr;
         Fl_Button* removeButton = nullptr;
     };
 
@@ -223,9 +226,10 @@ private:
     std::vector<std::string> parallelModules_;
     std::vector<ParallelHeaderColumn> parallelHeaderColumns_;
 
-    // Hidden chooser opened from the module names in interlinear view.
-    Fl_Choice* interlinearModuleChoice_ = nullptr;
-    int interlinearChoiceIndex_ = -1;
+    // Lies on the text while a Bible is chosen for a line of the interlinear view, or
+    // one to add. Hidden otherwise.
+    ItemChoice* floatingChoice_ = nullptr;
+    std::function<void(const std::string& bible)> floatingChosen_;
 
     // Display mode: false = verse-per-line (default), true = paragraph style
     bool paragraphMode_ = false;
@@ -259,12 +263,22 @@ private:
     void syncParallelHeader();
     void clearParallelHeader();
     void layoutParallelHeader();
-    void populateParallelChoice(Fl_Choice* choice);
-    void applyModuleChoiceValue(Fl_Choice* choice, const std::string& module) const;
+
+    /// Reads the installed Bibles. Returns the one to show if none was chosen yet.
+    std::string loadBibles();
+    ItemChoice* newBibleChoice(int X, int Y, int W, int H);
+
+    /// Opens a list of Bibles over the text, at a place in the window, and calls a
+    /// function with the one that is chosen.
+    void openFloatingChoice(int X, int Y, std::shared_ptr<const ItemList> bibles,
+                            const std::string& current,
+                            std::function<void(const std::string& bible)> chosen);
+    void closeFloatingChoice();
     int parallelColumnIndexForWidget(Fl_Widget* w) const;
     bool canAddParallelModule() const;
     void syncParallelAddButton();
-    void addParallelModule();
+    void chooseParallelModuleToAdd();
+    void addParallelModule(const std::string& module);
     void removeParallelModuleAt(int index);
     void setParallelModuleAt(int index, const std::string& module);
 
@@ -313,7 +327,7 @@ private:
     static void onParallelAdd(Fl_Widget* w, void* data);
     static void onParallelRemove(Fl_Widget* w, void* data);
     static void onParallelModuleChange(Fl_Widget* w, void* data);
-    static void onInterlinearModuleChoice(Fl_Widget* w, void* data);
+    static void onFloatingChoice(Fl_Widget* w, void* data);
     static void onDailyReadingComplete(Fl_Widget* w, void* data);
     static void onDailyReadingPlanButton(Fl_Widget* w, void* data);
 

@@ -30,6 +30,7 @@ class VerdadApp;
 class HtmlWidget;
 class HtmlEditorWidget;
 class FilterableChoiceWidget;
+class ItemChoice;
 class MonthCalendarWidget;
 class ReviewPanel;
 class TranslationWorkspace;
@@ -247,14 +248,12 @@ private:
 
     // Commentary tab (top pane)
     Fl_Group* commentaryGroup_;
-    Fl_Choice* commentaryChoice_;
+    ItemChoice* commentaryChoice_;
     Fl_Button* commentaryEditButton_;
     Fl_Button* commentarySaveButton_;
     Fl_Button* commentaryCancelButton_;
     HtmlWidget* commentaryHtml_;
     HtmlEditorWidget* commentaryEditor_;
-    std::vector<std::string> commentaryChoiceModules_;
-    std::vector<std::string> commentaryChoiceLabels_;
     std::string currentCommentary_;
     std::string currentCommentaryRef_;
     std::string loadedCommentaryModule_;
@@ -276,10 +275,8 @@ private:
     Fl_Button* dictionaryBackButton_;
     FilterableChoiceWidget* dictionaryKeyInput_;
     Fl_Button* dictionaryForwardButton_;
-    Fl_Choice* dictionaryChoice_;
+    ItemChoice* dictionaryChoice_;
     HtmlWidget* dictionaryHtml_;
-    std::vector<std::string> dictionaryChoiceModules_;
-    std::vector<std::string> dictionaryChoiceLabels_;
     std::shared_ptr<const std::vector<std::string>> dictionaryKeys_;
     std::unordered_map<std::string, int> dictionaryKeyIndices_;
     std::string dictionaryKeysModule_;
@@ -288,7 +285,7 @@ private:
 
     // General books tab (top pane)
     Fl_Group* generalBooksGroup_;
-    Fl_Choice* generalBookChoice_;
+    ItemChoice* generalBookChoice_;
     Fl_Button* generalBookBackButton_;
     Fl_Button* generalBookForwardButton_;
     Fl_Button* generalBookContentsButton_;
@@ -296,8 +293,6 @@ private:
     Fl_Group* generalBookTocPanel_;
     Fl_Box* generalBookTocPanelHeader_;
     Fl_Tree* generalBookTocTree_;
-    std::vector<std::string> generalBookChoiceModules_;
-    std::vector<std::string> generalBookChoiceLabels_;
     std::string currentGeneralBook_;
     std::string currentGeneralBookKey_;
     std::string commentaryContextWord_;
@@ -317,8 +312,8 @@ private:
     // Devotions & Plans tab (global, not tied to study tabs)
     Fl_Group* devotionsPlansGroup_;
     Fl_Button* dailyModeButton_;
-    Fl_Choice* dailyDevotionalChoice_;
-    Fl_Choice* dailyReadingPlanChoice_;
+    ItemChoice* dailyDevotionalChoice_;
+    ItemChoice* dailyReadingPlanChoice_;
     Fl_Button* dailyPrevDayButton_;
     Fl_Button* dailyDateButton_;
     Fl_Button* dailyTodayButton_;
@@ -348,9 +343,7 @@ private:
         Fl_Input* input = nullptr;
     };
     std::vector<DailyPlanEditorDayRow> dailyPlanDayRows_;
-    std::vector<std::string> dailyDevotionalModules_;
-    std::vector<std::string> dailyDevotionalLabels_;
-    std::vector<DailyReadingPlanChoiceItem> dailyReadingPlanChoices_;
+    std::vector<DailyReadingPlanChoiceItem> dailyReadingPlanChoices_;  // as in the box
     mutable std::unordered_map<std::string, std::vector<SwordReadingPlanTemplateDay>>
         swordReadingPlanTemplateCache_;
     DailyWorkspaceState dailyWorkspaceState_;
@@ -359,7 +352,7 @@ private:
 
     // Studypad tab (global, not tied to study tabs)
     Fl_Group* documentsGroup_;
-    Fl_Choice* documentChoice_;
+    ItemChoice* documentChoice_;
     Fl_Button* documentNewButton_;
     Fl_Button* documentSaveButton_;
     Fl_Button* documentExportButton_;
@@ -367,11 +360,14 @@ private:
     HtmlEditorWidget* documentsEditor_;
     ReviewPanel* reviewPanel_ = nullptr;
     std::string masterCss_;
-    std::vector<std::string> documentChoicePaths_;
     std::string currentDocumentPath_;
     bool documentChoiceSyncing_ = false;
     TopTab activeTopTab_ = TopTab::Commentary;
     bool secondaryTabIsGeneralBooks_ = false;
+
+    /// A box to choose a module or the like. The keyboard stays with the text that the
+    /// user reads or writes.
+    ItemChoice* newItemChoice(int X, int Y, int W, int H);
 
     /// Populate commentary module choices
     void populateCommentaryModules();
@@ -447,6 +443,9 @@ private:
     /// Populate and refresh the Devotions & Plans workspace.
     void populateDailyDevotionModules();
     void populateReadingPlanChoices();
+
+    /// The place of the current plan in dailyReadingPlanChoices_, or kNoItem.
+    size_t currentReadingPlanItem() const;
     void refreshDailyWorkspace(bool forceCalendarReload = false);
     void updateDailyWorkspaceControls();
     void updateDailyCalendarMeta();

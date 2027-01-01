@@ -3,6 +3,7 @@
 #include "ui/BibleBookChoice.h"
 #include "ui/FocusUtils.h"
 #include "ui/HtmlWidget.h"
+#include "ui/ItemChoice.h"
 #include "ui/LabelFit.h"
 #include "ui/MainWindow.h"
 #include "ui/LeftPane.h"
@@ -40,6 +41,8 @@ constexpr int kNavH = 30;
 constexpr int kContentPadding = 2;
 constexpr int kParallelHeaderH = 28;
 constexpr int kParallelHeaderSpacing = 6;
+constexpr int kFloatingChoiceW = 280;
+constexpr int kFloatingChoiceH = 24;
 constexpr int kDailyReadingBarH = 30;
 constexpr int kDailyReadingCompleteW = 92;
 constexpr int kDailyReadingPlanButtonW = 30;
@@ -636,16 +639,6 @@ bool summaryHtmlHasReadingLinks(const std::string& html) {
            html.find("<a href=") != std::string::npos;
 }
 
-/// Zero-size anchor used only to open the wrapping module popup from
-/// clickable module names in the HTML view.
-class PopupOnlyChoice : public WrappingChoice {
-public:
-    using WrappingChoice::WrappingChoice;
-
-protected:
-    void draw() override {}
-};
-
 } // namespace
 
 BiblePane::BiblePane(VerdadApp* app, int X, int Y, int W, int H)
@@ -763,10 +756,11 @@ BiblePane::BiblePane(VerdadApp* app, int X, int Y, int W, int H)
             onContextMenu(word, href, strong, morph, module, x, y);
         });
 
-    interlinearModuleChoice_ = new PopupOnlyChoice(X, contentY, 0, 0);
-    interlinearModuleChoice_->box(FL_NO_BOX);
-    interlinearModuleChoice_->clear_visible_focus();
-    interlinearModuleChoice_->callback(onInterlinearModuleChoice, this);
+    // The last child is the first to get the events of the mouse.
+    floatingChoice_ = newBibleChoice(X, contentY, kFloatingChoiceW, kFloatingChoiceH);
+    floatingChoice_->callback(onFloatingChoice, this);
+    floatingChoice_->setCancelCallback([this] { closeFloatingChoice(); });
+    floatingChoice_->hide();
 
     end();
     resizable(htmlWidget_);
@@ -787,6 +781,12 @@ BiblePane::BiblePane(VerdadApp* app, int X, int Y, int W, int H)
 
 BiblePane::~BiblePane() {
     clearParallelHeader();
+}
+
+void BiblePane::draw() {
+    Fl_Group::draw();
+    // The text is often drawn without the rest, and then it covers what lies on it.
+    if (floatingChoice_->visible()) draw_child(*floatingChoice_);
 }
 
 int BiblePane::handle(int event) {
@@ -849,6 +849,8 @@ void BiblePane::resize(int X, int Y, int W, int H) {
         !dailyReadingPlanButton_ || !htmlWidget_) {
         return;
     }
+
+    closeFloatingChoice();
 
     const int navH = kNavH;
     const int padding = kContentPadding;
@@ -1085,7 +1087,7 @@ void BiblePane::setModule(const std::string& moduleName) {
     moduleName_ = moduleName;
     placeParallelModuleAt(0, moduleName_);
 
-    applyModuleChoiceValue(moduleChoice_, moduleName_);
+    moduleChoice_->setChosen(moduleName_);
 
     populateBooks();
     updateDisplay();
@@ -1258,15 +1260,15 @@ void BiblePane::refresh() {
 
 void BiblePane::refreshModules() {
     // Every list uses the same names, so all of them are filled again.
+    closeFloatingChoice();
     clearParallelHeader();
-    populateParallelChoice(moduleChoice_);
-    applyModuleChoiceValue(moduleChoice_, moduleName_);
+    const std::string first = loadBibles();
+    moduleChoice_->setList(bibles_);
+    moduleChoice_->setChosen(moduleName_);
     if (parallelMode_) syncParallelHeader();
     moduleChoice_->redraw();
     // The first Bible was just installed.
-    if (moduleName_.empty() && !bibleChoiceModules_.empty()) {
-        setModule(bibleChoiceModules_.front());
-    }
+    if (moduleName_.empty() && !first.empty()) setModule(first);
 }
 
 bool BiblePane::shows(const std::string& moduleName) const {
@@ -1620,6 +1622,7 @@ void BiblePane::setStudyState(const std::string& module,
                               bool interlinearMode,
                               const std::vector<std::string>& parallelModules) {
     perf::ScopeTimer timer("BiblePane::setStudyState");
+    closeFloatingChoice();
     if (!module.empty()) {
         moduleName_ = module;
     } else if (moduleName_.empty()) {
@@ -1653,7 +1656,7 @@ void BiblePane::setStudyState(const std::string& module,
         if (interlinearMode_) seedParallelCompanions();
     }
 
-    applyModuleChoiceValue(moduleChoice_, moduleName_);
+    moduleChoice_->setChosen(moduleName_);
 
     if (parallelButton_) {
         parallelButton_->value(parallelMode_ ? 1 : 0);
@@ -1836,16 +1839,10 @@ void BiblePane::buildNavBar() {
     historyRightSeparator_->box(FL_THIN_DOWN_BOX);
     cx += historyRightSeparator_->w() + 2;
 
-    moduleChoice_ = new WrappingChoice(cx, cy, 100, nh);
+    moduleName_ = loadBibles();
+    moduleChoice_ = newBibleChoice(cx, cy, 100, nh);
     moduleChoice_->callback(onModuleChange, this);
-    moduleChoice_->tooltip(tr("Select Bible module"));
-
-    auto bibles = app_->swordManager().getBibleModules();
-    module_choice::populateChoice(moduleChoice_, bibles,
-                                  bibleChoiceModules_, bibleChoiceLabels_);
-    if (moduleChoice_->size() > 0) {
-        moduleName_ = bibleChoiceModules_.front();
-    }
+    moduleChoice_->setChosen(moduleName_);
     cx += 102;
 
     moduleRightSeparator_ = new Fl_Box(cx, cy + 4, 4, std::max(10, nh - 8));
@@ -1953,13 +1950,14 @@ void BiblePane::buildNavBar() {
 void BiblePane::updateDisplay() {
     perf::ScopeTimer timer("BiblePane::updateDisplay");
     if (!htmlWidget_ || !parallelHeader_) return;
+    closeFloatingChoice();
     htmlWidget_->show();
 
     if (moduleName_.empty()) {
         auto bibles = app_->swordManager().getBibleModules();
         if (!bibles.empty()) {
             moduleName_ = bibles.front().name;
-            applyModuleChoiceValue(moduleChoice_, moduleName_);
+            moduleChoice_->setChosen(moduleName_);
         }
     }
     if (moduleName_.empty()) {
@@ -2180,7 +2178,7 @@ void BiblePane::syncMainModuleFromParallel() {
     if (moduleName_ == parallelModules_.front()) return;
 
     moduleName_ = parallelModules_.front();
-    applyModuleChoiceValue(moduleChoice_, moduleName_);
+    moduleChoice_->setChosen(moduleName_);
     populateBooks();
     int maxVerse = app_->swordManager().getVerseCount(moduleName_, currentBook_, currentChapter_);
     if (maxVerse <= 0) maxVerse = 1;
@@ -2213,23 +2211,40 @@ std::vector<std::string> BiblePane::effectiveInterlinearModules() const {
 }
 
 void BiblePane::showInterlinearModuleChooser(int index) {
-    if (!interlinearMode_ || !interlinearModuleChoice_ || !window()) return;
+    if (!interlinearMode_) return;
     const auto modules = effectiveInterlinearModules();
     if (index < 0 || index >= static_cast<int>(modules.size())) return;
 
-    auto* choice = static_cast<PopupOnlyChoice*>(interlinearModuleChoice_);
-    populateParallelChoice(choice);
-    applyModuleChoiceValue(choice, modules[static_cast<size_t>(index)]);
-    interlinearChoiceIndex_ = index;
+    // The box covers the name that was clicked.
+    openFloatingChoice(Fl::event_x() - 8, Fl::event_y() - kFloatingChoiceH / 2, bibles_,
+                       modules[static_cast<size_t>(index)],
+                       [this, index](const std::string& bible) {
+                           setParallelModuleAt(index, bible);
+                       });
+}
 
-    // Anchor the zero-size chooser just below the clicked module name.
-    Fl_Window* win = window();
-    const int anchorX = Fl::event_x_root() - win->x_root() - 8;
-    const int anchorY = Fl::event_y_root() - win->y_root() + 8;
-    choice->resize(anchorX, anchorY, 0, 0);
-    choice->textfont(moduleChoice_ ? moduleChoice_->textfont() : FL_HELVETICA);
-    choice->textsize(moduleChoice_ ? moduleChoice_->textsize() : FL_NORMAL_SIZE);
-    choice->showOwnedPopup();
+void BiblePane::openFloatingChoice(int X, int Y, std::shared_ptr<const ItemList> bibles,
+                                   const std::string& current,
+                                   std::function<void(const std::string& bible)> chosen) {
+    closeFloatingChoice();
+    const int width = std::min(kFloatingChoiceW, w());
+    floatingChoice_->resize(std::clamp(X, x(), x() + w() - width),
+                            std::clamp(Y, y(), y() + std::max(0, h() - kFloatingChoiceH)),
+                            width, kFloatingChoiceH);
+    floatingChoice_->setList(std::move(bibles));
+    floatingChoice_->setChosen(current);
+    floatingChosen_ = std::move(chosen);
+    floatingChoice_->show();
+    floatingChoice_->openList();
+}
+
+void BiblePane::closeFloatingChoice() {
+    if (!floatingChoice_ || !floatingChoice_->visible()) return;
+    floatingChosen_ = nullptr;
+    if (floatingChoice_->ownsFocus()) focusText();
+    floatingChoice_->setChosen("");  // closes the list too
+    floatingChoice_->hide();
+    redraw();
 }
 
 void BiblePane::syncReferenceInput() {
@@ -2259,16 +2274,22 @@ void BiblePane::clearParallelHeader() {
     parallelHeaderColumns_.clear();
 }
 
-void BiblePane::populateParallelChoice(Fl_Choice* choice) {
-    if (!choice) return;
-    auto bibles = app_->swordManager().getBibleModules();
-    module_choice::populateChoice(choice, bibles,
-                                  bibleChoiceModules_, bibleChoiceLabels_);
+std::string BiblePane::loadBibles() {
+    const auto bibles = app_->swordManager().getBibleModules();
+    auto list = std::make_shared<ItemList>();
+    list->addModules(bibles);
+    bibles_ = std::move(list);
+    return bibles.empty() ? std::string() : bibles.front().name;
 }
 
-void BiblePane::applyModuleChoiceValue(Fl_Choice* choice, const std::string& module) const {
-    module_choice::applyChoiceValue(choice, bibleChoiceModules_,
-                                    bibleChoiceLabels_, module);
+ItemChoice* BiblePane::newBibleChoice(int X, int Y, int W, int H) {
+    auto* choice = new ItemChoice(X, Y, W, H);
+    choice->setList(bibles_);
+    choice->setRecent(&app_->recentModules(RecentModules::Bibles));
+    choice->setCancelCallback([this, choice] {
+        if (choice->ownsFocus()) focusText();
+    });
+    return choice;
 }
 
 int BiblePane::parallelColumnIndexForWidget(Fl_Widget* w) const {
@@ -2301,11 +2322,9 @@ void BiblePane::syncParallelHeader() {
         //col.group->color(FL_BACKGROUND2_COLOR);
         col.group->begin();
 
-        col.moduleChoice = new WrappingChoice(col.group->x() + 2, col.group->y() + 2,
-                                              std::max(40, col.group->w() - 28), 24);
-        populateParallelChoice(col.moduleChoice);
+        col.moduleChoice = newBibleChoice(col.group->x() + 2, col.group->y() + 2,
+                                          std::max(40, col.group->w() - 28), 24);
         col.moduleChoice->callback(onParallelModuleChange, this);
-        col.moduleChoice->tooltip(tr("Parallel Bible module"));
 
         col.removeButton = new Fl_Button(col.group->x() + col.group->w() - 24,
                                          col.group->y() + 2, 22, 24, "-");
@@ -2332,7 +2351,7 @@ void BiblePane::syncParallelHeader() {
     for (size_t i = 0; i < parallelHeaderColumns_.size() && i < parallelModules_.size(); ++i) {
         auto& col = parallelHeaderColumns_[i];
         if (col.moduleChoice) {
-            applyModuleChoiceValue(col.moduleChoice, parallelModules_[i]);
+            col.moduleChoice->setChosen(parallelModules_[i]);
         }
         if (col.removeButton) {
             if (parallelModules_.size() > 1) col.removeButton->activate();
@@ -2392,39 +2411,40 @@ bool BiblePane::canAddParallelModule() const {
     return parallelModules_.size() < static_cast<size_t>(kMaxParallelColumns);
 }
 
-void BiblePane::addParallelModule() {
+void BiblePane::chooseParallelModuleToAdd() {
+    normalizeParallelModules();
+    if (!canAddParallelModule()) return;
+
+    const auto shown = interlinearMode_ ? effectiveInterlinearModules() : parallelModules_;
+    auto others = std::make_shared<const ItemList>(bibles_->without(shown));
+    if (others->empty()) {
+        if (app_->mainWindow()) {
+            app_->mainWindow()->showTransientStatus(
+                tr("All installed Bibles are already shown."), 4.0);
+        }
+        return;
+    }
+    openFloatingChoice(parallelAddButton_->x(),
+                       parallelAddButton_->y() + parallelAddButton_->h(), std::move(others), "",
+                       [this](const std::string& bible) { addParallelModule(bible); });
+}
+
+void BiblePane::addParallelModule(const std::string& module) {
     if (!parallelMode_ && !interlinearMode_) {
         parallelMode_ = true;
     }
     normalizeParallelModules();
     if (!canAddParallelModule()) return;
 
-    auto bibles = app_->swordManager().getBibleModules();
-    if (bibles.empty()) return;
-
-    std::string candidate = bibles.front().name;
-    for (const auto& mod : bibles) {
-        bool used = false;
-        for (const auto& existing : parallelModules_) {
-            if (existing == mod.name) {
-                used = true;
-                break;
-            }
-        }
-        if (!used) {
-            candidate = mod.name;
-            break;
-        }
-    }
-
+    app_->addRecentModule(RecentModules::Bibles, module);
     if (interlinearMode_) {
         // Insert right after the visible interlinear lines so the new Bible
         // shows up even when the parallel set holds more than four.
         const size_t insertAt = std::min(effectiveInterlinearModules().size(),
                                          parallelModules_.size());
-        parallelModules_.insert(parallelModules_.begin() + insertAt, candidate);
+        parallelModules_.insert(parallelModules_.begin() + insertAt, module);
     } else {
-        parallelModules_.push_back(candidate);
+        parallelModules_.push_back(module);
     }
     normalizeParallelModules();
     if (parallelButton_) parallelButton_->value(parallelMode_ ? 1 : 0);
@@ -2441,7 +2461,7 @@ void BiblePane::removeParallelModuleAt(int index) {
     if (parallelModules_.size() <= 1) {
         if (!parallelModules_.empty() && moduleName_ != parallelModules_.front()) {
             moduleName_ = parallelModules_.front();
-            applyModuleChoiceValue(moduleChoice_, moduleName_);
+            moduleChoice_->setChosen(moduleName_);
             populateBooks();
             int maxVerse = app_->swordManager().getVerseCount(moduleName_, currentBook_, currentChapter_);
             if (maxVerse <= 0) maxVerse = 1;
@@ -2451,7 +2471,7 @@ void BiblePane::removeParallelModuleAt(int index) {
         if (parallelButton_) parallelButton_->value(0);
     } else if (moduleName_ != parallelModules_.front()) {
         moduleName_ = parallelModules_.front();
-        applyModuleChoiceValue(moduleChoice_, moduleName_);
+        moduleChoice_->setChosen(moduleName_);
         populateBooks();
         int maxVerse = app_->swordManager().getVerseCount(moduleName_, currentBook_, currentChapter_);
         if (maxVerse <= 0) maxVerse = 1;
@@ -2466,6 +2486,7 @@ void BiblePane::setParallelModuleAt(int index, const std::string& module) {
     if (module.empty()) return;
     if (index < 0 || index >= static_cast<int>(parallelModules_.size())) return;
     if (parallelModules_[index] == module) return;
+    app_->addRecentModule(RecentModules::Bibles, module, parallelModules_[index]);
     placeParallelModuleAt(index, module);
     syncMainModuleFromParallel();
 
@@ -2730,9 +2751,11 @@ void BiblePane::onChapterChange(Fl_Widget* /*w*/, void* data) {
 
 void BiblePane::onModuleChange(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
-    std::string module = module_choice::selectedModuleName(
-        self->moduleChoice_, self->bibleChoiceModules_);
-    if (!module.empty()) self->setModule(module);
+    const std::string module = self->moduleChoice_->chosen();
+    if (!module.empty() && module != self->moduleName_) {
+        self->app_->addRecentModule(RecentModules::Bibles, module, self->moduleName_);
+        self->setModule(module);
+    }
     self->focusText();
 }
 
@@ -2848,8 +2871,8 @@ void BiblePane::onHighlightTagsToggle(Fl_Widget* /*w*/, void* data) {
 void BiblePane::onParallelAdd(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
     if (!self) return;
-    self->addParallelModule();
-    self->focusText();
+    self->chooseParallelModuleToAdd();
+    if (!self->floatingChoice_->visible()) self->focusText();
 }
 
 void BiblePane::onParallelRemove(Fl_Widget* w, void* data) {
@@ -2866,24 +2889,19 @@ void BiblePane::onParallelModuleChange(Fl_Widget* w, void* data) {
     const int index = self->parallelColumnIndexForWidget(w);
     if (index < 0 || index >= static_cast<int>(self->parallelHeaderColumns_.size())) return;
 
-    Fl_Choice* choice = self->parallelHeaderColumns_[index].moduleChoice;
+    const ItemChoice* choice = self->parallelHeaderColumns_[index].moduleChoice;
     if (!choice) return;
-    std::string module = module_choice::selectedModuleName(
-        choice, self->bibleChoiceModules_);
+    const std::string module = choice->chosen();
     if (!module.empty()) self->setParallelModuleAt(index, module);
     self->focusText();
 }
 
-void BiblePane::onInterlinearModuleChoice(Fl_Widget* /*w*/, void* data) {
+void BiblePane::onFloatingChoice(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<BiblePane*>(data);
-    if (!self || !self->interlinearModuleChoice_) return;
-    const int index = self->interlinearChoiceIndex_;
-    self->interlinearChoiceIndex_ = -1;
-    if (self->interlinearMode_ && index >= 0) {
-        std::string module = module_choice::selectedModuleName(
-            self->interlinearModuleChoice_, self->bibleChoiceModules_);
-        if (!module.empty()) self->setParallelModuleAt(index, module);
-    }
+    const std::string bible = self->floatingChoice_->chosen();
+    const auto chosen = self->floatingChosen_;
+    self->closeFloatingChoice();
+    if (chosen && !bible.empty()) chosen(bible);
     self->focusText();
 }
 

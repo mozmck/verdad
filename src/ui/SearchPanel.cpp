@@ -6,7 +6,7 @@
 #include "ui/LeftPane.h"
 #include "ui/BiblePane.h"
 #include "ui/BidiLayout.h"
-#include "ui/ModuleChoiceUtils.h"
+#include "ui/ItemChoice.h"
 #include "ui/VerseReferenceSort.h"
 #include "ui/VerseListCopyMenu.h"
 #include "ui/WrappingChoice.h"
@@ -820,7 +820,10 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
     targetChoice_->tooltip(tr("Search in: Bibles, the other resources, or all"));
     targetChoice_->callback(onFilterChoiceChanged, this);
 
-    moduleChoice_ = new WrappingChoice(X + padding + colW + colGap, cy, colW, choiceH);
+    moduleChoice_ = new ItemChoice(X + padding + colW + colGap, cy, colW, choiceH);
+    moduleChoice_->setGivesFocusBack([this] {
+        if (app_ && app_->mainWindow()) app_->mainWindow()->focusBiblePane();
+    });
     moduleChoice_->tooltip(tr("Module: search only this one"));
     moduleChoice_->callback(onFilterChoiceChanged, this);
 
@@ -881,7 +884,7 @@ SearchPanel::SearchPanel(VerdadApp* app, int X, int Y, int W, int H)
     resultBrowser_->when(FL_WHEN_CHANGED);
     resultBrowser_->callback(onResultSelect, this);
 
-    const auto addLabel = [this](const char* text, Fl_Choice* choice, int row, int column) {
+    const auto addLabel = [this](const char* text, Fl_Widget* choice, int row, int column) {
         auto* box = new Fl_Box(choice->x(), choice->y(), 10, choice->h(), text);
         box->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
         box->hide();
@@ -1844,8 +1847,7 @@ const SearchResult* SearchPanel::selectedResult() const {
 void SearchPanel::populateModules() {
     if (!moduleChoice_) return;
 
-    const std::string previousSelection =
-        module_choice::selectedModuleName(moduleChoice_, moduleChoiceModules_);
+    const std::string previousSelection = moduleChoice_->chosen();
 
     searchableModules_.clear();
     if (app_) {
@@ -1863,10 +1865,7 @@ void SearchPanel::populateModules() {
     SearchDomain domain = searchDomain();
     std::vector<std::string> allowedTypes = effectiveResourceTypes();
 
-    moduleChoice_->clear();
-    moduleChoiceModules_.clear();
-    moduleChoiceLabels_.clear();
-
+    ItemList list;
     if (domain == SearchDomain::BibleOnly) {
         std::string currentModule;
         if (app_ && app_->mainWindow() && app_->mainWindow()->biblePane()) {
@@ -1874,23 +1873,15 @@ void SearchPanel::populateModules() {
         }
         std::string currentLabel = tr("Current Bible module");
         if (!currentModule.empty()) currentLabel += " (" + currentModule + ")";
-        moduleChoice_->add(currentLabel.c_str());
-        moduleChoiceModules_.push_back(kCurrentBibleModuleToken);
-        moduleChoiceLabels_.push_back(std::move(currentLabel));
-
-        moduleChoice_->add(tr("All Bible modules"));
-        moduleChoiceModules_.push_back(kAllModulesToken);
-        moduleChoiceLabels_.push_back(tr("All Bible modules"));
+        list.add(kCurrentBibleModuleToken, currentLabel);
+        list.add(kAllModulesToken, tr("All Bible modules"));
     } else if (domain == SearchDomain::LibraryOnly) {
-        moduleChoice_->add(tr("All library modules"));
-        moduleChoiceModules_.push_back(kAllModulesToken);
-        moduleChoiceLabels_.push_back(tr("All library modules"));
+        list.add(kAllModulesToken, tr("All library modules"));
     } else {
-        moduleChoice_->add(tr("All searchable modules"));
-        moduleChoiceModules_.push_back(kAllModulesToken);
-        moduleChoiceLabels_.push_back(tr("All searchable modules"));
+        list.add(kAllModulesToken, tr("All searchable modules"));
     }
 
+    std::vector<ModuleInfo> modules;
     for (const auto& module : searchableModules_) {
         std::string resourceType = searchResourceTypeTokenForModuleType(module.type);
         if (resourceType == "dictionary") continue;
@@ -1899,24 +1890,13 @@ void SearchPanel::populateModules() {
                 allowedTypes.end()) {
             continue;
         }
-        std::string label = module_choice::formatLabel(module);
-        moduleChoice_->add(module_choice::escapeMenuLabel(label).c_str());
-        moduleChoiceModules_.push_back(module.name);
-        moduleChoiceLabels_.push_back(std::move(label));
+        modules.push_back(module);
     }
+    list.addModules(modules);
 
-    if (!previousSelection.empty() &&
-        module_choice::applyChoiceValue(moduleChoice_,
-                                        moduleChoiceModules_,
-                                        moduleChoiceLabels_,
-                                        previousSelection)) {
-        return;
-    }
-
-    if (moduleChoice_->size() > 0) {
-        moduleChoice_->value(0);
-        module_choice::syncTooltipToSelection(moduleChoice_, moduleChoiceLabels_);
-    }
+    const std::string chosen = list.has(previousSelection) ? previousSelection : list.firstId();
+    moduleChoice_->setList(std::move(list));
+    moduleChoice_->setChosen(chosen);
 }
 
 void SearchPanel::populateResourceTypes() {
@@ -2041,7 +2021,7 @@ std::string SearchPanel::effectiveModuleSelection(const std::string& moduleOverr
     std::string explicitModule = trimCopy(moduleOverride);
     if (!explicitModule.empty()) return explicitModule;
 
-    std::string selected = module_choice::selectedModuleName(moduleChoice_, moduleChoiceModules_);
+    std::string selected = moduleChoice_->chosen();
     if (selected == kCurrentBibleModuleToken) {
         if (app_ && app_->mainWindow() && app_->mainWindow()->biblePane()) {
             return trimCopy(app_->mainWindow()->biblePane()->currentModule());
@@ -2187,7 +2167,7 @@ void SearchPanel::sortResultsForDisplay(const std::string& canonicalModuleHint) 
 void SearchPanel::setSelectedModule(const std::string& moduleName) {
     std::string name = trimCopy(moduleName);
     if (!moduleChoice_ || name.empty()) return;
-    if (module_choice::selectedModuleName(moduleChoice_, moduleChoiceModules_) == name) {
+    if (moduleChoice_->chosen() == name) {
         // The selection did not change; only the current-book label of the Bible scope can differ.
         populateBibleScopes();
         return;
@@ -2204,8 +2184,7 @@ void SearchPanel::setSelectedModule(const std::string& moduleName) {
         updateFilterControls();
         break;
     }
-    module_choice::applyChoiceValue(moduleChoice_, moduleChoiceModules_,
-                                    moduleChoiceLabels_, name);
+    if (moduleChoice_->list().has(name)) moduleChoice_->setChosen(name);
 }
 
 void SearchPanel::resetHighlightState() {
@@ -2444,24 +2423,18 @@ void SearchPanel::updateIndexingIndicator() {
     std::string activeModule;
     int activePercent = 0;
     if (indexer->activeIndexingTask(activeModule, activePercent)) {
-        displayModule = module_choice::displayLabelForModuleName(
-            moduleChoiceModules_, moduleChoiceLabels_, activeModule);
+        displayModule = moduleChoice_->list().labelOf(activeModule);
         progress = activePercent;
     } else if (!indexingModule_.empty()) {
         int p = indexer->moduleIndexProgress(indexingModule_);
         if (p >= 0 && p < 100) {
-            displayModule = module_choice::displayLabelForModuleName(
-                moduleChoiceModules_, moduleChoiceLabels_, indexingModule_);
+            displayModule = moduleChoice_->list().labelOf(indexingModule_);
             progress = p;
         }
-    } else if (moduleChoice_ && moduleChoice_->mvalue() &&
-               moduleChoice_->mvalue()->label()) {
-        std::string selected = module_choice::selectedModuleName(
-            moduleChoice_, moduleChoiceModules_);
+    } else if (const std::string selected = moduleChoice_->chosen(); !selected.empty()) {
         int p = indexer->moduleIndexProgress(selected);
         if (p >= 0 && p < 100) {
-            displayModule = module_choice::displayLabelForModuleName(
-                moduleChoiceModules_, moduleChoiceLabels_, selected);
+            displayModule = moduleChoice_->list().labelOf(selected);
             progress = p;
         }
     }

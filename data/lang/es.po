@@ -2,7 +2,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Verdad\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-31 23:41-0600\n"
+"POT-Creation-Date: 2027-01-01 12:49-0600\n"
 "PO-Revision-Date: 2026-12-30 14:00-0600\n"
 "Last-Translator: \n"
 "Language-Team: \n"
@@ -3712,10 +3712,6 @@ msgid "Forward in this study tab's history"
 msgstr "Adelante en el historial de esta pestaña de estudio"
 
 #: src/ui/BiblePane.cpp
-msgid "Select Bible module"
-msgstr "Elegir módulo de Biblia"
-
-#: src/ui/BiblePane.cpp
 msgid "Display options"
 msgstr "Opciones de presentación"
 
@@ -3826,12 +3822,12 @@ msgid "No text available for current reference."
 msgstr "No hay texto para la referencia actual."
 
 #: src/ui/BiblePane.cpp
-msgid "Parallel Bible module"
-msgstr "Módulo de Biblia paralela"
-
-#: src/ui/BiblePane.cpp
 msgid "Remove this parallel Bible"
 msgstr "Quitar esta Biblia paralela"
+
+#: src/ui/BiblePane.cpp
+msgid "All installed Bibles are already shown."
+msgstr "Ya se muestran todas las Biblias instaladas."
 
 #: src/ui/BiblePane.cpp
 msgid "Failed to update reading plan completion."
@@ -4856,12 +4852,12 @@ msgid "The toolbar Bible stays first; companions are added in this order."
 msgstr "La Biblia de la barra de herramientas va primero; las otras se agregan en este orden."
 
 #: src/ui/MainWindow.cpp
-msgid "Parallel {number}:"
-msgstr "Paralela {number}:"
-
-#: src/ui/MainWindow.cpp
 msgid "(None)"
 msgstr "(Ninguna)"
+
+#: src/ui/MainWindow.cpp
+msgid "Parallel {number}:"
+msgstr "Paralela {number}:"
 
 #: src/ui/MainWindow.cpp
 msgid "Default companion for parallel and interlinear views"

@@ -12,6 +12,7 @@
 #include "ui/FocusUtils.h"
 #include "ui/HtmlEditorWidget.h"
 #include "ui/HtmlWidget.h"
+#include "ui/ItemChoice.h"
 #include "ui/LabelFit.h"
 #include "ui/LeftPane.h"
 #include "ui/MainWindow.h"
@@ -21,7 +22,6 @@
 #include "ui/TextInput.h"
 #include "ui/UiFontUtils.h"
 #include "ui/StyledTabs.h"
-#include "ui/WrappingChoice.h"
 #include "sword/ScriptureLink.h"
 #include "sword/SwordManager.h"
 #include "app/BookNames.h"
@@ -511,7 +511,7 @@ void layoutDictionaryPaneContents(int paneX,
                                   Fl_Button* dictionaryBackButton,
                                   FilterableChoiceWidget* dictionaryKeyInput,
                                   Fl_Button* dictionaryForwardButton,
-                                  Fl_Choice* dictionaryChoice,
+                                  Fl_Widget* dictionaryChoice,
                                   HtmlWidget* dictionaryHtml) {
     if (!dictionaryBackButton || !dictionaryKeyInput || !dictionaryForwardButton ||
         !dictionaryChoice || !dictionaryHtml) {
@@ -553,7 +553,7 @@ void layoutDictionaryPane(int paneX,
                           Fl_Button* dictionaryBackButton,
                           FilterableChoiceWidget* dictionaryKeyInput,
                           Fl_Button* dictionaryForwardButton,
-                          Fl_Choice* dictionaryChoice,
+                          Fl_Widget* dictionaryChoice,
                           HtmlWidget* dictionaryHtml) {
     if (!dictionaryPaneGroup || !dictionaryBackButton || !dictionaryKeyInput ||
         !dictionaryForwardButton ||
@@ -1209,14 +1209,18 @@ std::string toLowerAscii(std::string text) {
     return text;
 }
 
-void selectFirstDictionaryModule(Fl_Choice* dictionaryChoice,
-                                 const std::vector<std::string>& moduleNames,
-                                 const std::vector<std::string>& displayLabels,
+void selectFirstDictionaryModule(ItemChoice* dictionaryChoice,
                                  std::string& currentDictionary) {
-    if (!dictionaryChoice || dictionaryChoice->size() <= 0) return;
-    currentDictionary = moduleNames.empty() ? "" : moduleNames.front();
-    module_choice::applyChoiceValue(dictionaryChoice, moduleNames,
-                                    displayLabels, currentDictionary);
+    if (!dictionaryChoice || dictionaryChoice->list().empty()) return;
+    currentDictionary = dictionaryChoice->list().firstId();
+    dictionaryChoice->setChosen(currentDictionary);
+}
+
+/// Fills a box with the modules of a kind.
+void setModules(ItemChoice* choice, const std::vector<ModuleInfo>& modules) {
+    ItemList list;
+    list.addModules(modules);
+    choice->setList(std::move(list));
 }
 
 std::string pathLeaf(const std::string& path) {
@@ -1595,7 +1599,8 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
 
     commentaryGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, tr("Commentary"));
     commentaryGroup_->begin();
-    commentaryChoice_ = new WrappingChoice(tileX + 2, panelY + 2, tileW - 4, choiceH);
+    commentaryChoice_ = newItemChoice(tileX + 2, panelY + 2, tileW - 4, choiceH);
+    commentaryChoice_->setRecent(&app_->recentModules(RecentModules::Commentaries));
     commentaryChoice_->callback(onCommentaryModuleChange, this);
     commentaryEditButton_ = new Fl_Button(tileX + tileW - 154, panelY + 2, 48, choiceH, tr("Edit"));
     commentaryEditButton_->callback(onCommentaryEdit, this);
@@ -1645,7 +1650,8 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
 
     generalBooksGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, tr("General Books"));
     generalBooksGroup_->begin();
-    generalBookChoice_ = new WrappingChoice(tileX + 2, panelY + 2, tileW - 4, choiceH);
+    generalBookChoice_ = newItemChoice(tileX + 2, panelY + 2, tileW - 4, choiceH);
+    generalBookChoice_->setRecent(&app_->recentModules(RecentModules::GeneralBooks));
     generalBookChoice_->callback(onGeneralBookModuleChange, this);
     generalBookBackButton_ = new Fl_Button(tileX + 2, panelY + choiceH + 4,
                                            kGeneralBookNavButtonW, choiceH, "@<-");
@@ -1719,9 +1725,9 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
     dailyModeButton_ = new Fl_Button(tileX + 2, panelY + 2, 128, choiceH, tr("Reading Plans..."));
     dailyModeButton_->callback(onDailyModeChange, this);
 
-    dailyDevotionalChoice_ = new WrappingChoice(tileX + 134, panelY + 2, 240, choiceH);
+    dailyDevotionalChoice_ = newItemChoice(tileX + 134, panelY + 2, 240, choiceH);
     dailyDevotionalChoice_->callback(onDailyDevotionalModuleChange, this);
-    dailyReadingPlanChoice_ = new WrappingChoice(tileX + 134, panelY + 2, 240, choiceH);
+    dailyReadingPlanChoice_ = newItemChoice(tileX + 134, panelY + 2, 240, choiceH);
     dailyReadingPlanChoice_->callback(onDailyReadingPlanChange, this);
     dailyReadingPlanChoice_->hide();
 
@@ -1877,10 +1883,10 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
 
     documentsGroup_ = new Fl_Group(tileX, panelY, tileW, panelH, tr("Studypad"));
     documentsGroup_->begin();
-    documentChoice_ = new WrappingChoice(tileX + 2,
-                                         panelY + 2,
-                                         std::max(20, (tileW - 4) - studypadToolbarButtonsWidth() - kStudypadToolbarButtonGap),
-                                         choiceH);
+    documentChoice_ = newItemChoice(tileX + 2,
+                                    panelY + 2,
+                                    std::max(20, (tileW - 4) - studypadToolbarButtonsWidth() - kStudypadToolbarButtonGap),
+                                    choiceH);
     documentChoice_->callback(onDocumentChoiceChange, this);
     documentChoice_->tooltip(tr("Select a studypad"));
     auto* documentNewButton = new Fl_Button(tileX + tileW - studypadToolbarButtonsWidth() - 2,
@@ -1996,10 +2002,11 @@ RightPane::RightPane(VerdadApp* app, int X, int Y, int W, int H)
                                              "@->");
     dictionaryForwardButton_->callback(onDictionaryForward, this);
     dictionaryForwardButton_->tooltip(tr("Show next dictionary entry"));
-    dictionaryChoice_ = new WrappingChoice(tileX + 2 + dictKeyAreaW + 2,
-                                           tileY + tabsInitH + 2,
-                                           dictChoiceW,
-                                           choiceH);
+    dictionaryChoice_ = newItemChoice(tileX + 2 + dictKeyAreaW + 2,
+                                      tileY + tabsInitH + 2,
+                                      dictChoiceW,
+                                      choiceH);
+    dictionaryChoice_->setRecent(&app_->recentModules(RecentModules::Dictionaries));
     dictionaryChoice_->callback(onDictionaryModuleChange, this);
     dictionaryHtml_ = new HtmlWidget(tileX + 2,
                                      tileY + tabsInitH + choiceH + 4,
@@ -2584,10 +2591,7 @@ void RightPane::showDictionaryEntry(const std::string& key) {
     if (!moduleName.empty()) {
         setDictionaryModule(moduleName);
     } else if (currentDictionary_.empty()) {
-        selectFirstDictionaryModule(dictionaryChoice_,
-                                    dictionaryChoiceModules_,
-                                    dictionaryChoiceLabels_,
-                                    currentDictionary_);
+        selectFirstDictionaryModule(dictionaryChoice_, currentDictionary_);
     }
 
     if (!currentDictionary_.empty()) {
@@ -2602,10 +2606,7 @@ void RightPane::showDictionaryLookup(const std::string& key,
     if (!moduleName.empty()) {
         setDictionaryModule(moduleName);
     } else if (currentDictionary_.empty()) {
-        selectFirstDictionaryModule(dictionaryChoice_,
-                                    dictionaryChoiceModules_,
-                                    dictionaryChoiceLabels_,
-                                    currentDictionary_);
+        selectFirstDictionaryModule(dictionaryChoice_, currentDictionary_);
     }
 
     if (!currentDictionary_.empty()) {
@@ -2679,10 +2680,7 @@ void RightPane::showGeneralBookEntry(const std::string& moduleName,
     searchHighlight_ = searchHighlight;
     bool moduleChanged = (moduleName != currentGeneralBook_);
     currentGeneralBook_ = moduleName;
-    module_choice::applyChoiceValue(generalBookChoice_,
-                                    generalBookChoiceModules_,
-                                    generalBookChoiceLabels_,
-                                    currentGeneralBook_);
+    generalBookChoice_->setChosen(currentGeneralBook_);
     if (moduleChanged || generalBookToc_.empty()) {
         populateGeneralBookToc();
     }
@@ -2720,10 +2718,7 @@ void RightPane::setCommentaryModule(const std::string& moduleName,
     }
     currentCommentary_ = moduleName;
 
-    module_choice::applyChoiceValue(commentaryChoice_,
-                                    commentaryChoiceModules_,
-                                    commentaryChoiceLabels_,
-                                    moduleName);
+    commentaryChoice_->setChosen(moduleName);
 
     updateCommentaryEditorChrome();
 
@@ -2740,20 +2735,13 @@ void RightPane::setDictionaryModule(const std::string& moduleName,
                                     bool loadKeys) {
     std::string selectedModule = moduleName;
     if (!selectedModule.empty() &&
-        std::find(dictionaryChoiceModules_.begin(),
-                  dictionaryChoiceModules_.end(),
-                  selectedModule) == dictionaryChoiceModules_.end()) {
-        selectedModule = dictionaryChoiceModules_.empty()
-            ? std::string()
-            : dictionaryChoiceModules_.front();
+        !dictionaryChoice_->list().has(selectedModule)) {
+        selectedModule = dictionaryChoice_->list().firstId();
     }
 
     if (selectedModule == currentDictionary_ &&
         dictionaryKeysModule_ == selectedModule) {
-        module_choice::applyChoiceValue(dictionaryChoice_,
-                                        dictionaryChoiceModules_,
-                                        dictionaryChoiceLabels_,
-                                        selectedModule);
+        dictionaryChoice_->setChosen(selectedModule);
         if (dictionaryKeyInput_) {
             dictionaryKeyInput_->setSelectedValue(currentDictKey_);
         }
@@ -2763,10 +2751,7 @@ void RightPane::setDictionaryModule(const std::string& moduleName,
 
     currentDictionary_ = selectedModule;
 
-    module_choice::applyChoiceValue(dictionaryChoice_,
-                                    dictionaryChoiceModules_,
-                                    dictionaryChoiceLabels_,
-                                    selectedModule);
+    dictionaryChoice_->setChosen(selectedModule);
     if (loadKeys) {
         populateDictionaryKeyChoices();
     } else {
@@ -2785,10 +2770,7 @@ void RightPane::setGeneralBookModule(const std::string& moduleName,
                                      bool loadToc) {
     currentGeneralBook_ = moduleName;
 
-    module_choice::applyChoiceValue(generalBookChoice_,
-                                    generalBookChoiceModules_,
-                                    generalBookChoiceLabels_,
-                                    moduleName);
+    generalBookChoice_->setChosen(moduleName);
 
     if (loadToc) {
         populateGeneralBookToc();
@@ -3180,10 +3162,7 @@ void RightPane::setDailyDevotionModule(const std::string& moduleName,
     dailyWorkspaceState_.mode = DailyWorkspaceMode::Devotionals;
     dailyWorkspaceState_.devotionalModule = moduleName;
     if (dailyDevotionalChoice_) {
-        module_choice::applyChoiceValue(dailyDevotionalChoice_,
-                                        dailyDevotionalModules_,
-                                        dailyDevotionalLabels_,
-                                        dailyWorkspaceState_.devotionalModule);
+        dailyDevotionalChoice_->setChosen(dailyWorkspaceState_.devotionalModule);
     }
     refreshDailyWorkspace(true);
     if (activateTab) {
@@ -3198,10 +3177,7 @@ void RightPane::setDailyReadingPlanModule(const std::string& moduleName,
     dailyWorkspaceState_.readingPlanId = 0;
     dailyWorkspaceState_.swordReadingPlanModule = moduleName;
     dailyWorkspaceState_.readingPlanSelectedDateIso.clear();
-    if (dailyReadingPlanChoice_) {
-        int index = readingPlanChoiceIndexForSwordModule(dailyReadingPlanChoices_, moduleName);
-        dailyReadingPlanChoice_->value(index);
-    }
+    if (dailyReadingPlanChoice_) dailyReadingPlanChoice_->selectItem(currentReadingPlanItem());
     refreshDailyWorkspace(true);
     if (activateTab) {
         setDevotionsPlansTabActive(true);
@@ -3674,17 +3650,22 @@ void RightPane::setEditorTextFont(Fl_Font regularFont, Fl_Font boldFont, int siz
     if (reviewPanel_) reviewPanel_->setTextFont(regularFont, size);
 }
 
+ItemChoice* RightPane::newItemChoice(int X, int Y, int W, int H) {
+    auto* choice = new ItemChoice(X, Y, W, H);
+    choice->setGivesFocusBack([this] {
+        if (app_->mainWindow()) app_->mainWindow()->focusBiblePane();
+    });
+    return choice;
+}
+
 void RightPane::populateCommentaryModules() {
     if (!commentaryChoice_) return;
 
-    auto mods = app_->swordManager().getCommentaryModules();
-    module_choice::populateChoice(commentaryChoice_, mods,
-                                  commentaryChoiceModules_,
-                                  commentaryChoiceLabels_);
-
-    if (commentaryChoice_->size() > 0) {
-        currentCommentary_ = commentaryChoiceModules_.front();
+    setModules(commentaryChoice_, app_->swordManager().getCommentaryModules());
+    if (!commentaryChoice_->list().empty()) {
+        currentCommentary_ = commentaryChoice_->list().firstId();
     }
+    commentaryChoice_->setChosen(commentaryChoice_->list().firstId());
 
     updateCommentaryEditorChrome();
 }
@@ -3692,13 +3673,10 @@ void RightPane::populateCommentaryModules() {
 void RightPane::populateDictionaryModules(bool eagerKeyLoad) {
     if (!dictionaryChoice_) return;
 
-    auto mods = app_->swordManager().getDictionaryModules();
-    module_choice::populateChoice(dictionaryChoice_, mods,
-                                  dictionaryChoiceModules_,
-                                  dictionaryChoiceLabels_);
-
-    if (dictionaryChoice_->size() > 0) {
-        currentDictionary_ = dictionaryChoiceModules_.front();
+    setModules(dictionaryChoice_, app_->swordManager().getDictionaryModules());
+    dictionaryChoice_->setChosen(dictionaryChoice_->list().firstId());
+    if (!dictionaryChoice_->list().empty()) {
+        currentDictionary_ = dictionaryChoice_->list().firstId();
         if (eagerKeyLoad) {
             populateDictionaryKeyChoices();
         } else {
@@ -3834,24 +3812,12 @@ void RightPane::showAdjacentDictionaryEntry(int delta) {
 void RightPane::populateGeneralBookModules(bool eagerLoad) {
     if (!generalBookChoice_) return;
 
-    auto mods = app_->swordManager().getGeneralBookModules();
-    module_choice::populateChoice(generalBookChoice_, mods,
-                                  generalBookChoiceModules_,
-                                  generalBookChoiceLabels_);
-
-    if (generalBookChoice_->size() > 0) {
-        std::string selectedModule = currentGeneralBook_;
-        if (!module_choice::applyChoiceValue(generalBookChoice_,
-                                            generalBookChoiceModules_,
-                                            generalBookChoiceLabels_,
-                                            selectedModule)) {
-            selectedModule = generalBookChoiceModules_.front();
-            module_choice::applyChoiceValue(generalBookChoice_,
-                                            generalBookChoiceModules_,
-                                            generalBookChoiceLabels_,
-                                            selectedModule);
+    setModules(generalBookChoice_, app_->swordManager().getGeneralBookModules());
+    if (!generalBookChoice_->list().empty()) {
+        if (!generalBookChoice_->list().has(currentGeneralBook_)) {
+            currentGeneralBook_ = generalBookChoice_->list().firstId();
         }
-        currentGeneralBook_ = selectedModule;
+        generalBookChoice_->setChosen(currentGeneralBook_);
         if (eagerLoad) {
             populateGeneralBookToc();
             showGeneralBookEntry(currentGeneralBook_, currentGeneralBookKey_, searchHighlight_);
@@ -3864,6 +3830,7 @@ void RightPane::populateGeneralBookModules(bool eagerLoad) {
             showGeneralBookTocOverlay(false);
         }
     } else {
+        generalBookChoice_->setChosen("");
         currentGeneralBook_.clear();
         currentGeneralBookKey_.clear();
         generalBookToc_.clear();
@@ -3909,26 +3876,22 @@ void RightPane::populateGeneralBookToc() {
 void RightPane::populateDailyDevotionModules() {
     if (!dailyDevotionalChoice_ || !app_) return;
 
-    auto mods = app_->swordManager().getDailyDevotionModules();
-    module_choice::populateChoice(dailyDevotionalChoice_, mods,
-                                  dailyDevotionalModules_,
-                                  dailyDevotionalLabels_);
-
-    if (!dailyDevotionalModules_.empty()) {
-        if (std::find(dailyDevotionalModules_.begin(),
-                      dailyDevotionalModules_.end(),
-                      dailyWorkspaceState_.devotionalModule) ==
-            dailyDevotionalModules_.end()) {
-            dailyWorkspaceState_.devotionalModule = dailyDevotionalModules_.front();
-        }
-        module_choice::applyChoiceValue(dailyDevotionalChoice_,
-                                        dailyDevotionalModules_,
-                                        dailyDevotionalLabels_,
-                                        dailyWorkspaceState_.devotionalModule);
-    } else {
-        dailyWorkspaceState_.devotionalModule.clear();
-        dailyDevotionalChoice_->clear();
+    setModules(dailyDevotionalChoice_, app_->swordManager().getDailyDevotionModules());
+    const ItemList& devotionals = dailyDevotionalChoice_->list();
+    if (!devotionals.has(dailyWorkspaceState_.devotionalModule)) {
+        dailyWorkspaceState_.devotionalModule = devotionals.firstId();
     }
+    dailyDevotionalChoice_->setChosen(dailyWorkspaceState_.devotionalModule);
+}
+
+size_t RightPane::currentReadingPlanItem() const {
+    const int index =
+        dailyWorkspaceState_.readingPlanSource == DailyReadingPlanSource::SwordModule
+            ? readingPlanChoiceIndexForSwordModule(dailyReadingPlanChoices_,
+                                                   dailyWorkspaceState_.swordReadingPlanModule)
+            : readingPlanChoiceIndexForEditableId(dailyReadingPlanChoices_,
+                                                  dailyWorkspaceState_.readingPlanId);
+    return index < 0 ? FilterableChoiceWidget::kNoItem : static_cast<size_t>(index);
 }
 
 void RightPane::populateReadingPlanChoices() {
@@ -3940,7 +3903,7 @@ void RightPane::populateReadingPlanChoices() {
 
     auto plans = app_->readingPlanManager().listPlans();
     auto swordPlans = app_->swordManager().getDailyReadingPlanModules();
-    dailyReadingPlanChoice_->clear();
+    ItemList list;
     dailyReadingPlanChoices_.clear();
 
     for (const auto& plan : plans) {
@@ -3949,7 +3912,7 @@ void RightPane::populateReadingPlanChoices() {
         if (plan.totalDays > 0) {
             label << " (" << plan.completedDays << "/" << plan.totalDays << ")";
         }
-        dailyReadingPlanChoice_->add(module_choice::escapeMenuLabel(label.str()).c_str());
+        list.add(std::to_string(plan.id), label.str());
         DailyReadingPlanChoiceItem item;
         item.kind = DailyReadingPlanChoiceItem::Kind::EditablePlan;
         item.planId = plan.id;
@@ -3958,23 +3921,16 @@ void RightPane::populateReadingPlanChoices() {
 
     for (const auto& module : swordPlans) {
         std::string label = module_choice::formatLabel(module) + " (" + tr("read-only") + ")";
-        dailyReadingPlanChoice_->add(module_choice::escapeMenuLabel(label).c_str());
+        list.add(module.name, label);
         DailyReadingPlanChoiceItem item;
         item.kind = DailyReadingPlanChoiceItem::Kind::SwordModule;
         item.moduleName = module.name;
         dailyReadingPlanChoices_.push_back(std::move(item));
     }
+    dailyReadingPlanChoice_->setList(std::move(list));
 
-    int selectedIndex = -1;
-    if (dailyWorkspaceState_.readingPlanSource == DailyReadingPlanSource::SwordModule) {
-        selectedIndex = readingPlanChoiceIndexForSwordModule(dailyReadingPlanChoices_,
-                                                             dailyWorkspaceState_.swordReadingPlanModule);
-    } else {
-        selectedIndex = readingPlanChoiceIndexForEditableId(dailyReadingPlanChoices_,
-                                                            dailyWorkspaceState_.readingPlanId);
-    }
-
-    if (selectedIndex < 0 && !dailyReadingPlanChoices_.empty()) {
+    if (currentReadingPlanItem() == FilterableChoiceWidget::kNoItem &&
+        !dailyReadingPlanChoices_.empty()) {
         const auto& first = dailyReadingPlanChoices_.front();
         if (first.kind == DailyReadingPlanChoiceItem::Kind::SwordModule) {
             dailyWorkspaceState_.readingPlanSource = DailyReadingPlanSource::SwordModule;
@@ -3985,16 +3941,13 @@ void RightPane::populateReadingPlanChoices() {
             dailyWorkspaceState_.readingPlanId = first.planId;
             dailyWorkspaceState_.swordReadingPlanModule.clear();
         }
-        selectedIndex = 0;
     }
 
-    if (selectedIndex >= 0) {
-        dailyReadingPlanChoice_->value(selectedIndex);
-    } else {
+    dailyReadingPlanChoice_->selectItem(currentReadingPlanItem());
+    if (dailyReadingPlanChoices_.empty()) {
         dailyWorkspaceState_.readingPlanSource = DailyReadingPlanSource::Editable;
         dailyWorkspaceState_.readingPlanId = 0;
         dailyWorkspaceState_.swordReadingPlanModule.clear();
-        dailyReadingPlanChoice_->value(-1);
     }
 
     if (dailyWorkspaceState_.readingPlanSource != previousSource ||
@@ -4410,22 +4363,9 @@ void RightPane::updateDailyWorkspaceControls() {
     dailyModeButton_->copy_label(
         readingPlansMode ? tr("Back to Daily") : tr("Reading Plans..."));
     if (dailyDevotionalChoice_) {
-        module_choice::applyChoiceValue(dailyDevotionalChoice_,
-                                        dailyDevotionalModules_,
-                                        dailyDevotionalLabels_,
-                                        dailyWorkspaceState_.devotionalModule);
+        dailyDevotionalChoice_->setChosen(dailyWorkspaceState_.devotionalModule);
     }
-    if (dailyReadingPlanChoice_) {
-        int selectedIndex = -1;
-        if (dailyWorkspaceState_.readingPlanSource == DailyReadingPlanSource::SwordModule) {
-            selectedIndex = readingPlanChoiceIndexForSwordModule(
-                dailyReadingPlanChoices_, dailyWorkspaceState_.swordReadingPlanModule);
-        } else {
-            selectedIndex = readingPlanChoiceIndexForEditableId(
-                dailyReadingPlanChoices_, dailyWorkspaceState_.readingPlanId);
-        }
-        dailyReadingPlanChoice_->value(selectedIndex);
-    }
+    dailyReadingPlanChoice_->selectItem(currentReadingPlanItem());
 
     if (readingPlansMode) {
         dailyReadingPlanChoice_->show();
@@ -4574,9 +4514,8 @@ void RightPane::updateDailyWorkspaceControls() {
 std::string RightPane::dailyDevotionalHeadingLabel(const std::string& moduleName) const {
     if (moduleName.empty()) return "";
 
-    int index = module_choice::findChoiceIndexByModuleName(dailyDevotionalModules_, moduleName);
-    if (index >= 0 && index < static_cast<int>(dailyDevotionalLabels_.size())) {
-        return dailyDevotionalLabels_[static_cast<size_t>(index)];
+    if (dailyDevotionalChoice_ && dailyDevotionalChoice_->list().has(moduleName)) {
+        return dailyDevotionalChoice_->list().labelOf(moduleName);
     }
 
     if (!app_) return moduleName;
@@ -5073,9 +5012,8 @@ void RightPane::refreshDailyWorkspace(bool /*forceCalendarReload*/) {
     }
 
     if (dailyWorkspaceState_.mode == DailyWorkspaceMode::Devotionals) {
-        if (dailyWorkspaceState_.devotionalModule.empty() &&
-            !dailyDevotionalModules_.empty()) {
-            dailyWorkspaceState_.devotionalModule = dailyDevotionalModules_.front();
+        if (dailyWorkspaceState_.devotionalModule.empty()) {
+            dailyWorkspaceState_.devotionalModule = dailyDevotionalChoice_->list().firstId();
         }
         showDailyDevotionEntry(dailyWorkspaceState_.devotionalModule,
                                dailyWorkspaceState_.selectedDateIso);
@@ -5308,17 +5246,10 @@ void RightPane::refreshDocumentChoices() {
     }
 
     documentChoiceSyncing_ = true;
-    documentChoice_->clear();
-    documentChoicePaths_.clear();
-    for (const auto& entry : entries) {
-        documentChoice_->add(entry.label.c_str());
-        documentChoicePaths_.push_back(entry.path);
-    }
-    if (!documentChoicePaths_.empty()) {
-        documentChoice_->value(std::clamp(selectedIndex,
-                                          0,
-                                          static_cast<int>(documentChoicePaths_.size()) - 1));
-    }
+    ItemList list;
+    for (const auto& entry : entries) list.add(entry.path, entry.label);
+    documentChoice_->setList(std::move(list));
+    documentChoice_->selectItem(static_cast<size_t>(selectedIndex));
     documentChoiceSyncing_ = false;
 }
 
@@ -6009,9 +5940,10 @@ void RightPane::onGeneralBookContextMenu(const std::string& word,
 void RightPane::onCommentaryModuleChange(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<RightPane*>(data);
     if (!self || !self->commentaryChoice_) return;
-    std::string module = module_choice::selectedModuleName(
-        self->commentaryChoice_, self->commentaryChoiceModules_);
-    if (!module.empty()) self->setCommentaryModule(module, true);
+    const std::string module = self->commentaryChoice_->chosen();
+    if (module.empty() || module == self->currentCommentary_) return;
+    self->app_->addRecentModule(RecentModules::Commentaries, module, self->currentCommentary_);
+    self->setCommentaryModule(module, true);
 }
 
 
@@ -6132,8 +6064,11 @@ void RightPane::onGeneralBookAddTag(Fl_Widget* /*w*/, void* data) {
 void RightPane::onDictionaryModuleChange(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<RightPane*>(data);
     if (!self || !self->dictionaryChoice_) return;
-    self->currentDictionary_ = module_choice::selectedModuleName(
-        self->dictionaryChoice_, self->dictionaryChoiceModules_);
+    const std::string module = self->dictionaryChoice_->chosen();
+    if (module.empty() || module == self->currentDictionary_) return;
+    self->app_->addRecentModule(RecentModules::Dictionaries, module, self->currentDictionary_);
+    self->currentDictionary_ = module;
+    self->dictionaryChoice_->setChosen(module);
     self->populateDictionaryKeyChoices();
     const bool isDailyDevotion =
         self->app_ &&
@@ -6179,10 +6114,7 @@ void RightPane::onDictionaryKeyInput(Fl_Widget* /*w*/, void* data) {
     }
 
     if (self->currentDictionary_.empty()) {
-        selectFirstDictionaryModule(self->dictionaryChoice_,
-                                    self->dictionaryChoiceModules_,
-                                    self->dictionaryChoiceLabels_,
-                                    self->currentDictionary_);
+        selectFirstDictionaryModule(self->dictionaryChoice_, self->currentDictionary_);
     }
     if (self->currentDictionary_.empty()) return;
 
@@ -6271,9 +6203,10 @@ void RightPane::onTopTabChange(Fl_Widget* /*w*/, void* data) {
 void RightPane::onGeneralBookModuleChange(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<RightPane*>(data);
     if (!self || !self->generalBookChoice_) return;
-    self->currentGeneralBook_ = module_choice::selectedModuleName(
-        self->generalBookChoice_, self->generalBookChoiceModules_);
-    if (self->currentGeneralBook_.empty()) return;
+    const std::string module = self->generalBookChoice_->chosen();
+    if (module.empty() || module == self->currentGeneralBook_) return;
+    self->app_->addRecentModule(RecentModules::GeneralBooks, module, self->currentGeneralBook_);
+    self->currentGeneralBook_ = module;
     self->populateGeneralBookToc();
     self->showGeneralBookEntry(self->currentGeneralBook_,
                                self->currentGeneralBookKey_,
@@ -6341,39 +6274,38 @@ void RightPane::onDailyModeChange(Fl_Widget* /*w*/, void* data) {
 void RightPane::onDailyDevotionalModuleChange(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<RightPane*>(data);
     if (!self || !self->dailyDevotionalChoice_) return;
+    const std::string module = self->dailyDevotionalChoice_->chosen();
+    if (module.empty() || module == self->dailyWorkspaceState_.devotionalModule) return;
     if (!self->maybeDiscardDailyPlanEditorChanges()) {
         self->updateDailyWorkspaceControls();
         return;
     }
     self->dailyWorkspaceState_.mode = DailyWorkspaceMode::Devotionals;
-    self->dailyWorkspaceState_.devotionalModule = module_choice::selectedModuleName(
-        self->dailyDevotionalChoice_, self->dailyDevotionalModules_);
+    self->dailyWorkspaceState_.devotionalModule = module;
     self->refreshDailyWorkspace(true);
 }
 
 void RightPane::onDailyReadingPlanChange(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<RightPane*>(data);
     if (!self || !self->dailyReadingPlanChoice_) return;
+    const size_t index = self->dailyReadingPlanChoice_->selectedIndex();
+    if (index >= self->dailyReadingPlanChoices_.size() ||
+        index == self->currentReadingPlanItem()) {
+        return;
+    }
+    const DailyReadingPlanChoiceItem item = self->dailyReadingPlanChoices_[index];
     if (!self->maybeDiscardDailyPlanEditorChanges()) {
         self->updateDailyWorkspaceControls();
         return;
     }
     self->dailyWorkspaceState_.mode = DailyWorkspaceMode::ReadingPlans;
-    int index = self->dailyReadingPlanChoice_->value();
-    if (index >= 0 && index < static_cast<int>(self->dailyReadingPlanChoices_.size())) {
-        const auto& item = self->dailyReadingPlanChoices_[static_cast<size_t>(index)];
-        if (item.kind == DailyReadingPlanChoiceItem::Kind::SwordModule) {
-            self->dailyWorkspaceState_.readingPlanSource = DailyReadingPlanSource::SwordModule;
-            self->dailyWorkspaceState_.readingPlanId = 0;
-            self->dailyWorkspaceState_.swordReadingPlanModule = item.moduleName;
-        } else {
-            self->dailyWorkspaceState_.readingPlanSource = DailyReadingPlanSource::Editable;
-            self->dailyWorkspaceState_.readingPlanId = item.planId;
-            self->dailyWorkspaceState_.swordReadingPlanModule.clear();
-        }
+    if (item.kind == DailyReadingPlanChoiceItem::Kind::SwordModule) {
+        self->dailyWorkspaceState_.readingPlanSource = DailyReadingPlanSource::SwordModule;
+        self->dailyWorkspaceState_.readingPlanId = 0;
+        self->dailyWorkspaceState_.swordReadingPlanModule = item.moduleName;
     } else {
         self->dailyWorkspaceState_.readingPlanSource = DailyReadingPlanSource::Editable;
-        self->dailyWorkspaceState_.readingPlanId = 0;
+        self->dailyWorkspaceState_.readingPlanId = item.planId;
         self->dailyWorkspaceState_.swordReadingPlanModule.clear();
     }
     self->dailyWorkspaceState_.readingPlanSelectedDateIso.clear();
@@ -6732,14 +6664,7 @@ void RightPane::onDocumentChoiceChange(Fl_Widget* /*w*/, void* data) {
     auto* self = static_cast<RightPane*>(data);
     if (!self || !self->documentChoice_ || self->documentChoiceSyncing_) return;
 
-    int index = self->documentChoice_->value();
-    if (index < 0 ||
-        index >= static_cast<int>(self->documentChoicePaths_.size())) {
-        self->refreshDocumentChoices();
-        return;
-    }
-
-    const std::string& path = self->documentChoicePaths_[static_cast<size_t>(index)];
+    const std::string path = self->documentChoice_->chosen();
     if (path.empty() || pathsEqual(path, self->currentDocumentPath_)) {
         self->refreshDocumentChoices();
         self->updateDocumentChrome();

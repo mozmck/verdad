@@ -19,6 +19,7 @@
 namespace verdad {
 
 class VerdadApp;
+class ItemChoice;
 class SearchResultBrowser;
 enum class SearchResultSort;
 
@@ -120,7 +121,7 @@ private:
     /// The name of a dropdown, shown before it when the pane is wide enough.
     struct FilterLabel {
         Fl_Box* box = nullptr;
-        Fl_Choice* choice = nullptr;
+        Fl_Widget* choice = nullptr;
         int row = 0;
         int column = 0;
     };
@@ -131,11 +132,9 @@ private:
     void draw() override;
 
     Fl_Choice* targetChoice_;
-    Fl_Choice* moduleChoice_;
+    ItemChoice* moduleChoice_;
     Fl_Choice* resourceTypeChoice_;
     Fl_Choice* bibleScopeChoice_;
-    std::vector<std::string> moduleChoiceModules_;
-    std::vector<std::string> moduleChoiceLabels_;
     std::vector<std::string> resourceTypeChoiceTokens_;
     std::vector<std::string> resourceTypeChoiceLabels_;
     std::vector<ModuleInfo> searchableModules_;
