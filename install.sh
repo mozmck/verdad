@@ -12,7 +12,6 @@ source_bin=""
 source_data=""
 source_license=""
 source_licenses=""
-source_lib=""
 source_sword=""
 source_layout=""
 source_build_dir=""
@@ -27,7 +26,6 @@ Install Verdad from a prebuilt bundle, or from a local source build.
 
 Expected bundle layout:
   bin/verdad
-  lib/verdad/
   share/sword/
   share/verdad/
   install.sh
@@ -176,11 +174,9 @@ escape_desktop_exec() {
 
 detect_source_layout() {
     if [[ -x "$script_dir/bin/verdad" &&
-          -d "$script_dir/lib/verdad" &&
           -d "$script_dir/share/sword" &&
           -d "$script_dir/share/verdad" ]]; then
         source_bin="$script_dir/bin/verdad"
-        source_lib="$script_dir/lib/verdad"
         source_sword="$script_dir/share/sword"
         source_data="$script_dir/share/verdad"
         source_license="$script_dir/share/verdad/LICENSE"
@@ -253,6 +249,15 @@ install_desktop_launcher() {
     printf 'Desktop launcher: %s\n' "$desktop_launcher"
 }
 
+# Earlier versions came with their own copies of ICU and SWORD.
+remove_old_private_libraries() {
+    local old_lib_dir="$prefix/lib/verdad"
+    [[ -d "$old_lib_dir" ]] || return 0
+
+    rm -f "$old_lib_dir"/libicu*.so* "$old_lib_dir"/libsword.so*
+    rmdir "$old_lib_dir" 2>/dev/null || true
+}
+
 update_desktop_cache() {
     local applications_dir=$1
     local icon_root=$2
@@ -298,7 +303,7 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-detect_source_layout || die "Could not find a complete Verdad bundle or source build. Expected bin/verdad, lib/verdad, share/sword, and share/verdad; or build/verdad, build/cmake_install.cmake, and data/."
+detect_source_layout || die "Could not find a complete Verdad bundle or source build. Expected bin/verdad, share/sword, and share/verdad; or build/verdad, build/cmake_install.cmake, and data/."
 
 [[ -x "$source_bin" ]] || die "Missing executable: $source_bin"
 [[ -f "$source_data/master.css" ]] || die "Missing runtime asset: $source_data/master.css"
@@ -307,18 +312,8 @@ detect_source_layout || die "Could not find a complete Verdad bundle or source b
 [[ -f "$source_data/verdad_icon.png" ]] || die "Missing runtime asset: $source_data/verdad_icon.png"
 
 if [[ "$source_layout" == "bundle" ]]; then
-    [[ -d "$source_lib" ]] || die "Missing private library directory: $source_lib"
     [[ -d "$source_sword/locales.d" ]] || die "Missing SWORD locales: $source_sword/locales.d"
     [[ -f "$source_sword/mods.d/globals.conf" ]] || die "Missing SWORD globals.conf: $source_sword/mods.d/globals.conf"
-
-    icu_runtime_found=0
-    for candidate in "$source_lib"/libicu*.so*; do
-        if [[ -f "$candidate" && ! -L "$candidate" ]]; then
-            icu_runtime_found=1
-            break
-        fi
-    done
-    [[ $icu_runtime_found -eq 1 ]] || die "Missing private ICU runtime in: $source_lib"
 else
     command -v cmake >/dev/null 2>&1 || die "Installing from a source build requires cmake on PATH."
     [[ -f "$source_build_dir/cmake_install.cmake" ]] || die "Missing CMake install script: $source_build_dir/cmake_install.cmake"
@@ -355,7 +350,6 @@ if existing_sword_data=$(find_existing_sword_data_dir); then
 fi
 
 dest_bin_dir="$prefix/bin"
-dest_lib_dir="$prefix/lib/verdad"
 dest_sword_dir="$prefix/share/sword"
 dest_data_dir="$prefix/share/verdad"
 dest_applications_dir="$prefix/share/applications"
@@ -399,6 +393,7 @@ if [[ "$source_layout" == "source-build" ]]; then
         -DCMAKE_INSTALL_CONFIG_NAME="$source_build_config" \
         -DCMAKE_INSTALL_LOCAL_ONLY=1 \
         -P "$source_build_dir/cmake_install.cmake"
+    remove_old_private_libraries
 
     if [[ ! -f "$desktop_file" ]]; then
         install -d "$dest_applications_dir"
@@ -428,12 +423,11 @@ if [[ "$source_layout" == "source-build" ]]; then
     exit 0
 fi
 
-printf 'Source private libraries: %s\n' "$source_lib"
 if [[ $skip_sword_data_install -eq 0 ]]; then
     printf 'Source SWORD data: %s\n' "$source_sword"
 fi
 
-install -d "$dest_bin_dir" "$dest_lib_dir" "$dest_data_dir" \
+install -d "$dest_bin_dir" "$dest_data_dir" \
     "$dest_applications_dir" "$dest_pixmaps_dir" \
     "$dest_icon_128_dir" "$dest_icon_24_dir"
 if [[ $skip_sword_data_install -eq 0 ]]; then
@@ -441,7 +435,7 @@ if [[ $skip_sword_data_install -eq 0 ]]; then
 fi
 
 install -m 0755 "$source_bin" "$dest_bin_dir/verdad"
-cp -a "$source_lib/." "$dest_lib_dir/"
+remove_old_private_libraries
 if [[ $skip_sword_data_install -eq 0 ]]; then
     cp -a "$source_sword/." "$dest_sword_dir/"
 fi

@@ -24,7 +24,7 @@ make -j$(nproc)
 ```bash
 sudo apt-get install -y \
     build-essential git python3 cmake pkg-config \
-    libsqlite3-dev libicu-dev libcurl4-openssl-dev libssl-dev libbz2-dev zlib1g-dev \
+    libsqlite3-dev libcurl4-openssl-dev libssl-dev libbz2-dev zlib1g-dev \
     libpango1.0-dev \
     libx11-dev libxinerama-dev libxfixes-dev \
     libxcursor-dev libxrender-dev libxft-dev \

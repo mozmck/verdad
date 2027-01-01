@@ -347,7 +347,7 @@ To build against a local SWORD checkout instead of the submodule, pass
 
 ```bash
 sudo apt install build-essential cmake pkg-config git python3 \
-    libsqlite3-dev libicu-dev libcurl4-openssl-dev libssl-dev libbz2-dev zlib1g-dev \
+    libsqlite3-dev libcurl4-openssl-dev libssl-dev libbz2-dev zlib1g-dev \
     libpango1.0-dev \
     libx11-dev libxinerama-dev libxfixes-dev \
     libxcursor-dev libxrender-dev libxft-dev \
@@ -379,10 +379,9 @@ Optional runtime tools:
 - `zip` and `unzip` for settings export/import and semantic-pack installation
   on Linux and macOS (Windows uses PowerShell)
 
-Linux packages and prebuilt bundles include the ICU runtime in a private
-`lib/verdad` directory and the SWORD common runtime data. They still use the
-host system for Verdad's other runtime libraries. On Ubuntu 24.04 and Linux Mint
-22, a typical runtime set is:
+Linux packages and prebuilt bundles include the SWORD common runtime data. They
+use the host system for Verdad's runtime libraries. On Ubuntu 24.04 and Linux
+Mint 22, a typical runtime set is:
 
 ```bash
 sudo apt install libsqlite3-0 libcurl4t64 libbz2-1.0 zlib1g \
@@ -394,8 +393,11 @@ sudo apt install libsqlite3-0 libcurl4t64 libbz2-1.0 zlib1g \
 On Ubuntu 22.04 and other releases predating the time_t transition, the curl
 runtime package is named `libcurl4` instead of `libcurl4t64`. The generated
 Debian package declares the exact additional dependencies needed by the build
-host, except for ICU, which is bundled because distros ship mutually
-incompatible ICU major versions.
+host.
+
+Verdad builds SWORD without ICU on all platforms, also where ICU is installed.
+Distributions ship mutually incompatible versions of it, and Verdad has the one
+thing it needs from it, the capitals of all letters, in `src/sword/Capitals.cpp`.
 
 ## Packaging
 
@@ -417,11 +419,10 @@ The `deb` target requires `dpkg`, `dpkg-deb`, and `dpkg-shlibdeps`. The
 `appimage` target uses the `tools/appimage-tools` downloads if they are not
 already present.
 
-The Linux AppImage, archive, and Debian package bundle the ICU runtime and
-SWORD common data but not Bible or other SWORD modules. SWORD itself is linked
-statically. Verdad still discovers modules in the standard system and user
-SWORD locations. The private ICU libraries are installed under `lib/verdad`;
-Debian SWORD data is kept under `share/verdad/sword` to avoid colliding with
+The Linux AppImage, archive, and Debian package bundle the SWORD common data but
+not Bible or other SWORD modules. SWORD itself is linked statically. Verdad still
+discovers modules in the standard system and user SWORD locations. Debian SWORD
+data is kept under `share/verdad/sword` to avoid colliding with
 `libsword-common`. Offline dictionaries and semantic model packs are not
 bundled. GitHub Actions builds and packages Linux, macOS, and Windows artifacts.
 

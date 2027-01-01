@@ -125,16 +125,7 @@ find_file(VERDAD_SWORD_GLOBALS_CONF
         ${VERDAD_SWORD_SOURCE_DIR}/samples
 )
 
-# The Linux packages carry their own ICU because the ICU C++ ABI is tied to
-# the major version and distros ship incompatible major versions.
 if(UNIX AND NOT APPLE)
-    find_package(ICU COMPONENTS data i18n io uc REQUIRED)
-    set(VERDAD_ICU_LIBRARIES
-        "${ICU_DATA_LIBRARY}"
-        "${ICU_I18N_LIBRARY}"
-        "${ICU_IO_LIBRARY}"
-        "${ICU_UC_LIBRARY}"
-    )
     configure_file(
         "${CMAKE_SOURCE_DIR}/cmake/InstallBundledRuntime.cmake.in"
         "${CMAKE_BINARY_DIR}/InstallBundledRuntime.cmake"
@@ -399,16 +390,6 @@ add_executable(verdad-bench
     src/ui/TextBoundary.cpp
     src/ui/HtmlWidget.cpp
 )
-
-if(UNIX AND NOT APPLE)
-    # The bundled ICU libraries live next to the executable's private
-    # library directory. Use DT_RPATH rather than DT_RUNPATH so the bundled
-    # libraries can also resolve each other (RUNPATH is not inherited).
-    set_target_properties(verdad PROPERTIES
-        INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}/verdad"
-    )
-    target_link_options(verdad PRIVATE "-Wl,--disable-new-dtags")
-endif()
 
 if(WIN32)
     set_target_properties(verdad PROPERTIES WIN32_EXECUTABLE TRUE)
@@ -1238,7 +1219,6 @@ if(UNIX AND NOT APPLE)
                     -DPACKAGE_MAINTAINER=Verdad\ maintainers
                     -DPACKAGE_SUMMARY=Desktop\ Bible\ study\ application\ for\ CrossWire\ SWORD\ modules
                     -DPACKAGE_DESCRIPTION=Verdad\ is\ a\ desktop\ Bible\ study\ application\ for\ CrossWire\ SWORD\ modules.
-                    -DPRIVATE_LIBDIR=${CMAKE_INSTALL_LIBDIR}
                     -DDPKG_DEB_EXECUTABLE=${VERDAD_DPKG_DEB_EXECUTABLE}
                     -DDPKG_SHLIBDEPS_EXECUTABLE=${VERDAD_DPKG_SHLIBDEPS_EXECUTABLE}
                     -P ${CMAKE_SOURCE_DIR}/cmake/BuildDebPackage.cmake
@@ -1473,4 +1453,7 @@ set(SWORD_BUILD_EXAMPLES No CACHE STRING "Build SWORD examples" FORCE)
 set(SWORD_BUILD_TESTS OFF CACHE BOOL "Build SWORD tests" FORCE)
 set(SWORD_NO_CLUCENE Yes CACHE STRING "Disable SWORD CLucene support" FORCE)
 set(SWORD_NO_XZ Yes CACHE STRING "Disable SWORD XZ support" FORCE)
+# SWORD would use ICU wherever it finds one. Without it, every platform behaves the
+# same, and the Linux packages needn't carry a copy. Capitals.h does what Verdad needs.
+set(SWORD_NO_ICU Yes CACHE STRING "Disable SWORD ICU support" FORCE)
 add_subdirectory(cmake/SwordBuild)

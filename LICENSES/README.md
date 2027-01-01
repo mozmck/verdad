@@ -15,8 +15,9 @@ Direct third-party components used by Verdad:
 - `SWORD-LICENSE.txt`: CrossWire SWORD license text from the local SWORD source
   tree.
 - `ICU-LICENSE.txt`: ICU (International Components for Unicode) license text.
-  Its Unicode terms also cover `src/project/UnicodeTables.inc`, which is made
-  from the Unicode Character Database.
+  Verdad has no code of ICU. The Unicode terms in it cover
+  `src/project/UnicodeTables.inc` and the tables in `src/sword/Capitals.cpp`,
+  which are made from the Unicode Character Database.
 - `litehtml-BSD-3-Clause.txt`: litehtml license text.
 - `gumbo-Apache-2.0.txt`: gumbo parser license text.
 - `SQLite-Public-Domain.txt`: SQLite public-domain notice.
